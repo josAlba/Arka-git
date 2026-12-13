@@ -211,10 +211,18 @@ impl Handler<VcHistory> for HistoryQueryHandler {
         let target = p.skip.saturating_add(p.limit);
         // `skip == 0` es una recarga (filtro, tick, primera carga): se descarta el prefijo
         // cacheado para no mostrar datos obsoletos. Las páginas siguientes lo continúan.
-        let mut session = {
+        // #332: cada recarga abre una generación; una página antigua que termine después no
+        // repuebla la caché con la sesión obsoleta.
+        let (mut session, generation) = {
             let mut cache = self.cache.lock().unwrap();
-            let cached = cache.take(&p.repo, filter.value());
-            cached.filter(|_| p.skip > 0)
+            if p.skip == 0 {
+                (None, cache.restart(&p.repo, filter.value()))
+            } else {
+                (
+                    cache.take(&p.repo, filter.value()),
+                    cache.generation(&p.repo),
+                )
+            }
         };
 
         if session.is_none() {
@@ -248,6 +256,7 @@ impl Handler<VcHistory> for HistoryQueryHandler {
                 unpushed,
                 remote_only,
                 chips,
+                generation,
             });
         } else if let Some(mut s) = session.take() {
             let wanted = target as usize;

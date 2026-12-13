@@ -13,7 +13,7 @@ use async_trait::async_trait;
 
 use super::ports::{BranchGateway, WorkingTreeGateway, WorktreeGateway};
 use crate::settings::application::SettingsStore;
-use crate::shared::{AppResult, Ctx, DocumentStore, DomainError, Handler, fail};
+use crate::shared::{AppResult, Ctx, DocumentStore, DocumentStoreExt, DomainError, Handler, fail};
 use crate::version_control::domain::{
     BranchName, Worktree, WorktreeColors, WorktreeLocations, WorktreePathState, WorktreeSet,
     effective_base, ensure_destination, normalize_base, suggest_path_with_base, validate_base_dir,
@@ -248,15 +248,15 @@ impl Handler<SetWorktreeRepoBase> for SetWorktreeRepoBaseHandler {
             );
         }
         let base = validate_base_dir(p.base_dir.as_deref())?;
-        let mut locations = self.locations.load().await?;
-        let changed = match base {
-            Some(base) => locations.set(repo, &base),
-            None => locations.clear(repo),
-        };
-        if changed {
-            self.locations.save(&locations).await?;
-        }
-        Ok(())
+        self.locations
+            .modify(|locations| {
+                match base {
+                    Some(base) => locations.set(repo, &base),
+                    None => locations.clear(repo),
+                };
+                Ok(())
+            })
+            .await
     }
 }
 

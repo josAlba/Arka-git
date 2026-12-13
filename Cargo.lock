@@ -102,8 +102,22 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "tauri-plugin-window-state",
+ "tempfile",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "arka-bench"
+version = "0.17.0"
+dependencies = [
+ "arka-contract",
+ "arka-core",
+ "arka-infra",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -141,6 +155,7 @@ dependencies = [
  "futures",
  "hex",
  "keyring",
+ "nix 0.29.0",
  "notify",
  "portable-pty",
  "regex",
@@ -3324,6 +3339,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ntapi"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3b335231dfd352ffb0f8017f3b6027a4917f7df785ea2143d8af2adc66980ae"
+dependencies = [
+ "winapi",
+]
+
+[[package]]
 name = "num"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5389,6 +5413,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0ebe31c61260d7bc4bfc204a2d096c428a4c9ef59ca48bfa693d17fec4f129ad"
 dependencies = [
  "libc",
+ "memchr",
+ "ntapi",
  "objc2-core-foundation",
  "objc2-io-kit",
  "windows",

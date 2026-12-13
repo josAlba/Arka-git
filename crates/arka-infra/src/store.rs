@@ -72,9 +72,9 @@ where
         self.save_unlocked(value).await
     }
 
-    async fn update(
+    async fn update<'f>(
         &self,
-        f: Box<dyn for<'a> FnOnce(&'a mut T) -> AppResult<()> + Send>,
+        f: Box<dyn for<'a> FnOnce(&'a mut T) -> AppResult<()> + Send + 'f>,
     ) -> AppResult<T> {
         let lock = lock_for(&self.file);
         let _guard = lock.lock().await;

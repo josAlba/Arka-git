@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use arka_contract::{ContextBundleDto, MemoryDoctorDto, SymbolEvolutionDto};
 use arka_contract::{
@@ -164,6 +165,10 @@ pub struct InMemorySource {
     pub head: String,
     pub dirty: bool,
     pub files: HashMap<String, String>,
+    /// Veces que se pidió `is_dirty` (equivale a un `git status` completo).
+    pub dirty_checks: AtomicUsize,
+    /// Rutas cambiadas que devuelve `changed_paths` (mutable entre llamadas).
+    pub changed: Mutex<Vec<String>>,
 }
 
 #[async_trait]
@@ -175,6 +180,7 @@ impl RepoSource for InMemorySource {
         Ok("main".into())
     }
     async fn is_dirty(&self, _repo: &str) -> AppResult<bool> {
+        self.dirty_checks.fetch_add(1, Ordering::SeqCst);
         Ok(self.dirty)
     }
     async fn is_shallow(&self, _repo: &str) -> AppResult<bool> {
@@ -197,7 +203,7 @@ impl RepoSource for InMemorySource {
             .ok_or_else(|| DomainError::new("memory.not-found", path))
     }
     async fn changed_paths(&self, _repo: &str, _staged: bool) -> AppResult<Vec<String>> {
-        Ok(Vec::new())
+        Ok(self.changed.lock().map(|c| c.clone()).unwrap_or_default())
     }
 }
 
@@ -242,6 +248,8 @@ impl ContextEnricher for NullEnricher {
 #[derive(Default)]
 pub struct ManualIndexer {
     pub job: Mutex<Option<JobProgress>>,
+    /// Veces que se ha esperado a que el trabajo se detenga.
+    pub waited: std::sync::atomic::AtomicUsize,
 }
 
 impl BackgroundIndexer for ManualIndexer {
@@ -278,6 +286,11 @@ impl BackgroundIndexer for ManualIndexer {
     }
     fn running(&self, _repo: &str) -> bool {
         self.job.lock().unwrap().as_ref().is_some_and(|j| j.running)
+    }
+    fn wait_stopped(&self, _repo: &str) -> futures::future::BoxFuture<'static, ()> {
+        self.waited
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Box::pin(std::future::ready(()))
     }
 }
 

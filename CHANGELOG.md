@@ -4,6 +4,44 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+### Añadido
+
+- **Benchmarks reproducibles** (`crates/arka-bench`, `scripts/bench.sh`): miden abrir repo, primera página y scroll
+  del grafo, status, detalle de un commit grande, ramas/tags e indexación de memoria (completa e incremental) sobre
+  git/git, rust-lang/rust y torvalds/linux, a través de los mismos handlers y adaptadores que usa la app y frente a
+  los mismos comandos de `git` como línea base. Resultados y metodología en el README y en `docs/benchmarks/`.
+- Capturas del README regeneradas con la UI actual (Playwright en Chromium headless).
+
+### Seguridad
+
+- El asistente ya no envía diffs sensibles sin redactar si se omiten todos los archivos, y redacta claves privadas
+  PEM multilínea (#319).
+- Las refs se validan ya recortadas (`" -f"` no llega a git como opción) (#322) y el clonado rechaza `.` y `..` como
+  carpeta destino (#323).
+
+### Rendimiento
+
+- **Indexar rust-lang/rust pasa de no terminar en más de 12 min a ~35 s**: `resolve_refs` ya no recorre todos los
+  nodos por cada candidato de cada referencia.
+- **Memoria incremental real**: solo se leen y reparsean los archivos cuya huella cambió, la instantánea se
+  actualiza por filas y `.gitignore`/`.arkaignore` se leen una vez por pasada (#324); sin cuellos O(N·E) en mapa,
+  contexto y hechos negativos (#325); estado y búsqueda sin bloquear la UI (SQLite en el pool bloqueante, sin N+1)
+  (#327).
+- Listar tags no toca la red y publicar varios tags usa un solo `git push` (#326).
+- Árbol de archivos con agregados precalculados (#333) y streaming del asistente sin re-parseo por fragmento (#335).
+
+### Corregido
+
+- **git con límites de tiempo** por defecto (local 60 s, red 120 s sin salida, operaciones largas 30 min), cancelación
+  que mata el grupo de procesos y «Limpiar bloqueo» de `index.lock` huérfano en Salud (#329).
+- **Terminal robusta**: escritura sin bloquear, UTF-8 incremental, salida por lotes con control de flujo y cierre que
+  mata el grupo del shell (#331).
+- Memoria: nodos por worktree sin pisarse (#320), vigía con debounce real y un solo indexado por repo (#330), caché
+  de contexto con estado git (#336) y registro corrupto en solo lectura en lugar de cerrar la app (#337).
+- `JsonDocumentStore` resistente a corrupción y escrituras concurrentes (#321); cambiar de worktree no recrea el
+  asistente (#328); el foco de la ventana ya no reinicia la paginación del Historial (#332); textos que siguen al idioma
+  activo (#334); streams IPC liberados siempre (#337) y otros arreglos de auditoría (#338).
+
 ## [0.17.0] - 2026-12-11
 
 ### Añadido

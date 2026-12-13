@@ -3,16 +3,16 @@
 use std::sync::Arc;
 
 use arka_contract::{
-    FsckFindingDto, FsckFindingKindDto, FsckReportDto, MaintenanceStatusDto, MaintenanceTaskDto,
-    PruneRemote, RecordRepoSizeSample, RepoHealthDto, RepoSizeSampleDto, RunMaintenance,
-    StaleRemoteBranchDto, StartMaintenance, StopMaintenance, VcFsck, VcMaintenanceStatus,
-    VcRepoHealth, VcRepoSizeHistory,
+    ClearStaleLock, FsckFindingDto, FsckFindingKindDto, FsckReportDto, MaintenanceStatusDto,
+    MaintenanceTaskDto, PruneRemote, RecordRepoSizeSample, RepoHealthDto, RepoSizeSampleDto,
+    RunMaintenance, StaleRemoteBranchDto, StartMaintenance, StopMaintenance, VcFsck,
+    VcMaintenanceStatus, VcRepoHealth, VcRepoSizeHistory,
 };
 use async_trait::async_trait;
 
 use super::handlers::repo_size_dto;
 use super::ports::{RepositoryMaintenance, WorktreeGateway, progress_of};
-use crate::shared::{AppResult, Clock, Ctx, DocumentStore, Handler};
+use crate::shared::{AppResult, Clock, Ctx, DocumentStore, DocumentStoreExt, Handler};
 use crate::version_control::domain::{
     FsckFinding, FsckFindingKind, FsckReport, MaintenanceStatus, RemoteName, RepositorySizeHistory,
     SIZE_HISTORY_RETENTION_DAYS, SizeSample, StaleRemoteBranch, WorktreeSet,
@@ -135,17 +135,18 @@ impl RecordRepoSizeSampleHandler {
 impl Handler<RecordRepoSizeSample> for RecordRepoSizeSampleHandler {
     async fn handle(&self, p: RecordRepoSizeSample, _ctx: &Ctx) -> AppResult<()> {
         let size = self.maintenance.size(&p.repo).await?;
-        let mut history = self.store.load().await?;
-        history.record(
-            &p.repo,
-            SizeSample {
-                day: self.clock.now().date_naive().format("%Y-%m-%d").to_string(),
-                total_bytes: size.total_bytes(),
-                loose_bytes: size.loose_size_kib.saturating_mul(1024),
-                pack_bytes: size.pack_size_kib.saturating_mul(1024),
-            },
-        );
-        self.store.save(&history).await
+        let sample = SizeSample {
+            day: self.clock.now().date_naive().format("%Y-%m-%d").to_string(),
+            total_bytes: size.total_bytes(),
+            loose_bytes: size.loose_size_kib.saturating_mul(1024),
+            pack_bytes: size.pack_size_kib.saturating_mul(1024),
+        };
+        self.store
+            .modify(|history| {
+                history.record(&p.repo, sample);
+                Ok(())
+            })
+            .await
     }
 }
 
@@ -321,6 +322,30 @@ impl Handler<StopMaintenance> for StopMaintenanceHandler {
     async fn handle(&self, p: StopMaintenance, ctx: &Ctx) -> AppResult<()> {
         ctx.emit("Deteniendo el mantenimiento automático…");
         self.maintenance.maintenance_stop(&p.repo).await
+    }
+}
+
+/// #329: limpia un `index.lock` huérfano (el adaptador comprueba que no haya git vivo).
+pub struct ClearStaleLockHandler {
+    maintenance: Arc<dyn RepositoryMaintenance>,
+}
+
+impl ClearStaleLockHandler {
+    pub fn new(maintenance: Arc<dyn RepositoryMaintenance>) -> Self {
+        Self { maintenance }
+    }
+}
+
+#[async_trait]
+impl Handler<ClearStaleLock> for ClearStaleLockHandler {
+    async fn handle(&self, p: ClearStaleLock, ctx: &Ctx) -> AppResult<()> {
+        ctx.emit("Buscando bloqueos de git huérfanos…");
+        if self.maintenance.clear_stale_lock(&p.repo).await? {
+            ctx.emit("Bloqueo index.lock eliminado");
+        } else {
+            ctx.emit("No había ningún bloqueo que limpiar");
+        }
+        Ok(())
     }
 }
 
@@ -582,6 +607,26 @@ mod tests {
                 name: "gc".into(),
                 schedule: "hourly".into()
             }]
+        );
+    }
+
+    #[test]
+    fn f_329_limpiar_bloqueo_delega_en_el_puerto() {
+        let fake = Arc::new(FakeMaintenance::default());
+        let (ctx, chunks) = capturing_ctx();
+        run_with(
+            &ClearStaleLockHandler::new(fake.clone()),
+            ClearStaleLock { repo: "/r".into() },
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(fake.calls(), ["clearStaleLock:/r"]);
+        assert!(
+            chunks
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|c| c.contains("eliminado"))
         );
     }
 

@@ -3,6 +3,7 @@
 //! `diff` y `format` son lógica pura (se prueban en nativo con `cargo test -p arka-ui`);
 //! el resto necesita el navegador y solo se compila para `wasm32`.
 
+pub mod active_worktree;
 pub mod ai_setup;
 pub mod archive_notes;
 pub mod assistant_state;
@@ -62,6 +63,7 @@ pub mod tab_strip;
 pub mod tag_row;
 pub mod terminal_rules;
 pub mod updates;
+pub mod wip_sections;
 pub mod worktree_cleanup;
 pub mod worktree_labels;
 pub mod worktree_removal;

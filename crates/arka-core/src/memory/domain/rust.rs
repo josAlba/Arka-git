@@ -3,7 +3,7 @@
 //! Heurística determinista sobre el texto: símbolos por declaración, aristas de llamada/uso e
 //! implementaciones. Todo hecho dudoso se marca `INFERRED` o `AMBIGUOUS`, nunca se inventa.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use super::types::{Confidence, Edge, EdgeKind, Node, NodeKind};
 
@@ -506,16 +506,24 @@ pub fn parse_markdown(path: &str, source: &str, rev: &str) -> ParsedFile {
 /// Resuelve referencias contra los nodos del snapshot completo.
 pub fn resolve_refs(nodes: &[Node], refs: &[SymbolRef]) -> (Vec<Edge>, Vec<super::types::Gap>) {
     let mut by_label: BTreeMap<&str, Vec<&Node>> = BTreeMap::new();
+    // Ruta de cada nodo por id, una sola vez: buscarla por candidato era O(R·C·N).
+    let mut path_of: HashMap<&str, &str> = HashMap::with_capacity(nodes.len());
     for node in nodes.iter() {
         by_label.entry(node.label.as_str()).or_default().push(node);
+        path_of
+            .entry(node.id.as_str())
+            .or_insert(node.path.as_str());
     }
     let mut edges = Vec::new();
     let mut gaps = Vec::new();
     for r in refs {
-        let candidates = by_label.get(r.label.as_str()).cloned().unwrap_or_default();
+        let Some(candidates) = by_label.get(r.label.as_str()) else {
+            continue;
+        };
+        let from_path = path_of.get(r.from.as_str()).copied().unwrap_or_default();
         let target = candidates
             .iter()
-            .find(|n| n.path == nodes_path(nodes, &r.from).unwrap_or_default())
+            .find(|n| n.path == from_path)
             .or_else(|| candidates.first());
         match (candidates.len(), target) {
             (0, _) => {}
@@ -547,10 +555,6 @@ pub fn resolve_refs(nodes: &[Node], refs: &[SymbolRef]) -> (Vec<Edge>, Vec<super
         }
     }
     (edges, gaps)
-}
-
-fn nodes_path(nodes: &[Node], id: &str) -> Option<String> {
-    nodes.iter().find(|n| n.id == id).map(|n| n.path.clone())
 }
 
 #[cfg(test)]
@@ -608,6 +612,60 @@ mod tests {
         assert_eq!(edges[0].confidence, Confidence::Ambiguous);
         assert_eq!(gaps.len(), 1);
         parsed.refs.clear();
+    }
+
+    #[test]
+    fn f_21_1_resolver_prefiere_el_candidato_del_mismo_archivo() {
+        let mut nodes = parse_rust("src/a.rs", "pub fn dup() {}\n", "r1").nodes;
+        nodes.extend(parse_rust("src/b.rs", "pub fn dup() {}\n", "r1").nodes);
+        let from = nodes
+            .iter()
+            .find(|n| n.path == "src/b.rs" && n.kind == NodeKind::Module)
+            .map(|n| n.id.clone())
+            .unwrap();
+        let target = nodes
+            .iter()
+            .find(|n| n.path == "src/b.rs" && n.label == "dup")
+            .map(|n| n.id.clone())
+            .unwrap();
+        let refs = vec![SymbolRef {
+            from,
+            label: "dup".into(),
+            kind: EdgeKind::Calls,
+            confidence: Confidence::Inferred,
+        }];
+        let (edges, _) = resolve_refs(&nodes, &refs);
+        assert_eq!(edges[0].dst, target);
+    }
+
+    /// Medido con `arka-bench` sobre rust-lang/rust: con un recorrido lineal de los nodos por
+    /// cada candidato, la indexación completa no terminaba en más de 12 min.
+    #[test]
+    fn f_21_1_resolver_escala_con_muchos_candidatos_por_nombre() {
+        let nodes: Vec<Node> = (0..10_000)
+            .map(|i| Node {
+                id: format!("n{i}"),
+                label: format!("f{}", i % 100),
+                path: format!("src/m{}.rs", i % 500),
+                ..Node::default()
+            })
+            .collect();
+        let refs: Vec<SymbolRef> = (0..20_000)
+            .map(|i| SymbolRef {
+                from: format!("n{}", (i * 7) % 10_000),
+                label: format!("f{}", i % 100),
+                kind: EdgeKind::Calls,
+                confidence: Confidence::Inferred,
+            })
+            .collect();
+        let started = std::time::Instant::now();
+        let (edges, _) = resolve_refs(&nodes, &refs);
+        let elapsed = started.elapsed();
+        assert_eq!(edges.len(), 20_000);
+        assert!(
+            elapsed < std::time::Duration::from_millis(1_500),
+            "resolve_refs lento: {elapsed:?}"
+        );
     }
 
     #[test]

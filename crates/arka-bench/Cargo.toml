@@ -1,0 +1,23 @@
+[package]
+name = "arka-bench"
+description = "Benchmarks reproducibles de Arka Git sobre repositorios reales (adaptadores de arka-infra frente a git CLI)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "arka-bench"
+path = "src/main.rs"
+
+[dependencies]
+arka-contract.workspace = true
+arka-core.workspace = true
+arka-infra.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

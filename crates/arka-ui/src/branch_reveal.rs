@@ -47,6 +47,20 @@ pub fn restore_saved_scroll(
     top >= saved_top && top + row <= saved_top + viewport.max(row)
 }
 
+/// #332: `true` si el grafo debe desplazarse hasta la selección.
+///
+/// Solo cuando la selección cambia respecto a la última ya revelada (`revealed`) y su fila
+/// está cargada (`found`). Anexar una página no cambia la selección, así que no mueve el
+/// scroll aunque el usuario esté lejos de ella.
+#[must_use]
+pub fn should_reveal_selection(
+    selected: Option<&str>,
+    revealed: Option<&str>,
+    found: bool,
+) -> bool {
+    selected.is_some_and(|hash| found && revealed != Some(hash))
+}
+
 /// Qué hacer mientras se busca el tip de la rama en el historial cargado.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RevealStep {
@@ -250,5 +264,29 @@ mod tests {
             let entry: &Entry = DICT.iter().find(|e| e.key == key).expect(key);
             assert!(!entry.es.is_empty() && !entry.en.is_empty());
         }
+    }
+
+    #[test]
+    fn f_02_1_anexar_una_pagina_no_vuelve_a_revelar_la_misma_seleccion() {
+        // #332: la selección ya se reveló; llegan más filas y no se mueve el scroll.
+        assert!(!should_reveal_selection(Some("a1"), Some("a1"), true));
+    }
+
+    #[test]
+    fn f_02_1_una_seleccion_nueva_y_visible_en_las_filas_se_revela() {
+        assert!(should_reveal_selection(Some("b2"), Some("a1"), true));
+        assert!(should_reveal_selection(Some("b2"), None, true));
+    }
+
+    #[test]
+    fn f_02_1_una_seleccion_aun_no_cargada_espera_a_su_pagina() {
+        // #156: el tip de la rama llega en una página posterior; entonces sí se revela.
+        assert!(!should_reveal_selection(Some("b2"), None, false));
+        assert!(should_reveal_selection(Some("b2"), None, true));
+    }
+
+    #[test]
+    fn f_02_1_sin_seleccion_no_hay_nada_que_revelar() {
+        assert!(!should_reveal_selection(None, Some("a1"), true));
     }
 }

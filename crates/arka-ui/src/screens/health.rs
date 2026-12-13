@@ -6,10 +6,10 @@
 //! [`crate::health_dashboard`]; aquí solo se pinta y se lanzan las acciones.
 
 use arka_contract::{
-    Fetch, FsckFindingDto, FsckReportDto, MaintenanceStatusDto, Message, PruneRemote,
-    PruneWorktrees, RecordRepoSizeSample, RepoHealthDto, RepoSizeSampleDto, RunMaintenance,
-    StaleRemoteBranchDto, StartMaintenance, StopMaintenance, VcFsck, VcMaintenanceStatus,
-    VcRepoHealth, VcRepoSizeHistory, VcWorktrees,
+    ClearStaleLock, Fetch, FsckFindingDto, FsckReportDto, MaintenanceStatusDto, Message,
+    PruneRemote, PruneWorktrees, RecordRepoSizeSample, RepoHealthDto, RepoSizeSampleDto,
+    RunMaintenance, StaleRemoteBranchDto, StartMaintenance, StopMaintenance, VcFsck,
+    VcMaintenanceStatus, VcRepoHealth, VcRepoSizeHistory, VcWorktrees,
 };
 use leptos::prelude::*;
 
@@ -23,7 +23,7 @@ use crate::health_dashboard::{
     self as hd, ChartBox, CheckKind, CheckState, HealthInput, HealthLevel, MaintenanceFrequency,
     RANGE_OPTIONS, Recommendation,
 };
-use crate::i18n::{t, tf, tp, ts};
+use crate::i18n::{t, tf, tp};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::store::Store;
@@ -39,6 +39,7 @@ enum Action {
     StartMaintenance,
     StopMaintenance,
     Fsck,
+    ClearStaleLock,
 }
 
 impl Action {
@@ -51,6 +52,7 @@ impl Action {
             Action::StartMaintenance => "start",
             Action::StopMaintenance => "stop",
             Action::Fsck => "fsck",
+            Action::ClearStaleLock => "lock",
         }
     }
 
@@ -61,6 +63,7 @@ impl Action {
                 | Action::PruneWorktrees
                 | Action::StartMaintenance
                 | Action::StopMaintenance
+                | Action::ClearStaleLock
         )
     }
 }
@@ -95,6 +98,13 @@ fn confirmation(action: &Action) -> (String, String, String, bool, String) {
             true,
             t("common.stop"),
         ),
+        Action::ClearStaleLock => (
+            t("health.clear_lock_title"),
+            t("health.clear_lock_hint"),
+            "rm \"$(git rev-parse --git-path index.lock)\"".into(),
+            true,
+            t("health.clear_lock"),
+        ),
         _ => (
             String::new(),
             String::new(),
@@ -103,6 +113,15 @@ fn confirmation(action: &Action) -> (String, String, String, bool, String) {
             String::new(),
         ),
     }
+}
+
+/// Claves i18n del aviso de éxito y de error de una acción de Salud.
+///
+/// Se declaran como literales en los campos para que el test de i18n las encuentre.
+#[derive(Clone, Copy)]
+struct ToastKeys {
+    success_key: &'static str,
+    failure_key: &'static str,
 }
 
 /// Lanza un mensaje en streaming con registro y toast coherentes.
@@ -115,8 +134,7 @@ fn stream_action<M, F>(
     error: RwSignal<Option<String>>,
     cancel: StoredValue<Option<Cancel>>,
     store: Store,
-    success: &'static str,
-    failure: &'static str,
+    toast: ToastKeys,
     on_ok: F,
 ) where
     M: Message + 'static,
@@ -138,12 +156,12 @@ fn stream_action<M, F>(
     spawn(async move {
         match fut.await {
             Ok(output) => {
-                store.success(t(success), None);
+                store.success(t(toast.success_key), None);
                 on_ok(output);
             }
             Err(e) => {
                 error.try_set(Some(e.message.clone()));
-                store.report(&e, &t(failure));
+                store.report(&e, &t(toast.failure_key));
             }
         }
         busy.try_set(None);
@@ -152,14 +170,14 @@ fn stream_action<M, F>(
 }
 
 #[component]
-fn FindingList(title: &'static str, items: Vec<FsckFindingDto>) -> impl IntoView {
+fn FindingList(#[prop(into)] title: Signal<String>, items: Vec<FsckFindingDto>) -> impl IntoView {
     if items.is_empty() {
         return ().into_any();
     }
     view! {
         <div class="health-sub">
-            <span class="muted">{title}</span>
-            <ul class="health-list" aria-label=title>
+            <span class="muted">{move || title.get()}</span>
+            <ul class="health-list" aria-label=move || title.get()>
                 {items
                     .into_iter()
                     .map(|f| {
@@ -188,14 +206,14 @@ fn FindingList(title: &'static str, items: Vec<FsckFindingDto>) -> impl IntoView
 }
 
 #[component]
-fn MessageList(title: &'static str, items: Vec<String>) -> impl IntoView {
+fn MessageList(#[prop(into)] title: Signal<String>, items: Vec<String>) -> impl IntoView {
     if items.is_empty() {
         return ().into_any();
     }
     view! {
         <div class="health-sub">
-            <span class="muted">{title}</span>
-            <ul class="health-list" aria-label=title>
+            <span class="muted">{move || title.get()}</span>
+            <ul class="health-list" aria-label=move || title.get()>
                 {items
                     .into_iter()
                     .map(|m| view! { <li class="health-finding">{m}</li> })
@@ -208,10 +226,10 @@ fn MessageList(title: &'static str, items: Vec<String>) -> impl IntoView {
 
 fn fsck_details(report: FsckReportDto) -> impl IntoView {
     view! {
-        <FindingList title=ts("health.broken_objects") items=report.broken />
-        <MessageList title=ts("health.errors") items=report.errors />
-        <FindingList title=ts("health.dangling") items=report.dangling />
-        <MessageList title=ts("health.warnings") items=report.warnings />
+        <FindingList title=move || t("health.broken_objects") items=report.broken />
+        <MessageList title=move || t("health.errors") items=report.errors />
+        <FindingList title=move || t("health.dangling") items=report.dangling />
+        <MessageList title=move || t("health.warnings") items=report.warnings />
     }
 }
 
@@ -543,8 +561,10 @@ pub fn RepoHealthView(
                 error,
                 cancel,
                 store,
-                "health.remotes_updated",
-                "health.remotes_update_failed",
+                ToastKeys {
+                    success_key: "health.remotes_updated",
+                    failure_key: "health.remotes_update_failed",
+                },
                 move |()| after_change(),
             ),
             Action::PruneRemote(remote) => stream_action(
@@ -558,8 +578,10 @@ pub fn RepoHealthView(
                 error,
                 cancel,
                 store,
-                "health.pruned",
-                "health.prune_failed",
+                ToastKeys {
+                    success_key: "health.pruned",
+                    failure_key: "health.prune_failed",
+                },
                 move |()| after_change(),
             ),
             Action::PruneWorktrees => stream_action(
@@ -572,8 +594,10 @@ pub fn RepoHealthView(
                 error,
                 cancel,
                 store,
-                "health.worktrees_cleaned",
-                "health.worktrees_clean_failed",
+                ToastKeys {
+                    success_key: "health.worktrees_cleaned",
+                    failure_key: "health.worktrees_clean_failed",
+                },
                 move |()| after_change(),
             ),
             Action::RunMaintenance => stream_action(
@@ -586,8 +610,10 @@ pub fn RepoHealthView(
                 error,
                 cancel,
                 store,
-                "health.maintenance_run_done",
-                "health.maintenance_run_failed",
+                ToastKeys {
+                    success_key: "health.maintenance_run_done",
+                    failure_key: "health.maintenance_run_failed",
+                },
                 move |()| after_change(),
             ),
             Action::StartMaintenance => stream_action(
@@ -600,8 +626,10 @@ pub fn RepoHealthView(
                 error,
                 cancel,
                 store,
-                "health.maintenance_scheduled_done",
-                "health.maintenance_schedule_failed",
+                ToastKeys {
+                    success_key: "health.maintenance_scheduled_done",
+                    failure_key: "health.maintenance_schedule_failed",
+                },
                 move |()| maintenance.reload(),
             ),
             Action::StopMaintenance => stream_action(
@@ -614,8 +642,10 @@ pub fn RepoHealthView(
                 error,
                 cancel,
                 store,
-                "health.maintenance_stopped",
-                "health.maintenance_stop_failed",
+                ToastKeys {
+                    success_key: "health.maintenance_stopped",
+                    failure_key: "health.maintenance_stop_failed",
+                },
                 move |()| maintenance.reload(),
             ),
             Action::Fsck => stream_action(
@@ -628,12 +658,32 @@ pub fn RepoHealthView(
                 error,
                 cancel,
                 store,
-                "health.integrity_done",
-                "health.integrity_failed",
+                ToastKeys {
+                    success_key: "health.integrity_done",
+                    failure_key: "health.integrity_failed",
+                },
                 move |report| {
                     fsck.try_set(Some(report));
                 },
             ),
+            Action::ClearStaleLock => {
+                busy.set(Some(id));
+                error.set(None);
+                let repo = path.get_value();
+                spawn(async move {
+                    match call(ClearStaleLock { repo }).await {
+                        Ok(()) => {
+                            store.success(t("health.clear_lock_done"), None);
+                            after_change();
+                        }
+                        Err(e) => {
+                            error.try_set(Some(e.message.clone()));
+                            store.report(&e, &t("health.clear_lock_failed"));
+                        }
+                    }
+                    busy.try_set(None);
+                });
+            }
         }
     };
 
@@ -1069,6 +1119,15 @@ pub fn RepoHealthView(
                 >
                     {busy_icon("fsck", "shield-check")}
                     {move || t("health.integrity_check")}
+                </button>
+                <button
+                    class="btn sm"
+                    disabled=move || running.get()
+                    on:click=move |_| start(Action::ClearStaleLock)
+                    title=move || t("health.clear_lock_hint")
+                >
+                    {busy_icon("lock", "lock")}
+                    {move || t("health.clear_lock")}
                 </button>
             </div>
             <Show when=move || integrity_open.get()>

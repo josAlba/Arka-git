@@ -51,6 +51,7 @@ pub fn classify_git_error(code: &str, stderr: &str) -> GitErrorKind {
         "git.conflict" => Some(GitErrorKind::Conflict),
         "git.push-rejected" => Some(GitErrorKind::PushRejected),
         "git.no-upstream" => Some(GitErrorKind::NoUpstream),
+        "git.stale-lock" | "git.lock-in-use" => Some(GitErrorKind::Locked),
         _ => None,
     };
     if let Some(kind) = by_code {
@@ -245,6 +246,15 @@ mod tests {
         assert_eq!(
             classify_git_error("git.push-rejected", ""),
             GitErrorKind::PushRejected
+        );
+        // #329: bloqueo huérfano y bloqueo con un git vivo.
+        assert_eq!(
+            classify_git_error("git.stale-lock", ""),
+            GitErrorKind::Locked
+        );
+        assert_eq!(
+            classify_git_error("git.lock-in-use", ""),
+            GitErrorKind::Locked
         );
     }
 

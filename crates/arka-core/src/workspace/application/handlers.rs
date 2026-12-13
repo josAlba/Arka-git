@@ -16,7 +16,7 @@ use super::ports::{
     CloneRequest, GroupIdGenerator, InitRequest, RepositoryFactory, RepositoryInspector,
     RepositoryScanner,
 };
-use crate::shared::{AppResult, Clock, Ctx, DocumentStore, Handler, fail};
+use crate::shared::{AppResult, Clock, Ctx, DocumentStore, DocumentStoreExt, Handler, fail};
 use crate::version_control::domain::{BranchName, validate_cone_dirs};
 use crate::workspace::domain::{
     CloneUrl, ProjectAssignment, ProjectGroup, ProjectGroups, RecentRepositories, RecentRepository,
@@ -423,8 +423,14 @@ impl RemoveRecentHandler {
 #[async_trait]
 impl Handler<RemoveRecent> for RemoveRecentHandler {
     async fn handle(&self, p: RemoveRecent, _ctx: &Ctx) -> AppResult<()> {
-        let next = RecentRepositories::from_snapshot(self.store.load().await?).remove(&p.path);
-        self.store.save(&next.to_snapshot()).await
+        self.store
+            .modify(|doc| {
+                *doc = RecentRepositories::from_snapshot(std::mem::take(doc))
+                    .remove(&p.path)
+                    .to_snapshot();
+                Ok(())
+            })
+            .await
     }
 }
 
@@ -466,20 +472,32 @@ impl SaveProjectGroupHandler {
 #[async_trait]
 impl Handler<SaveProjectGroup> for SaveProjectGroupHandler {
     async fn handle(&self, p: SaveProjectGroup, _ctx: &Ctx) -> AppResult<ProjectGroupDto> {
-        let stored = self.store.load().await?;
-        let current =
-            ProjectGroups::from_snapshot(stored.groups().to_vec(), stored.assignments().to_vec());
-        let (next, id) = match p.id.as_deref().filter(|id| !id.trim().is_empty()) {
-            Some(id) => (current.rename(id, &p.name)?, id.to_string()),
-            None => {
-                let id = self.ids.next_id();
-                (current.add(&id, &p.name)?, id)
-            }
-        };
-        let group = next.find(&id).cloned().ok_or_else(|| {
-            crate::shared::DomainError::new("workspace.unknown-group", "Ese grupo ya no existe")
-        })?;
-        self.store.save(&next).await?;
+        let existing = p.id.as_deref().filter(|id| !id.trim().is_empty());
+        let new_id = existing.is_none().then(|| self.ids.next_id());
+        let group = self
+            .store
+            .modify(|stored| {
+                let current = ProjectGroups::from_snapshot(
+                    stored.groups().to_vec(),
+                    stored.assignments().to_vec(),
+                );
+                let (next, id) = match (existing, new_id) {
+                    (Some(id), _) => (current.rename(id, &p.name)?, id.to_string()),
+                    (None, id) => {
+                        let id = id.unwrap_or_default();
+                        (current.add(&id, &p.name)?, id)
+                    }
+                };
+                let group = next.find(&id).cloned().ok_or_else(|| {
+                    crate::shared::DomainError::new(
+                        "workspace.unknown-group",
+                        "Ese grupo ya no existe",
+                    )
+                })?;
+                *stored = next;
+                Ok(group)
+            })
+            .await?;
         Ok(group.into())
     }
 }
@@ -498,10 +516,16 @@ impl DeleteProjectGroupHandler {
 #[async_trait]
 impl Handler<DeleteProjectGroup> for DeleteProjectGroupHandler {
     async fn handle(&self, p: DeleteProjectGroup, _ctx: &Ctx) -> AppResult<()> {
-        let stored = self.store.load().await?;
-        let current =
-            ProjectGroups::from_snapshot(stored.groups().to_vec(), stored.assignments().to_vec());
-        self.store.save(&current.delete(&p.id)).await
+        self.store
+            .modify(|stored| {
+                *stored = ProjectGroups::from_snapshot(
+                    stored.groups().to_vec(),
+                    stored.assignments().to_vec(),
+                )
+                .delete(&p.id);
+                Ok(())
+            })
+            .await
     }
 }
 
@@ -519,11 +543,15 @@ impl AssignProjectGroupHandler {
 #[async_trait]
 impl Handler<AssignProjectGroup> for AssignProjectGroupHandler {
     async fn handle(&self, p: AssignProjectGroup, _ctx: &Ctx) -> AppResult<()> {
-        let stored = self.store.load().await?;
-        let current =
-            ProjectGroups::from_snapshot(stored.groups().to_vec(), stored.assignments().to_vec());
         self.store
-            .save(&current.assign(&p.path, p.group_id.as_deref())?)
+            .modify(|stored| {
+                *stored = ProjectGroups::from_snapshot(
+                    stored.groups().to_vec(),
+                    stored.assignments().to_vec(),
+                )
+                .assign(&p.path, p.group_id.as_deref())?;
+                Ok(())
+            })
             .await
     }
 }
@@ -602,15 +630,25 @@ impl Handler<AddWorkspaceRepositories> for AddRepositoriesHandler {
             .clock
             .now()
             .to_rfc3339_opts(SecondsFormat::Millis, true);
-        let mut recents = RecentRepositories::from_snapshot(self.store.load().await?);
+        // La inspección (E/S) va fuera del lock; solo la mutación se hace dentro.
+        let mut roots = Vec::new();
         for path in paths {
             if let Ok(info) = self.inspector.inspect(&path).await
                 && let Some(root) = info.root.filter(|r| info.is_repository && !r.is_empty())
             {
-                recents = recents.touch(&root, &base_name(&root), &at);
+                roots.push(root);
             }
         }
-        self.store.save(&recents.to_snapshot()).await
+        self.store
+            .modify(|doc| {
+                let mut recents = RecentRepositories::from_snapshot(std::mem::take(doc));
+                for root in &roots {
+                    recents = recents.touch(root, &base_name(root), &at);
+                }
+                *doc = recents.to_snapshot();
+                Ok(())
+            })
+            .await
     }
 }
 

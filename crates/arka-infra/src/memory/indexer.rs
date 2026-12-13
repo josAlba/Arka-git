@@ -4,26 +4,126 @@
 //! proceso se cierra, la instantánea anterior sigue siendo válida y la siguiente pasada reindexa
 //! solo lo necesario.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
-use arka_core::memory::application::ports::{BackgroundIndexer, MemoryStore, RepoSource};
+use arka_core::memory::application::ports::{
+    BackgroundIndexer, MemoryStore, RepoSource, SourceFile,
+};
 use arka_core::memory::domain::redaction::SecretsPolicy;
-use arka_core::memory::domain::rust::{parse_markdown, parse_rust, resolve_refs, symbol_id};
+use arka_core::memory::domain::rust::{SymbolRef, parse_markdown, parse_rust, resolve_refs};
 use arka_core::memory::domain::types::{
-    Confidence, Edge, EdgeKind, FileFingerprint, Gap, JobProgress, Node, NodeKind, Snapshot,
+    Confidence, Edge, EdgeKind, FileFingerprint, Gap, JobProgress, Node, Snapshot,
 };
 use arka_core::shared::{AppResult, DomainError};
 
+use super::incremental::{ParseCache, content_hash};
+
+/// Estado de indexación de un repositorio.
+///
+/// Nunca hay dos ejecuciones a la vez: `active` marca que un hilo está indexando y `cancel`
+/// pertenece a esa ejecución; una petición durante la ejecución se encola en `rerun`.
 struct Job {
     progress: JobProgress,
     cancel: Arc<AtomicBool>,
+    active: bool,
+    rerun: bool,
+}
+
+impl Job {
+    fn new(repo: &str) -> Self {
+        Self {
+            progress: starting(repo),
+            cancel: Arc::new(AtomicBool::new(false)),
+            active: false,
+            rerun: false,
+        }
+    }
+
+    /// Prepara una ejecución nueva con su propio flag de cancelación: la pausa de una
+    /// ejecución anterior no se pierde ni se hereda.
+    fn begin(&mut self, repo: &str) {
+        self.cancel = Arc::new(AtomicBool::new(false));
+        self.active = true;
+        self.rerun = false;
+        self.progress = starting(repo);
+    }
+
+    fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::SeqCst)
+    }
+}
+
+fn starting(repo: &str) -> JobProgress {
+    JobProgress {
+        repo: repo.into(),
+        running: true,
+        phase: "scanning".into(),
+        progress: Some(1),
+        message: Some("Preparando indexación".into()),
+    }
+}
+
+/// Quién pide indexar: el usuario (arrancar/reanudar) o el vigía de archivos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Trigger {
+    User,
+    Watcher,
+}
+
+/// Silencio que espera el vigía antes de reindexar.
+const WATCH_QUIET: Duration = Duration::from_millis(800);
+/// Espera máxima del vigía sin eventos pendientes.
+const WATCH_IDLE: Duration = Duration::from_secs(2);
+
+/// F-21.3: debounce real. Dispara una vez cuando han pasado `quiet` sin eventos.
+#[derive(Debug, Clone)]
+struct Debouncer {
+    quiet: Duration,
+    last_event: Option<Instant>,
+}
+
+impl Debouncer {
+    fn new(quiet: Duration) -> Self {
+        Self {
+            quiet,
+            last_event: None,
+        }
+    }
+
+    fn event(&mut self, now: Instant) {
+        self.last_event = Some(now);
+    }
+
+    /// `true` una sola vez por ráfaga, cuando el silencio ya dura `quiet`.
+    fn due(&mut self, now: Instant) -> bool {
+        match self.last_event {
+            Some(last) if now.saturating_duration_since(last) >= self.quiet => {
+                self.last_event = None;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Cuánto esperar al siguiente evento antes de volver a comprobar.
+    fn wait(&self, now: Instant) -> Duration {
+        match self.last_event {
+            Some(last) => self
+                .quiet
+                .saturating_sub(now.saturating_duration_since(last)),
+            None => WATCH_IDLE,
+        }
+    }
 }
 
 /// F-21.33: aviso tras publicar una instantánea (p. ej. para revisar commits nuevos).
 pub type IndexHook = Arc<dyn Fn(&str) + Send + Sync>;
 type SharedHook = Arc<Mutex<Option<IndexHook>>>;
+/// F-21.3: extracciones vigentes por repositorio (#324).
+type SharedCaches = Arc<Mutex<HashMap<String, ParseCache>>>;
 
 /// Coordinador de trabajos de indexación. Clonable y compartido por el contenedor.
 pub struct MemoryIndexer {
@@ -33,6 +133,7 @@ pub struct MemoryIndexer {
     jobs: Arc<Mutex<HashMap<String, Job>>>,
     watched: Mutex<BTreeSet<String>>,
     after_index: SharedHook,
+    parsed: SharedCaches,
 }
 
 impl MemoryIndexer {
@@ -48,6 +149,7 @@ impl MemoryIndexer {
             jobs: Arc::new(Mutex::new(HashMap::new())),
             watched: Mutex::new(BTreeSet::new()),
             after_index: Arc::new(Mutex::new(None)),
+            parsed: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -63,7 +165,22 @@ impl MemoryIndexer {
             home: self.home.clone(),
             jobs: self.jobs.clone(),
             after_index: self.after_index.clone(),
+            parsed: self.parsed.clone(),
         }
+    }
+
+    /// Reindexado pedido por un cambio en disco: se encola si ya hay uno en curso.
+    pub fn reindex_on_change(&self, repo: &str) {
+        self.handle().request(repo, Trigger::Watcher);
+    }
+
+    /// Hay un hilo indexando este repositorio (aunque esté terminando tras una pausa).
+    pub fn busy(&self, repo: &str) -> bool {
+        self.jobs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(repo)
+            .is_some_and(|j| j.active)
     }
 
     /// Arranca un vigía con debounce que reindexa al cambiar archivos.
@@ -93,20 +210,15 @@ impl MemoryIndexer {
         let handle = self.handle();
         std::thread::spawn(move || {
             let _watcher = watcher;
-            let mut last = std::time::Instant::now();
+            let mut debounce = Debouncer::new(WATCH_QUIET);
             loop {
-                match rx.recv_timeout(std::time::Duration::from_secs(2)) {
-                    Ok(_) => {
-                        if last.elapsed() >= std::time::Duration::from_millis(800) {
-                            last = std::time::Instant::now();
-                            let handle = handle.clone();
-                            let repo = repo.clone();
-                            // Una reindexación por cambio, sin bloquear al vigía.
-                            std::thread::spawn(move || handle.run(repo));
-                        }
-                    }
+                match rx.recv_timeout(debounce.wait(Instant::now())) {
+                    Ok(_) => debounce.event(Instant::now()),
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
                     Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                }
+                if debounce.due(Instant::now()) {
+                    handle.request(&repo, Trigger::Watcher);
                 }
             }
         });
@@ -114,18 +226,26 @@ impl MemoryIndexer {
     }
 }
 
+/// Añade `Tests` inferidas para cada llamada desde un test, en una sola pasada (#325).
 fn add_test_edges(nodes: &[Node], edges: &mut Vec<Edge>) {
-    let tests: Vec<&Node> = nodes.iter().filter(|n| n.kind.is_test()).collect();
+    let tests: HashSet<&str> = nodes
+        .iter()
+        .filter(|n| n.kind.is_test())
+        .map(|n| n.id.as_str())
+        .collect();
     if tests.is_empty() {
         return;
     }
+    let mut existing: HashSet<(&str, &str)> = edges
+        .iter()
+        .filter(|e| e.kind == EdgeKind::Tests)
+        .map(|e| (e.src.as_str(), e.dst.as_str()))
+        .collect();
     let mut extra = Vec::new();
     for edge in edges.iter() {
-        if tests.iter().any(|t| t.id == edge.src)
-            && matches!(edge.kind, EdgeKind::Calls)
-            && !edges
-                .iter()
-                .any(|e| e.src == edge.src && e.dst == edge.dst && e.kind == EdgeKind::Tests)
+        if edge.kind == EdgeKind::Calls
+            && tests.contains(edge.src.as_str())
+            && existing.insert((edge.src.as_str(), edge.dst.as_str()))
         {
             extra.push(Edge {
                 src: edge.src.clone(),
@@ -139,75 +259,55 @@ fn add_test_edges(nodes: &[Node], edges: &mut Vec<Edge>) {
     edges.extend(extra);
 }
 
+/// Hechos negativos por símbolo invocable, con los destinos de aristas indexados una vez (#325).
 fn add_negative_facts(nodes: &[Node], edges: &[Edge], gaps: &mut Vec<Gap>) {
-    let has_incoming =
-        |id: &str, kinds: &[EdgeKind]| edges.iter().any(|e| e.dst == id && kinds.contains(&e.kind));
-    let has_doc = |id: &str| {
-        edges
-            .iter()
-            .any(|e| e.dst == id && e.kind == EdgeKind::Documents)
-    };
+    let mut tested = HashSet::new();
+    let mut consumed = HashSet::new();
+    let mut documented = HashSet::new();
+    for edge in edges {
+        let dst = edge.dst.as_str();
+        match edge.kind {
+            EdgeKind::Tests => {
+                tested.insert(dst);
+            }
+            EdgeKind::Calls | EdgeKind::Uses | EdgeKind::Implements => {
+                consumed.insert(dst);
+            }
+            EdgeKind::Documents => {
+                documented.insert(dst);
+            }
+            _ => {}
+        }
+    }
     let mut count = 0;
     for node in nodes {
         if node.kind.is_test() || !node.kind.is_callable() {
             continue;
         }
-        if !has_incoming(&node.id, &[EdgeKind::Tests]) {
-            gaps.push(Gap {
-                node: node.id.clone(),
-                fact: format!("`{}` no tiene tests identificados", node.label),
-            });
-            count += 1;
-        }
-        if !has_incoming(
-            &node.id,
-            &[EdgeKind::Calls, EdgeKind::Uses, EdgeKind::Implements],
-        ) {
-            gaps.push(Gap {
-                node: node.id.clone(),
-                fact: format!("`{}` no tiene consumidores identificados", node.label),
-            });
-            count += 1;
-        }
-        if !has_doc(&node.id) {
-            gaps.push(Gap {
-                node: node.id.clone(),
-                fact: format!("`{}` no está documentado en ADR/README", node.label),
-            });
-            count += 1;
+        let id = node.id.as_str();
+        let facts = [
+            (tested.contains(id), "no tiene tests identificados"),
+            (consumed.contains(id), "no tiene consumidores identificados"),
+            (documented.contains(id), "no está documentado en ADR/README"),
+        ];
+        for (present, fact) in facts {
+            if !present {
+                gaps.push(Gap {
+                    node: node.id.clone(),
+                    fact: format!("`{}` {fact}", node.label),
+                });
+                count += 1;
+            }
         }
         if count > 20_000 {
             break;
         }
     }
-    // El módulo raíz no es un símbolo accionable.
-    let _ = symbol_id(&NodeKind::Module, "", 0, "");
 }
 
 impl BackgroundIndexer for MemoryIndexer {
     fn start(&self, repo: &str, _incremental: bool) -> AppResult<()> {
-        let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
-        if jobs.get(repo).is_some_and(|j| j.progress.running) {
-            return Ok(());
-        }
-        let cancel = Arc::new(AtomicBool::new(false));
-        jobs.insert(
-            repo.into(),
-            Job {
-                progress: JobProgress {
-                    repo: repo.into(),
-                    running: true,
-                    phase: "scanning".into(),
-                    progress: Some(1),
-                    message: Some("Preparando indexación".into()),
-                },
-                cancel,
-            },
-        );
-        drop(jobs);
-        let repo = repo.to_string();
-        let indexer = self.handle();
-        std::thread::spawn(move || indexer.run(repo));
+        self.handle().request(repo, Trigger::User);
         Ok(())
     }
 
@@ -215,6 +315,7 @@ impl BackgroundIndexer for MemoryIndexer {
         let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(job) = jobs.get_mut(repo) {
             job.cancel.store(true, Ordering::SeqCst);
+            job.rerun = false;
             job.progress.phase = "paused".into();
             job.progress.running = false;
             job.progress.message = Some("Pausada".into());
@@ -230,6 +331,7 @@ impl BackgroundIndexer for MemoryIndexer {
         let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(job) = jobs.get_mut(repo) {
             job.cancel.store(true, Ordering::SeqCst);
+            job.rerun = false;
         }
         Ok(())
     }
@@ -246,9 +348,38 @@ impl BackgroundIndexer for MemoryIndexer {
         self.progress(repo).map(|j| j.running).unwrap_or(false)
     }
 
+    /// #338: sondea con `tokio::time::sleep` (no bloquea el worker) hasta 1 s.
+    fn wait_stopped(&self, repo: &str) -> futures::future::BoxFuture<'static, ()> {
+        let jobs = self.jobs.clone();
+        let repo = repo.to_string();
+        Box::pin(async move {
+            let running = || {
+                jobs.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get(&repo)
+                    .is_some_and(|j| j.progress.running)
+            };
+            for _ in 0..50 {
+                if !running() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+    }
+
     fn watch(&self, repo: &str) -> AppResult<()> {
         self.watch_impl(repo)
     }
+}
+
+/// Resultado de la fase de extracción.
+#[derive(Default)]
+struct Extracted {
+    fingerprints: Vec<FileFingerprint>,
+    nodes: Vec<Node>,
+    refs: Vec<SymbolRef>,
+    edges: Vec<Edge>,
 }
 
 /// Copia de los recursos compartidos para el hilo del indexador.
@@ -259,12 +390,58 @@ struct IndexerHandle {
     home: String,
     jobs: Arc<Mutex<HashMap<String, Job>>>,
     after_index: SharedHook,
+    parsed: SharedCaches,
 }
 
 impl IndexerHandle {
+    /// Arranca una ejecución, o la encola si ya hay una en curso para el repositorio.
+    fn request(&self, repo: &str, trigger: Trigger) {
+        let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
+        let job = jobs
+            .entry(repo.to_string())
+            .or_insert_with(|| Job::new(repo));
+        if job.active {
+            match trigger {
+                // Reanudar mientras la ejecución pausada termina: se repite al acabar.
+                Trigger::User if job.cancelled() => {
+                    job.rerun = true;
+                    job.progress = starting(repo);
+                }
+                Trigger::User => {}
+                Trigger::Watcher => job.rerun |= !job.cancelled(),
+            }
+            return;
+        }
+        if trigger == Trigger::Watcher && job.progress.phase == "paused" {
+            return;
+        }
+        job.begin(repo);
+        drop(jobs);
+        let handle = self.clone();
+        let repo = repo.to_string();
+        std::thread::spawn(move || handle.run_queue(repo));
+    }
+
+    /// Ejecuta y repite mientras haya peticiones encoladas; libera el repo al terminar.
+    fn run_queue(&self, repo: String) {
+        loop {
+            self.run(repo.clone());
+            let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(job) = jobs.get_mut(&repo) else {
+                return;
+            };
+            if !job.rerun {
+                job.active = false;
+                return;
+            }
+            job.begin(&repo);
+        }
+    }
+
     fn update(&self, repo: &str, phase: &str, progress: u8, message: Option<String>) {
         let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(job) = jobs.get_mut(repo) {
+        // Una ejecución pausada no vuelve a marcar el job como en marcha.
+        if let Some(job) = jobs.get_mut(repo).filter(|j| !j.cancelled()) {
             job.progress.phase = phase.into();
             job.progress.progress = Some(progress.min(100));
             job.progress.message = message;
@@ -282,6 +459,7 @@ impl IndexerHandle {
         }
     }
 
+    /// Flag de la ejecución en curso: como no hay dos a la vez, es siempre el de este hilo.
     fn cancelled(&self, repo: &str) -> bool {
         self.jobs
             .lock()
@@ -321,6 +499,61 @@ impl IndexerHandle {
         }
     }
 
+    /// F-21.3: lee como mucho una vez cada archivo cambiado (hash y parseo del mismo buffer) y
+    /// reutiliza la extracción de los que conservan su huella.
+    async fn extract(
+        &self,
+        repo: &str,
+        head: &str,
+        files: &[SourceFile],
+        policy: &SecretsPolicy,
+        cache: &mut ParseCache,
+    ) -> AppResult<Extracted> {
+        let present = files.iter().map(|f| f.path.as_str()).collect();
+        cache.retain(&present);
+        cache.set_rev(head);
+        let mut out = Extracted::default();
+        let total = files.len().max(1);
+        for (i, file) in files.iter().enumerate() {
+            if self.cancelled(repo) {
+                return Err(DomainError::new("memory.cancelled", "Indexación cancelada"));
+            }
+            if policy.is_denied_path(&file.path) {
+                continue;
+            }
+            if cache.unchanged(file).is_none() {
+                let Ok(raw) = self.source.read_text(repo, &file.path).await else {
+                    continue;
+                };
+                let fingerprint = FileFingerprint {
+                    path: file.path.clone(),
+                    hash: content_hash(&raw),
+                    size: file.size,
+                    modified_ms: file.modified_ms,
+                };
+                if !cache.refresh(&fingerprint) {
+                    let text = policy.scrub(&raw).text;
+                    let parsed = if file.language == "markdown" || file.path.ends_with(".md") {
+                        parse_markdown(&file.path, &text, head)
+                    } else {
+                        parse_rust(&file.path, &text, head)
+                    };
+                    cache.insert(fingerprint, parsed);
+                }
+            }
+            let Some(cached) = cache.get(&file.path) else {
+                continue;
+            };
+            out.fingerprints.push(cached.fingerprint.clone());
+            out.nodes.extend(cached.parsed.nodes.iter().cloned());
+            out.refs.extend(cached.parsed.refs.iter().cloned());
+            out.edges.extend(cached.parsed.edges.iter().cloned());
+            let pct = 5 + ((i + 1) * 55 / total) as u8;
+            self.update(repo, "extracting", pct.min(60), Some(file.path.clone()));
+        }
+        Ok(out)
+    }
+
     async fn index_once(&self, repo: &str) -> AppResult<(usize, usize, usize)> {
         let policy = SecretsPolicy::new(self.home.clone());
         self.update(repo, "scanning", 2, Some("Leyendo HEAD".into()));
@@ -334,39 +567,24 @@ impl IndexerHandle {
             Some(format!("{} archivos", files.len())),
         );
 
-        let mut nodes: Vec<Node> = Vec::new();
-        let mut refs = Vec::new();
-        let mut edges: Vec<Edge> = Vec::new();
-        let total = files.len().max(1);
-        let mut fingerprints = Vec::with_capacity(files.len());
-        for (i, file) in files.iter().enumerate() {
-            if self.cancelled(repo) {
-                return Err(DomainError::new("memory.cancelled", "Indexación cancelada"));
-            }
-            if policy.is_denied_path(&file.path) {
-                continue;
-            }
-            fingerprints.push(FileFingerprint {
-                path: file.path.clone(),
-                hash: file.hash.clone(),
-                size: file.size,
-                modified_ms: file.modified_ms,
-            });
-            let Ok(raw) = self.source.read_text(repo, &file.path).await else {
-                continue;
-            };
-            let text = policy.scrub(&raw).text;
-            let mut parsed = if file.language == "markdown" || file.path.ends_with(".md") {
-                parse_markdown(&file.path, &text, &head)
-            } else {
-                parse_rust(&file.path, &text, &head)
-            };
-            nodes.append(&mut parsed.nodes);
-            refs.extend(parsed.refs);
-            edges.append(&mut parsed.edges);
-            let pct = 5 + ((i + 1) * 55 / total) as u8;
-            self.update(repo, "extracting", pct.min(60), Some(file.path.clone()));
-        }
+        let mut cache = self
+            .parsed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(repo)
+            .unwrap_or_default();
+        let extracted = self.extract(repo, &head, &files, &policy, &mut cache).await;
+        // Cada entrada es coherente con su huella: se conserva aunque se cancele la pasada.
+        self.parsed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(repo.to_string(), cache);
+        let Extracted {
+            fingerprints,
+            nodes,
+            refs,
+            mut edges,
+        } = extracted?;
         if self.cancelled(repo) {
             return Err(DomainError::new("memory.cancelled", "Indexación cancelada"));
         }
@@ -383,8 +601,8 @@ impl IndexerHandle {
             dirty,
             indexed_at: String::new(),
             files: fingerprints,
-            nodes: nodes.clone(),
-            edges: edges.clone(),
+            nodes,
+            edges,
             gaps,
         };
         if self.cancelled(repo) {
@@ -412,6 +630,9 @@ mod tests {
     use crate::git::GitRunner;
     use crate::memory::source::MemoryRepoSource;
     use crate::memory::sqlite::SqliteMemoryStore;
+    use arka_core::memory::application::ports::SourceFile;
+    use arka_core::memory::domain::types::NodeKind;
+    use std::collections::BTreeMap;
     use std::process::Command;
     use tempfile::tempdir;
 
@@ -450,6 +671,158 @@ mod tests {
         dir
     }
 
+    /// Fuente lenta que cuenta ejecuciones y cuántas se solapan.
+    #[derive(Default)]
+    struct SlowSource {
+        runs: std::sync::atomic::AtomicUsize,
+        inside: std::sync::atomic::AtomicUsize,
+        max_inside: std::sync::atomic::AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl RepoSource for SlowSource {
+        async fn head_rev(&self, _repo: &str) -> AppResult<String> {
+            Ok("r1".into())
+        }
+        async fn branch(&self, _repo: &str) -> AppResult<String> {
+            Ok("main".into())
+        }
+        async fn is_dirty(&self, _repo: &str) -> AppResult<bool> {
+            Ok(false)
+        }
+        async fn is_shallow(&self, _repo: &str) -> AppResult<bool> {
+            Ok(false)
+        }
+        async fn list_files(
+            &self,
+            _repo: &str,
+        ) -> AppResult<Vec<arka_core::memory::application::ports::SourceFile>> {
+            self.runs.fetch_add(1, Ordering::SeqCst);
+            let now = self.inside.fetch_add(1, Ordering::SeqCst) + 1;
+            self.max_inside.fetch_max(now, Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            self.inside.fetch_sub(1, Ordering::SeqCst);
+            Ok(Vec::new())
+        }
+        async fn read_text(&self, _repo: &str, path: &str) -> AppResult<String> {
+            Err(DomainError::new("memory.not-found", path))
+        }
+        async fn changed_paths(&self, _repo: &str, _staged: bool) -> AppResult<Vec<String>> {
+            Ok(Vec::new())
+        }
+    }
+
+    fn slow_indexer() -> (
+        Arc<MemoryIndexer>,
+        Arc<SlowSource>,
+        Arc<arka_core::memory::application::fakes::InMemoryMemoryStore>,
+    ) {
+        let store = Arc::new(arka_core::memory::application::fakes::InMemoryMemoryStore::default());
+        let source = Arc::new(SlowSource::default());
+        let indexer = Arc::new(MemoryIndexer::new(
+            store.clone(),
+            source.clone(),
+            "/home/ana",
+        ));
+        (indexer, source, store)
+    }
+
+    async fn until(mut done: impl FnMut() -> bool) {
+        for _ in 0..400 {
+            if done() {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("la condición no se cumplió a tiempo");
+    }
+
+    #[tokio::test]
+    async fn f_21_3_pausar_y_reanudar_no_solapa_y_cancela_la_ejecucion_en_curso() {
+        let (indexer, source, store) = slow_indexer();
+        indexer.start("/repo", true).unwrap();
+        until(|| source.runs.load(Ordering::SeqCst) == 1).await;
+        indexer.pause("/repo").unwrap();
+        // Reanudar mientras la ejecución pausada aún termina: se encola, no se solapa.
+        indexer.resume("/repo").unwrap();
+        until(|| source.runs.load(Ordering::SeqCst) == 2).await;
+        // La segunda pausa cancela la ejecución reanudada, no la anterior.
+        indexer.pause("/repo").unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        assert_eq!(source.max_inside.load(Ordering::SeqCst), 1);
+        assert_eq!(source.runs.load(Ordering::SeqCst), 2);
+        assert!(
+            store.snapshots.lock().unwrap().is_empty(),
+            "ninguna ejecución publicó"
+        );
+        assert_eq!(indexer.progress("/repo").unwrap().phase, "paused");
+    }
+
+    /// #338: esperar al cancelar cede el hilo (runtime de un solo hilo) y el trabajo termina.
+    #[tokio::test]
+    async fn issue_338_esperar_tras_cancelar_no_bloquea_el_runtime() {
+        let (indexer, source, _store) = slow_indexer();
+        indexer.wait_stopped("/sin-trabajo").await;
+        indexer.start("/repo", true).unwrap();
+        until(|| source.runs.load(Ordering::SeqCst) == 1).await;
+        indexer.cancel("/repo").unwrap();
+        indexer.wait_stopped("/repo").await;
+        assert!(!indexer.running("/repo"));
+    }
+
+    #[test]
+    fn f_21_3_una_rafaga_de_eventos_dispara_un_unico_reindexado_tras_el_silencio() {
+        let quiet = std::time::Duration::from_millis(500);
+        let mut debounce = Debouncer::new(quiet);
+        let t0 = std::time::Instant::now();
+        let mut fired = 0;
+        for i in 0..20u64 {
+            let now = t0 + std::time::Duration::from_millis(i * 100);
+            debounce.event(now);
+            fired += debounce.due(now) as u32;
+        }
+        let last = t0 + std::time::Duration::from_millis(1_900);
+        assert_eq!(fired, 0, "durante la ráfaga no se dispara");
+        assert!(!debounce.due(last + quiet / 2));
+        assert_eq!(debounce.wait(last + quiet / 2), quiet / 2);
+        assert!(debounce.due(last + quiet), "estado final tras el silencio");
+        assert!(
+            !debounce.due(last + quiet * 3),
+            "un único disparo por ráfaga"
+        );
+    }
+
+    #[tokio::test]
+    async fn f_21_3_los_cambios_durante_un_indexado_se_encolan_para_despues() {
+        let (indexer, source, store) = slow_indexer();
+        indexer.start("/repo", true).unwrap();
+        until(|| source.runs.load(Ordering::SeqCst) == 1).await;
+        for _ in 0..20 {
+            indexer.reindex_on_change("/repo");
+        }
+        until(|| !indexer.busy("/repo") && source.runs.load(Ordering::SeqCst) >= 2).await;
+        assert_eq!(
+            source.runs.load(Ordering::SeqCst),
+            2,
+            "uno en curso + uno al terminar"
+        );
+        assert_eq!(source.max_inside.load(Ordering::SeqCst), 1);
+        assert!(store.snapshots.lock().unwrap().contains_key("/repo"));
+    }
+
+    #[tokio::test]
+    async fn f_21_3_el_vigia_respeta_una_pausa() {
+        let (indexer, source, _store) = slow_indexer();
+        indexer.start("/repo", true).unwrap();
+        until(|| source.runs.load(Ordering::SeqCst) == 1).await;
+        indexer.pause("/repo").unwrap();
+        until(|| !indexer.busy("/repo")).await;
+        indexer.reindex_on_change("/repo");
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        assert_eq!(source.runs.load(Ordering::SeqCst), 1);
+        assert_eq!(indexer.progress("/repo").unwrap().phase, "paused");
+    }
+
     #[tokio::test]
     async fn f_21_3_indexa_en_segundo_plano_y_persiste_instantanea() {
         let data = tempdir().unwrap();
@@ -479,6 +852,220 @@ mod tests {
         assert!(snapshot.nodes.iter().any(|n| n.label == "helper"));
         assert!(snapshot.nodes.iter().any(|n| n.label == "Decisión"));
         assert!(snapshot.edges.iter().any(|e| e.kind == EdgeKind::Tests));
+    }
+
+    /// Fuente sintética que cuenta lecturas por archivo.
+    #[derive(Default)]
+    struct CountingSource {
+        files: Mutex<BTreeMap<String, (String, u64)>>,
+        reads: Mutex<BTreeMap<String, usize>>,
+    }
+
+    impl CountingSource {
+        fn put(&self, path: &str, text: &str, modified_ms: u64) {
+            self.files
+                .lock()
+                .unwrap()
+                .insert(path.into(), (text.into(), modified_ms));
+        }
+
+        fn take_reads(&self) -> BTreeMap<String, usize> {
+            std::mem::take(&mut *self.reads.lock().unwrap())
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl RepoSource for CountingSource {
+        async fn head_rev(&self, _repo: &str) -> AppResult<String> {
+            Ok("r1".into())
+        }
+        async fn branch(&self, _repo: &str) -> AppResult<String> {
+            Ok("main".into())
+        }
+        async fn is_dirty(&self, _repo: &str) -> AppResult<bool> {
+            Ok(false)
+        }
+        async fn is_shallow(&self, _repo: &str) -> AppResult<bool> {
+            Ok(false)
+        }
+        async fn list_files(&self, _repo: &str) -> AppResult<Vec<SourceFile>> {
+            Ok(self
+                .files
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(path, (text, modified_ms))| SourceFile {
+                    path: path.clone(),
+                    size: text.len() as u64,
+                    modified_ms: *modified_ms,
+                    hash: String::new(),
+                    language: "rust".into(),
+                })
+                .collect())
+        }
+        async fn read_text(&self, _repo: &str, path: &str) -> AppResult<String> {
+            *self.reads.lock().unwrap().entry(path.into()).or_default() += 1;
+            self.files
+                .lock()
+                .unwrap()
+                .get(path)
+                .map(|(text, _)| text.clone())
+                .ok_or_else(|| DomainError::new("memory.not-found", path))
+        }
+        async fn changed_paths(&self, _repo: &str, _staged: bool) -> AppResult<Vec<String>> {
+            Ok(Vec::new())
+        }
+    }
+
+    fn fact_node(id: &str, kind: NodeKind) -> Node {
+        Node {
+            id: id.into(),
+            label: id.into(),
+            kind,
+            ..Node::default()
+        }
+    }
+
+    fn fact_edge(src: &str, dst: &str, kind: EdgeKind) -> Edge {
+        Edge {
+            src: src.into(),
+            dst: dst.into(),
+            kind,
+            confidence: Confidence::Extracted,
+            weight: 1,
+        }
+    }
+
+    #[test]
+    fn f_21_28_tests_inferidos_y_hechos_negativos() {
+        let nodes = vec![
+            fact_node("a", NodeKind::Function),
+            fact_node("b", NodeKind::Function),
+            fact_node("t", NodeKind::Test),
+            fact_node("s", NodeKind::Struct),
+            fact_node("c", NodeKind::Function),
+        ];
+        let mut edges = vec![
+            fact_edge("t", "a", EdgeKind::Calls),
+            fact_edge("t", "a", EdgeKind::Calls),
+            fact_edge("t", "b", EdgeKind::Calls),
+            fact_edge("t", "b", EdgeKind::Tests),
+            fact_edge("a", "b", EdgeKind::Uses),
+            fact_edge("d", "a", EdgeKind::Documents),
+        ];
+        add_test_edges(&nodes, &mut edges);
+        let tests: Vec<(&str, &str)> = edges
+            .iter()
+            .filter(|e| e.kind == EdgeKind::Tests)
+            .map(|e| (e.src.as_str(), e.dst.as_str()))
+            .collect();
+        assert_eq!(tests, [("t", "b"), ("t", "a")], "sin duplicados");
+        let mut gaps = Vec::new();
+        add_negative_facts(&nodes, &edges, &mut gaps);
+        let facts: Vec<&str> = gaps.iter().map(|g| g.fact.as_str()).collect();
+        assert_eq!(
+            facts,
+            [
+                "`b` no está documentado en ADR/README",
+                "`c` no tiene tests identificados",
+                "`c` no tiene consumidores identificados",
+                "`c` no está documentado en ADR/README",
+            ]
+        );
+    }
+
+    #[test]
+    fn f_21_28_hechos_en_una_pasada_con_5000_nodos_y_20000_aristas() {
+        let nodes: Vec<Node> = (0..5_000)
+            .map(|i| {
+                let kind = if i % 5 == 0 {
+                    NodeKind::Test
+                } else {
+                    NodeKind::Function
+                };
+                fact_node(&format!("n{i}"), kind)
+            })
+            .collect();
+        let mut edges: Vec<Edge> = (0..20_000)
+            .map(|i| {
+                fact_edge(
+                    &format!("n{}", (i * 7) % 5_000),
+                    &format!("n{}", (i * 13 + 1) % 5_000),
+                    EdgeKind::Calls,
+                )
+            })
+            .collect();
+        let started = std::time::Instant::now();
+        add_test_edges(&nodes, &mut edges);
+        let mut gaps = Vec::new();
+        add_negative_facts(&nodes, &edges, &mut gaps);
+        let elapsed = started.elapsed();
+        assert!(edges.iter().any(|e| e.kind == EdgeKind::Tests));
+        // Umbral acordado (#325); la versión O(N·E) tardaba varios segundos.
+        assert!(
+            elapsed < std::time::Duration::from_millis(1_500),
+            "hechos lentos: {elapsed:?}"
+        );
+    }
+
+    fn armed(indexer: &MemoryIndexer, repo: &str) -> IndexerHandle {
+        indexer.jobs.lock().unwrap().insert(
+            repo.into(),
+            Job {
+                progress: JobProgress::default(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                active: true,
+                rerun: false,
+            },
+        );
+        indexer.handle()
+    }
+
+    #[tokio::test]
+    async fn f_21_3_solo_relee_y_reparsea_los_archivos_cambiados() {
+        let data = tempdir().unwrap();
+        let repo = tempdir().unwrap();
+        std::fs::create_dir_all(repo.path().join(".git")).unwrap();
+        std::fs::write(repo.path().join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        let path = repo.path().to_string_lossy().to_string();
+        let source = Arc::new(CountingSource::default());
+        for i in 0..20 {
+            source.put(
+                &format!("src/f{i}.rs"),
+                &format!("pub fn f{i}() {{}}\n"),
+                10,
+            );
+        }
+        let store: Arc<dyn MemoryStore> =
+            Arc::new(SqliteMemoryStore::new(data.path(), "/home/ana").unwrap());
+        let indexer = MemoryIndexer::new(store.clone(), source.clone(), "/home/ana");
+        let handle = armed(&indexer, &path);
+
+        handle.index_once(&path).await.unwrap();
+        let reads = source.take_reads();
+        assert_eq!(reads.len(), 20);
+        assert!(reads.values().all(|n| *n == 1), "una lectura por archivo");
+
+        handle.index_once(&path).await.unwrap();
+        assert!(source.take_reads().is_empty(), "sin cambios no se relee");
+
+        source.put("src/f3.rs", "pub fn renamed() {}\n", 20);
+        source.put("src/f5.rs", "pub fn f5() {}\n", 30); // solo cambia la fecha
+        source.files.lock().unwrap().remove("src/f7.rs");
+        handle.index_once(&path).await.unwrap();
+        let reads = source.take_reads();
+        assert_eq!(
+            reads.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["src/f3.rs", "src/f5.rs"]
+        );
+
+        let snapshot = store.load_snapshot(&path, None).await.unwrap().unwrap();
+        assert!(snapshot.nodes.iter().any(|n| n.label == "renamed"));
+        assert!(!snapshot.nodes.iter().any(|n| n.label == "f3"));
+        assert!(snapshot.nodes.iter().any(|n| n.label == "f5"));
+        assert!(!snapshot.nodes.iter().any(|n| n.path == "src/f7.rs"));
+        assert_eq!(snapshot.files.len(), 19);
+        assert!(snapshot.files.iter().all(|f| !f.hash.is_empty()));
     }
 
     #[tokio::test]

@@ -8,8 +8,8 @@ use arka_contract::{
     ContextIntentDto, ContextScopeDto,
 };
 
-use super::repo_map::{budget_for_client, ranked_symbols};
-use super::types::{EdgeKind, Node, Snapshot};
+use super::repo_map::{budget_for_client, ranked_with};
+use super::types::{EdgeKind, Node, Snapshot, SnapshotIndex};
 
 /// Petición normalizada del compilador.
 #[derive(Debug, Clone, Default)]
@@ -30,6 +30,8 @@ pub struct ContextInput {
     pub snapshot: Snapshot,
     pub head_rev: Option<String>,
     pub dirty: bool,
+    /// Rutas con cambios sin confirmar (o preparadas, según el alcance); forman parte de la clave de caché.
+    pub changed_paths: BTreeSet<String>,
     /// Extractos ya leídos y redactados, por id de nodo.
     pub excerpts: BTreeMap<String, String>,
     /// Hechos adicionales (historial, decisiones, tests).
@@ -53,8 +55,9 @@ pub fn effective_budget(request: &ContextRequest) -> u64 {
     }
 }
 
-/// Clave determinista `(rev, intent, scope, budget, task, symbol)`.
+/// Clave determinista `(rev, head, dirty, rutas cambiadas, intent, scope, budget, task, symbol)`.
 /// El perfil de cliente solo cambia el presupuesto; si el presupuesto coincide, la caché se reutiliza.
+/// HEAD, `dirty` y las rutas cambiadas afectan a la selección y a los extractos, así que la invalidan.
 pub fn cache_key(input: &ContextInput) -> String {
     let mut changed: Vec<&str> = input
         .snapshot
@@ -62,6 +65,7 @@ pub fn cache_key(input: &ContextInput) -> String {
         .iter()
         .filter(|n| n.attrs.get("changed").is_some_and(|v| v == "true"))
         .map(|n| n.path.as_str())
+        .chain(input.changed_paths.iter().map(String::as_str))
         .collect();
     changed.sort_unstable();
     changed.dedup();
@@ -87,7 +91,7 @@ fn query_terms(task: &str) -> Vec<String> {
         .collect()
 }
 
-fn relevance(node: &Node, terms: &[String], snapshot: &Snapshot) -> u64 {
+fn relevance(node: &Node, terms: &[String], index: &SnapshotIndex<'_>) -> u64 {
     if terms.is_empty() {
         return 0;
     }
@@ -98,7 +102,7 @@ fn relevance(node: &Node, terms: &[String], snapshot: &Snapshot) -> u64 {
             score += 20;
         }
     }
-    if snapshot.tests_of(&node.id).iter().any(|t| {
+    if index.tests_of(&node.id).iter().any(|t| {
         terms
             .iter()
             .any(|term| t.label.to_ascii_lowercase().contains(term))
@@ -108,32 +112,40 @@ fn relevance(node: &Node, terms: &[String], snapshot: &Snapshot) -> u64 {
     score
 }
 
+/// Máximo de nodos candidatos por bundle.
+const MAX_SELECTED: usize = 16;
+
 /// Selecciona candidatos deterministas: símbolo explícito, términos de la tarea y centralidad.
 pub fn select_nodes(input: &ContextInput) -> Vec<&Node> {
+    select_with(input, &input.snapshot.index())
+}
+
+/// Como [`select_nodes`], reutilizando el índice de la instantánea (#325).
+fn select_with<'a>(input: &'a ContextInput, index: &SnapshotIndex<'a>) -> Vec<&'a Node> {
     let snapshot = &input.snapshot;
     let terms = query_terms(&input.request.task);
     let mut chosen: Vec<&Node> = Vec::new();
     let mut seen = BTreeSet::new();
 
     if let Some(symbol) = input.request.symbol.as_deref().filter(|s| !s.is_empty()) {
-        if let Some(node) = snapshot.node(symbol) {
-            seen.insert(node.id.clone());
+        if let Some(node) = index.node(symbol) {
+            seen.insert(node.id.as_str());
             chosen.push(node);
         } else if let Some(node) = snapshot
             .nodes
             .iter()
             .find(|n| n.label == symbol || n.id.ends_with(symbol))
         {
-            seen.insert(node.id.clone());
+            seen.insert(node.id.as_str());
             chosen.push(node);
         }
     }
 
-    let ranked = ranked_symbols(snapshot);
+    let ranked = ranked_with(snapshot, index);
     let mut scored: Vec<(u64, &Node)> = ranked
         .iter()
         .map(|(central, node)| {
-            let rel = relevance(node, &terms, snapshot);
+            let rel = relevance(node, &terms, index);
             let changed = node.attrs.get("changed").is_some_and(|v| v == "true");
             let scope_bonus = match input.request.scope {
                 ContextScopeDto::Diff | ContextScopeDto::StagedDiff if changed => 15,
@@ -145,13 +157,12 @@ pub fn select_nodes(input: &ContextInput) -> Vec<&Node> {
     scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.id.cmp(&b.1.id)));
 
     for (_, node) in scored {
-        if chosen.len() >= 16 {
+        if chosen.len() >= MAX_SELECTED {
             break;
         }
-        if !seen.insert(node.id.clone()) {
-            continue;
+        if seen.insert(node.id.as_str()) {
+            chosen.push(node);
         }
-        chosen.push(node);
     }
     chosen
 }
@@ -190,12 +201,32 @@ fn dto_fragment(node: &Node, excerpt: String, _truncated: bool) -> ContextFragme
     }
 }
 
+/// Compila el bundle con una selección ya hecha (ids de nodo), sin volver a seleccionar.
+/// Los ids desconocidos se ignoran.
+pub fn compile_selected(input: ContextInput, selected_ids: &[String]) -> CompiledContext {
+    let index = input.snapshot.index();
+    let selected: Vec<&Node> = selected_ids
+        .iter()
+        .filter_map(|id| index.node(id))
+        .collect();
+    compile_nodes(&input, &index, &selected)
+}
+
 /// Compila el bundle. No hace E/S y es determinista para la misma entrada.
 pub fn compile(input: ContextInput) -> CompiledContext {
+    let index = input.snapshot.index();
+    let selected = select_with(&input, &index);
+    compile_nodes(&input, &index, &selected)
+}
+
+fn compile_nodes(
+    input: &ContextInput,
+    index: &SnapshotIndex<'_>,
+    selected: &[&Node],
+) -> CompiledContext {
     let budget = effective_budget(&input.request);
-    let key = cache_key(&input);
+    let key = cache_key(input);
     let snapshot = &input.snapshot;
-    let selected = select_nodes(&input);
     let mut bundle = ContextBundleDto {
         repo: input.request.repo.clone(),
         task: input.request.task.clone(),
@@ -263,8 +294,8 @@ pub fn compile(input: ContextInput) -> CompiledContext {
             bundle.truncated = true;
         }
 
-        let consumers = snapshot.consumers_of(&node.id);
-        let tests = snapshot.tests_of(&node.id);
+        let consumers = index.consumers_of(&node.id);
+        let tests = index.tests_of(&node.id);
         bundle.facts.push(ContextFactDto {
             kind: "symbol".into(),
             text: format!(
@@ -644,6 +675,7 @@ mod tests {
             snapshot,
             head_rev: Some("abc".into()),
             dirty: false,
+            changed_paths: BTreeSet::new(),
             excerpts,
             extra_facts: vec![],
             enrichments: vec![],
@@ -716,6 +748,31 @@ mod tests {
         assert!(text.contains("src/config.rs:10-20@abc"));
         assert!(text.contains("Hechos"));
         assert!(text.contains("antes de pedir o leer un archivo completo"));
+    }
+
+    #[test]
+    fn f_21_24_336_cache_distingue_rutas_cambiadas_fuera_del_alcance_de_diff() {
+        let base = cache_key(&input(8_000));
+        let mut changed = input(8_000);
+        changed.changed_paths.insert("src/config.rs".into());
+        let mut other = input(8_000);
+        other.changed_paths.insert("src/other.rs".into());
+        assert_ne!(base, cache_key(&changed));
+        assert_ne!(cache_key(&changed), cache_key(&other));
+        assert_eq!(base, cache_key(&input(8_000)), "determinista");
+    }
+
+    #[test]
+    fn f_21_24_compila_con_la_seleccion_ya_hecha() {
+        let i = input(8_000);
+        let out = compile_selected(i, &["f:other".to_string()]);
+        let ids: Vec<&str> = out
+            .bundle
+            .fragments
+            .iter()
+            .map(|f| f.symbol_id.as_str())
+            .collect();
+        assert_eq!(ids, vec!["f:other"]);
     }
 
     #[test]

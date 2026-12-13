@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use arka_core::memory::application::handlers::SCHEMA_VERSION;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use arka_contract::CommitInsightDto;
 use arka_core::memory::application::ports::{
@@ -21,7 +21,7 @@ use arka_core::memory::domain::types::{
 };
 use arka_core::shared::{AppResult, DomainError};
 use async_trait::async_trait;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 
 pub const INDEX_DIR: &str = "memoria";
@@ -132,37 +132,111 @@ fn hash_hex(text: &str) -> String {
     hex::encode(h.finalize())
 }
 
+fn read_repo_id(meta: &Path) -> Option<String> {
+    let text = fs::read_to_string(meta).ok()?;
+    let v = serde_json::from_str::<serde_json::Value>(&text).ok()?;
+    let id = v.get("repoId")?.as_str()?;
+    (!id.is_empty()).then(|| id.to_string())
+}
+
+/// #338: crea `meta.json` con `create_new` (si otro proceso gana la carrera se adopta su
+/// `repoId`) y reemplaza uno corrupto escribiendo un temporal y renombrándolo.
+fn ensure_repo_id(meta_dir: &Path, root: &Path) -> String {
+    let meta = meta_dir.join("meta.json");
+    if let Some(id) = read_repo_id(&meta) {
+        return id;
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    let body = serde_json::json!({
+        "version": 1,
+        "repoId": id,
+        "root": root.to_string_lossy(),
+        "createdAt": now_iso()
+    })
+    .to_string();
+    let _ = fs::create_dir_all(meta_dir);
+    let tmp = meta_dir.join(format!("meta.json.{id}.tmp"));
+    let written = fs::write(&tmp, &body).is_ok();
+    if written && fs::hard_link(&tmp, &meta).is_ok() {
+        // Enlace atómico: solo lo consigue quien crea el archivo, ya con todo su contenido.
+        let _ = fs::remove_file(&tmp);
+        return id;
+    }
+    // Ya existe: otro proceso lo está creando o está corrupto.
+    for _ in 0..20 {
+        if let Some(existing) = read_repo_id(&meta) {
+            let _ = fs::remove_file(&tmp);
+            return existing;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    if written && fs::rename(&tmp, &meta).is_ok() {
+        return id;
+    }
+    let _ = fs::remove_file(&tmp);
+    read_repo_id(&meta).unwrap_or(id)
+}
+
 fn repo_identity(repo: &Path) -> (String, PathBuf) {
+    repo_identity_with(repo, true)
+}
+
+/// Identidad del repositorio; con `create == false` no escribe `meta.json` (modo solo lectura, F-21.26).
+fn repo_identity_with(repo: &Path, create: bool) -> (String, PathBuf) {
     let root = canonical(repo.to_string_lossy().as_ref());
     if let Some(common) = common_git_dir(&root) {
         let meta_dir = common.join("arka");
-        let meta = meta_dir.join("meta.json");
-        if let Ok(text) = fs::read_to_string(&meta)
-            && let Ok(v) = serde_json::from_str::<serde_json::Value>(&text)
-            && let Some(id) = v.get("repoId").and_then(|x| x.as_str())
-            && !id.is_empty()
-        {
-            return (id.to_string(), root);
+        if !create {
+            // Sin `meta.json` no puede haber índice: se usa la identidad derivada de la ruta.
+            return match read_repo_id(&meta_dir.join("meta.json")) {
+                Some(id) => (id, root),
+                None => (path_identity(&root), root),
+            };
         }
-        let id = uuid::Uuid::new_v4().to_string();
-        let _ = fs::create_dir_all(&meta_dir);
-        let _ = fs::write(
-            &meta,
-            serde_json::json!({
-                "version": 1,
-                "repoId": id,
-                "root": root.to_string_lossy(),
-                "createdAt": now_iso()
-            })
-            .to_string(),
-        );
+        let id = ensure_repo_id(&meta_dir, &root);
         return (id, root);
     }
     // Sin Git: identidad derivada de la ruta (el registro la mantiene).
-    (
-        format!("path-{}", &hash_hex(&root.to_string_lossy())[..24]),
-        root,
-    )
+    (path_identity(&root), root)
+}
+
+fn path_identity(root: &Path) -> String {
+    format!("path-{}", &hash_hex(&root.to_string_lossy())[..24])
+}
+
+/// Abre una base de índice. En los tests registra cada sentencia para acotar las consultas.
+fn open_db(path: &Path) -> AppResult<Connection> {
+    #[cfg_attr(not(test), allow(unused_mut))]
+    let mut conn = Connection::open(path).map_err(|e| db_err("abrir índice", e))?;
+    #[cfg(test)]
+    conn.trace(Some(query_trace::record));
+    Ok(conn)
+}
+
+/// #327: contador por hilo de las `SELECT` ejecutadas (solo en tests).
+#[cfg(test)]
+mod query_trace {
+    use std::cell::Cell;
+
+    thread_local! {
+        static SELECTS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// Cuenta las `SELECT` de Arka; ignora las internas de FTS5 sobre sus tablas sombra.
+    pub fn record(sql: &str) {
+        let head = sql.trim_start().get(..6).unwrap_or_default();
+        if head.eq_ignore_ascii_case("select") && !sql.contains("'main'.") {
+            SELECTS.with(|c| c.set(c.get() + 1));
+        }
+    }
+
+    pub fn reset() {
+        SELECTS.with(|c| c.set(0));
+    }
+
+    pub fn selects() -> usize {
+        SELECTS.with(Cell::get)
+    }
 }
 
 fn worktree_id(root: &Path) -> String {
@@ -174,20 +248,13 @@ pub struct SqliteMemoryStore {
     data_dir: PathBuf,
     home: String,
     registry: Mutex<Connection>,
+    /// #327: `meta` por ruta; se invalida al publicar, activar/desactivar, compactar o borrar.
+    meta_cache: Mutex<HashMap<String, IndexMeta>>,
+    /// F-21.26: `arka doctor` abre el almacén sin crear, migrar ni registrar nada.
+    read_only: bool,
 }
 
-impl SqliteMemoryStore {
-    pub fn new(data_dir: impl Into<PathBuf>, home: impl Into<String>) -> AppResult<Self> {
-        let data_dir = data_dir.into();
-        let dir = data_dir.join(INDEX_DIR);
-        fs::create_dir_all(&dir).map_err(|e| io_err("crear carpeta de memoria", e))?;
-        let registry =
-            Connection::open(dir.join(REGISTRY_FILE)).map_err(|e| db_err("abrir registro", e))?;
-        registry
-            .execute_batch(
-                "PRAGMA journal_mode=WAL;
-                 PRAGMA busy_timeout=5000;
-                 CREATE TABLE IF NOT EXISTS repos(
+const REGISTRY_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS repos(
                     repo_id TEXT PRIMARY KEY,
                     root TEXT NOT NULL,
                     worktree_id TEXT NOT NULL,
@@ -206,19 +273,135 @@ impl SqliteMemoryStore {
                  CREATE TABLE IF NOT EXISTS disabled_repos(
                     repo_id TEXT PRIMARY KEY,
                     updated_at TEXT NOT NULL
-                 );",
-            )
+                 );";
+
+/// Abre una base existente sin permiso de escritura.
+fn open_db_read_only(path: &Path) -> AppResult<Connection> {
+    Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|e| db_err("abrir índice en solo lectura", e))
+}
+
+fn read_only_error() -> DomainError {
+    DomainError::new(
+        "memory.read-only",
+        "El índice de memoria está abierto en solo lectura",
+    )
+}
+
+impl SqliteMemoryStore {
+    pub fn new(data_dir: impl Into<PathBuf>, home: impl Into<String>) -> AppResult<Self> {
+        let data_dir = data_dir.into();
+        let dir = data_dir.join(INDEX_DIR);
+        fs::create_dir_all(&dir).map_err(|e| io_err("crear carpeta de memoria", e))?;
+        let registry =
+            Connection::open(dir.join(REGISTRY_FILE)).map_err(|e| db_err("abrir registro", e))?;
+        registry
+            .execute_batch(&format!(
+                "PRAGMA journal_mode=WAL;
+                 PRAGMA busy_timeout=5000;
+                 {REGISTRY_SCHEMA}"
+            ))
             .map_err(|e| db_err("crear registro", e))?;
         let store = Self {
             data_dir,
             home: home.into(),
             registry: Mutex::new(registry),
+            meta_cache: Mutex::new(HashMap::new()),
+            read_only: false,
         };
         Ok(store)
     }
 
+    /// #337: abre el almacén y, si el registro no se puede abrir o está corrupto, degrada la
+    /// memoria a solo lectura con un registro vacío en memoria en vez de tumbar la app.
+    /// Devuelve el error original para que el arranque lo notifique.
+    pub fn open_or_degraded(
+        data_dir: impl Into<PathBuf>,
+        home: impl Into<String>,
+    ) -> (Self, Option<DomainError>) {
+        let data_dir = data_dir.into();
+        let home = home.into();
+        match Self::new(data_dir.clone(), home.clone()) {
+            Ok(store) => (store, None),
+            Err(error) => (Self::detached(data_dir, home), Some(error)),
+        }
+    }
+
+    /// Almacén de solo lectura con un registro vacío en memoria (no toca el disco).
+    fn detached(data_dir: PathBuf, home: String) -> Self {
+        let registry = Connection::open_in_memory()
+            .and_then(|conn| conn.execute_batch(REGISTRY_SCHEMA).map(|()| conn))
+            .expect("SQLite en memoria siempre está disponible");
+        Self {
+            data_dir,
+            home,
+            registry: Mutex::new(registry),
+            meta_cache: Mutex::new(HashMap::new()),
+            read_only: true,
+        }
+    }
+
+    /// F-21.26: abre el almacén para diagnóstico sin crear carpetas, migrar ni registrar repos.
+    /// Si aún no hay registro en disco se usa uno vacío en memoria.
+    pub fn open_read_only(
+        data_dir: impl Into<PathBuf>,
+        home: impl Into<String>,
+    ) -> AppResult<Self> {
+        let data_dir = data_dir.into();
+        let file = data_dir.join(INDEX_DIR).join(REGISTRY_FILE);
+        if !file.exists() {
+            return Ok(Self::detached(data_dir, home.into()));
+        }
+        let registry = open_db_read_only(&file)?;
+        registry
+            .busy_timeout(Duration::from_millis(5_000))
+            .map_err(|e| db_err("busy_timeout", e))?;
+        Ok(Self {
+            data_dir,
+            home: home.into(),
+            registry: Mutex::new(registry),
+            meta_cache: Mutex::new(HashMap::new()),
+            read_only: true,
+        })
+    }
+
+    /// Conexión a una base de índice existente; en solo lectura no puede escribir.
+    fn connect(&self, path: &Path) -> AppResult<Connection> {
+        if self.read_only {
+            open_db_read_only(path)
+        } else {
+            open_db(path)
+        }
+    }
+
     pub fn data_dir(&self) -> &Path {
         &self.data_dir
+    }
+
+    fn cached_meta(&self, repo: &str) -> Option<IndexMeta> {
+        self.meta_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(repo)
+            .cloned()
+    }
+
+    fn cache_meta(&self, repo: &str, meta: &IndexMeta) {
+        self.meta_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(repo.to_string(), meta.clone());
+    }
+
+    /// Los worktrees comparten base y registro: cualquier escritura invalida toda la caché.
+    fn invalidate_meta(&self) {
+        self.meta_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
     }
 
     fn registry_lock(&self) -> std::sync::MutexGuard<'_, Connection> {
@@ -226,6 +409,9 @@ impl SqliteMemoryStore {
     }
 
     fn repo_id(&self, repo: &str) -> AppResult<String> {
+        if self.read_only {
+            return Ok(repo_identity_with(Path::new(repo), false).0);
+        }
         let (id, root) = repo_identity(Path::new(repo));
         let wt = worktree_id(&root);
         let conn = self.registry_lock();
@@ -274,13 +460,16 @@ impl SqliteMemoryStore {
     }
 
     fn open_index(&self, repo: &str) -> AppResult<(String, PathBuf, Connection)> {
+        if self.read_only {
+            return Err(read_only_error());
+        }
         let id = self.repo_id(repo)?;
         let path = self.index_path(&id);
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(|e| io_err("crear carpeta del índice", e))?;
             restrict(parent, 0o700);
         }
-        let mut conn = Connection::open(&path).map_err(|e| db_err("abrir índice", e))?;
+        let mut conn = open_db(&path)?;
         restrict(&path, 0o600);
         conn.busy_timeout(Duration::from_millis(5_000))
             .map_err(|e| db_err("busy_timeout", e))?;
@@ -560,50 +749,424 @@ impl SqliteMemoryStore {
         }))
     }
 
-    fn counts(conn: &Connection, wt: &str) -> (u64, u64, u64, u64, u64) {
-        let nodes: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM nodes WHERE worktree_id=?1",
-                params![wt],
-                |r| r.get(0),
+    /// F-21.3: publica la instantánea con upsert/delete por fila respecto a la vigente: un
+    /// cambio en un archivo solo reescribe sus filas. Devuelve las filas afectadas.
+    fn persist(&self, repo: &str, snapshot: &Snapshot) -> AppResult<u64> {
+        let (id, _path, mut conn) = self.open_index(repo)?;
+        if !self.enabled(&id) {
+            return Err(DomainError::new(
+                "memory.disabled",
+                "La memoria de este repositorio está desactivada",
+            ));
+        }
+        let wt = if snapshot.worktree_id.is_empty() {
+            worktree_id(&self.root(repo))
+        } else {
+            snapshot.worktree_id.clone()
+        };
+        let rev = snapshot.rev.as_str();
+        let tx = conn.transaction().map_err(|e| db_err("transacción", e))?;
+        let mut changed = 0usize;
+        // Un HEAD nuevo solo reetiqueta las filas; el contenido se compara después.
+        changed += tx
+            .execute(
+                "UPDATE nodes SET rev=?1 WHERE worktree_id=?2 AND rev<>?1",
+                params![rev, wt],
             )
-            .unwrap_or(0);
-        let symbols: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM nodes WHERE worktree_id=?1 AND kind NOT IN ('module','file','repository')",
-                params![wt],
-                |r| r.get(0),
+            .map_err(|e| db_err("actualizar revisión de nodos", e))?;
+        changed += tx
+            .execute(
+                "UPDATE files SET rev=?1 WHERE worktree_id=?2 AND rev<>?1",
+                params![rev, wt],
             )
-            .unwrap_or(0);
-        let edges: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM edges WHERE worktree_id=?1",
-                params![wt],
-                |r| r.get(0),
+            .map_err(|e| db_err("actualizar revisión de archivos", e))?;
+        changed += Self::sync_nodes(&tx, &wt, rev, &snapshot.nodes)?;
+        changed += Self::sync_edges(&tx, &wt, &snapshot.edges)?;
+        changed += Self::sync_gaps(&tx, &wt, &snapshot.gaps)?;
+        changed += Self::sync_files(&tx, &wt, rev, &snapshot.files)?;
+        changed += tx
+            .execute(
+                "INSERT OR REPLACE INTO revisions(rev,worktree_id,dirty,indexed_at) VALUES(?1,?2,?3,?4)",
+                params![rev, wt, snapshot.dirty as i64, now_iso()],
             )
-            .unwrap_or(0);
-        let tests: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM nodes WHERE worktree_id=?1 AND kind='test'",
-                params![wt],
-                |r| r.get(0),
+            .map_err(|e| db_err("guardar revisión", e))?;
+        changed += tx
+            .execute(
+                "INSERT OR REPLACE INTO meta(key,value) VALUES(?1,?2)",
+                params![format!("indexed_rev:{wt}"), rev],
             )
-            .unwrap_or(0);
-        let gaps: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM gaps WHERE worktree_id=?1",
-                params![wt],
-                |r| r.get(0),
+            .map_err(|e| db_err("guardar meta", e))?;
+        tx.commit().map_err(|e| db_err("commit", e))?;
+        let _ = conn.pragma_update(None, "wal_checkpoint", "TRUNCATE");
+        Ok(changed as u64)
+    }
+
+    fn sync_nodes(conn: &Connection, wt: &str, rev: &str, nodes: &[Node]) -> AppResult<usize> {
+        let mut current: HashMap<String, NodeRow> = {
+            let mut stmt = conn
+                .prepare("SELECT id,kind,label,path,start_line,end_line,module,confidence,token_estimate,attrs_json FROM nodes WHERE worktree_id=?1")
+                .map_err(|e| db_err("preparar nodos", e))?;
+            stmt.query_map(params![wt], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    NodeRow {
+                        kind: r.get(1)?,
+                        label: r.get(2)?,
+                        path: r.get(3)?,
+                        start_line: r.get(4)?,
+                        end_line: r.get(5)?,
+                        module: r.get(6)?,
+                        confidence: r.get(7)?,
+                        token_estimate: r.get(8)?,
+                        attrs: r.get(9)?,
+                    },
+                ))
+            })
+            .map_err(|e| db_err("leer nodos", e))?
+            .filter_map(Result::ok)
+            .collect()
+        };
+        let wanted: HashMap<&str, &Node> = nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+        let mut changed = 0;
+        let mut delete = conn
+            .prepare("DELETE FROM nodes WHERE worktree_id=?1 AND id=?2")
+            .map_err(|e| db_err("preparar borrado de nodos", e))?;
+        let mut delete_fts = conn
+            .prepare("DELETE FROM nodes_fts WHERE worktree_id=?1 AND id=?2")
+            .map_err(|e| db_err("preparar borrado fts", e))?;
+        for id in current
+            .keys()
+            .filter(|id| !wanted.contains_key(id.as_str()))
+        {
+            changed += delete
+                .execute(params![wt, id])
+                .map_err(|e| db_err("borrar nodo", e))?;
+            changed += delete_fts
+                .execute(params![wt, id])
+                .map_err(|e| db_err("borrar fts", e))?;
+        }
+        let mut upsert = conn
+            .prepare("INSERT OR REPLACE INTO nodes(id,kind,label,path,start_line,end_line,rev,worktree_id,module,confidence,token_estimate,attrs_json) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)")
+            .map_err(|e| db_err("preparar nodos", e))?;
+        let mut fts = conn
+            .prepare(
+                "INSERT INTO nodes_fts(id,worktree_id,label,path,module) VALUES(?1,?2,?3,?4,?5)",
             )
-            .unwrap_or(0);
-        let _ = nodes;
-        (
-            symbols.max(0) as u64,
-            edges.max(0) as u64,
-            tests.max(0) as u64,
-            gaps.max(0) as u64,
-            nodes.max(0) as u64,
+            .map_err(|e| db_err("preparar fts", e))?;
+        for (id, node) in wanted {
+            let row = NodeRow::from(node);
+            let existed = match current.remove(id) {
+                Some(old) if old == row => continue,
+                Some(_) => true,
+                None => false,
+            };
+            changed += upsert
+                .execute(params![
+                    id,
+                    row.kind,
+                    row.label,
+                    row.path,
+                    row.start_line,
+                    row.end_line,
+                    rev,
+                    wt,
+                    row.module,
+                    row.confidence,
+                    row.token_estimate,
+                    row.attrs
+                ])
+                .map_err(|e| db_err("insertar nodo", e))?;
+            if existed {
+                changed += delete_fts
+                    .execute(params![wt, id])
+                    .map_err(|e| db_err("borrar fts", e))?;
+            }
+            changed += fts
+                .execute(params![id, wt, row.label, row.path, row.module])
+                .map_err(|e| db_err("insertar fts", e))?;
+        }
+        Ok(changed)
+    }
+
+    fn sync_edges(conn: &Connection, wt: &str, edges: &[Edge]) -> AppResult<usize> {
+        let current: HashMap<EdgeKey, (String, u32)> = {
+            let mut stmt = conn
+                .prepare("SELECT src,dst,kind,confidence,weight FROM edges WHERE worktree_id=?1")
+                .map_err(|e| db_err("preparar aristas", e))?;
+            stmt.query_map(params![wt], |r| {
+                Ok(((r.get(0)?, r.get(1)?, r.get(2)?), (r.get(3)?, r.get(4)?)))
+            })
+            .map_err(|e| db_err("leer aristas", e))?
+            .filter_map(Result::ok)
+            .collect()
+        };
+        let wanted: HashMap<EdgeKey, (String, u32)> = edges
+            .iter()
+            .map(|e| {
+                (
+                    (e.src.clone(), e.dst.clone(), e.kind.as_str().to_string()),
+                    (confidence_str(e.confidence).to_string(), e.weight),
+                )
+            })
+            .collect();
+        let mut changed = 0;
+        let mut delete = conn
+            .prepare("DELETE FROM edges WHERE src=?1 AND dst=?2 AND kind=?3 AND worktree_id=?4")
+            .map_err(|e| db_err("preparar borrado de aristas", e))?;
+        for (src, dst, kind) in current.keys().filter(|k| !wanted.contains_key(*k)) {
+            changed += delete
+                .execute(params![src, dst, kind, wt])
+                .map_err(|e| db_err("borrar arista", e))?;
+        }
+        let mut upsert = conn
+            .prepare("INSERT OR REPLACE INTO edges(src,dst,kind,confidence,weight,worktree_id) VALUES(?1,?2,?3,?4,?5,?6)")
+            .map_err(|e| db_err("preparar aristas", e))?;
+        for (key, value) in &wanted {
+            if current.get(key) == Some(value) {
+                continue;
+            }
+            let ((src, dst, kind), (confidence, weight)) = (key, value);
+            changed += upsert
+                .execute(params![src, dst, kind, confidence, weight, wt])
+                .map_err(|e| db_err("insertar arista", e))?;
+        }
+        Ok(changed)
+    }
+
+    fn sync_gaps(conn: &Connection, wt: &str, gaps: &[Gap]) -> AppResult<usize> {
+        let current: HashSet<(String, String)> = {
+            let mut stmt = conn
+                .prepare("SELECT node,fact FROM gaps WHERE worktree_id=?1")
+                .map_err(|e| db_err("preparar gaps", e))?;
+            stmt.query_map(params![wt], |r| Ok((r.get(0)?, r.get(1)?)))
+                .map_err(|e| db_err("leer gaps", e))?
+                .filter_map(Result::ok)
+                .collect()
+        };
+        let wanted: HashSet<(String, String)> = gaps
+            .iter()
+            .map(|g| (g.node.clone(), g.fact.clone()))
+            .collect();
+        let mut changed = 0;
+        let mut delete = conn
+            .prepare("DELETE FROM gaps WHERE node=?1 AND fact=?2 AND worktree_id=?3")
+            .map_err(|e| db_err("preparar borrado de gaps", e))?;
+        for (node, fact) in current.difference(&wanted) {
+            changed += delete
+                .execute(params![node, fact, wt])
+                .map_err(|e| db_err("borrar gap", e))?;
+        }
+        let mut insert = conn
+            .prepare("INSERT OR REPLACE INTO gaps(node,fact,worktree_id) VALUES(?1,?2,?3)")
+            .map_err(|e| db_err("preparar gaps", e))?;
+        for (node, fact) in wanted.difference(&current) {
+            changed += insert
+                .execute(params![node, fact, wt])
+                .map_err(|e| db_err("insertar gap", e))?;
+        }
+        Ok(changed)
+    }
+
+    fn sync_files(
+        conn: &Connection,
+        wt: &str,
+        rev: &str,
+        files: &[FileFingerprint],
+    ) -> AppResult<usize> {
+        let current: HashMap<String, (String, u64, u64)> = {
+            let mut stmt = conn
+                .prepare("SELECT path,hash,size,modified_ms FROM files WHERE worktree_id=?1")
+                .map_err(|e| db_err("preparar archivos", e))?;
+            stmt.query_map(params![wt], |r| {
+                Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?)))
+            })
+            .map_err(|e| db_err("leer archivos", e))?
+            .filter_map(Result::ok)
+            .collect()
+        };
+        let wanted: HashMap<&str, &FileFingerprint> =
+            files.iter().map(|f| (f.path.as_str(), f)).collect();
+        let mut changed = 0;
+        let mut delete = conn
+            .prepare("DELETE FROM files WHERE worktree_id=?1 AND path=?2")
+            .map_err(|e| db_err("preparar borrado de archivos", e))?;
+        for path in current.keys().filter(|p| !wanted.contains_key(p.as_str())) {
+            changed += delete
+                .execute(params![wt, path])
+                .map_err(|e| db_err("borrar archivo", e))?;
+        }
+        let mut upsert = conn
+            .prepare("INSERT OR REPLACE INTO files(worktree_id,path,hash,size,modified_ms,rev) VALUES(?1,?2,?3,?4,?5,?6)")
+            .map_err(|e| db_err("preparar archivos", e))?;
+        for (path, f) in wanted {
+            let same = current
+                .get(path)
+                .is_some_and(|(h, s, m)| *h == f.hash && *s == f.size && *m == f.modified_ms);
+            if !same {
+                changed += upsert
+                    .execute(params![wt, path, f.hash, f.size, f.modified_ms, rev])
+                    .map_err(|e| db_err("insertar archivo", e))?;
+            }
+        }
+        Ok(changed)
+    }
+
+    /// #327: revisión publicada y recuentos del worktree en un único `SELECT`.
+    fn index_stats(conn: &Connection, wt: &str) -> AppResult<IndexStats> {
+        conn.query_row(
+            "SELECT m.value, r.dirty, r.indexed_at, n.symbols, n.tests,
+                    (SELECT COUNT(*) FROM edges WHERE worktree_id=?1),
+                    (SELECT COUNT(*) FROM gaps WHERE worktree_id=?1),
+                    (SELECT COUNT(*) FROM files WHERE worktree_id=?1)
+             FROM (SELECT COALESCE(SUM(CASE WHEN kind NOT IN ('module','file','repository') THEN 1 ELSE 0 END), 0) AS symbols,
+                          COALESCE(SUM(CASE WHEN kind='test' THEN 1 ELSE 0 END), 0) AS tests
+                   FROM nodes WHERE worktree_id=?1) n
+             LEFT JOIN meta m ON m.key=?2
+             LEFT JOIN revisions r ON r.rev=m.value AND r.worktree_id=?1",
+            params![wt, format!("indexed_rev:{wt}")],
+            |r| {
+                let count = |i: usize| r.get::<_, i64>(i).map(|v| v.max(0) as u64);
+                Ok(IndexStats {
+                    indexed_rev: r.get(0)?,
+                    dirty: r.get::<_, Option<i64>>(1)?.is_some_and(|v| v != 0),
+                    last_indexed_at: r.get(2)?,
+                    symbols: count(3)?,
+                    tests: count(4)?,
+                    edges: count(5)?,
+                    gaps: count(6)?,
+                    files: count(7)?,
+                })
+            },
         )
+        .map_err(|e| db_err("leer estado del índice", e))
+    }
+
+    /// #327: consumidores y tests de una página de resultados en una sola consulta agregada.
+    fn edge_counts(
+        conn: &Connection,
+        wt: &str,
+        nodes: &[Node],
+    ) -> AppResult<HashMap<String, (u64, u64)>> {
+        if nodes.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let ids = serde_json::to_string(&nodes.iter().map(|n| &n.id).collect::<Vec<_>>())
+            .map_err(|e| db_err("serializar ids", e))?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT dst,
+                        SUM(CASE WHEN kind IN ('calls','uses') THEN 1 ELSE 0 END),
+                        SUM(CASE WHEN kind='tests' THEN 1 ELSE 0 END)
+                 FROM edges
+                 WHERE worktree_id=?1 AND dst IN (SELECT value FROM json_each(?2))
+                 GROUP BY dst",
+            )
+            .map_err(|e| db_err("preparar recuentos", e))?;
+        let rows = stmt
+            .query_map(params![wt, ids], |r| {
+                let consumers: i64 = r.get(1)?;
+                let tests: i64 = r.get(2)?;
+                Ok((
+                    r.get::<_, String>(0)?,
+                    (consumers.max(0) as u64, tests.max(0) as u64),
+                ))
+            })
+            .map_err(|e| db_err("recontar aristas", e))?;
+        Ok(rows.filter_map(Result::ok).collect())
+    }
+
+    fn load_meta(&self, repo: &str) -> AppResult<IndexMeta> {
+        let id = self.repo_id(repo)?;
+        let wt = worktree_id(&self.root(repo));
+        let enabled = self.enabled(&id);
+        let path = self.index_path(&id);
+        if !path.exists() {
+            return Ok(IndexMeta {
+                repo_id: id,
+                enabled,
+                schema_version: 0,
+                ..Default::default()
+            });
+        }
+        let mut conn = self.connect(&path)?;
+        if self.read_only {
+            let version: i64 = conn
+                .pragma_query_value(None, "user_version", |r| r.get(0))
+                .map_err(|e| db_err("leer user_version", e))?;
+            if version != SCHEMA_VERSION {
+                // Sin migrar no se pueden leer los recuentos: se informa de la versión encontrada.
+                return Ok(IndexMeta {
+                    repo_id: id,
+                    enabled,
+                    schema_version: version,
+                    size_bytes: Self::file_size(&path),
+                    ..Default::default()
+                });
+            }
+        } else {
+            Self::migrate(&mut conn)?;
+        }
+        let stats = Self::index_stats(&conn, &wt)?;
+        Ok(IndexMeta {
+            repo_id: id,
+            enabled,
+            indexed_rev: stats.indexed_rev,
+            head_rev: None,
+            dirty: stats.dirty,
+            files: stats.files,
+            symbols: stats.symbols,
+            edges: stats.edges,
+            tests: stats.tests,
+            gaps: stats.gaps,
+            size_bytes: Self::file_size(&path),
+            last_indexed_at: stats.last_indexed_at,
+            schema_version: SCHEMA_VERSION,
+        })
+    }
+}
+
+/// Recuentos de un worktree leídos de una vez.
+struct IndexStats {
+    indexed_rev: Option<String>,
+    dirty: bool,
+    last_indexed_at: Option<String>,
+    symbols: u64,
+    tests: u64,
+    edges: u64,
+    gaps: u64,
+    files: u64,
+}
+
+/// Clave primaria de una arista dentro de un worktree.
+type EdgeKey = (String, String, String);
+
+/// Columnas comparables de un nodo (sin `rev` ni `worktree_id`).
+#[derive(Debug, PartialEq, Eq)]
+struct NodeRow {
+    kind: String,
+    label: String,
+    path: String,
+    start_line: u32,
+    end_line: u32,
+    module: String,
+    confidence: String,
+    token_estimate: u32,
+    attrs: String,
+}
+
+impl From<&Node> for NodeRow {
+    fn from(n: &Node) -> Self {
+        Self {
+            kind: n.kind.as_str().to_string(),
+            label: n.label.clone(),
+            path: n.path.clone(),
+            start_line: n.start_line,
+            end_line: n.end_line,
+            module: n.module.clone(),
+            confidence: confidence_str(n.confidence).to_string(),
+            token_estimate: n.token_estimate,
+            attrs: serde_json::to_string(&n.attrs).unwrap_or_default(),
+        }
     }
 }
 
@@ -659,180 +1222,17 @@ fn edge_kind_from(s: &str) -> EdgeKind {
 #[async_trait]
 impl MemoryStore for SqliteMemoryStore {
     async fn meta(&self, repo: &str) -> AppResult<IndexMeta> {
-        let id = self.repo_id(repo)?;
-        let root = self.root(repo);
-        let wt = worktree_id(&root);
-        let enabled = self.enabled(&id);
-        let path = self.index_path(&id);
-        if !path.exists() {
-            return Ok(IndexMeta {
-                repo_id: id,
-                enabled,
-                schema_version: 0,
-                ..Default::default()
-            });
+        if let Some(meta) = self.cached_meta(repo) {
+            return Ok(meta);
         }
-        let mut conn = Connection::open(&path).map_err(|e| db_err("abrir índice", e))?;
-        Self::migrate(&mut conn)?;
-        let indexed_rev = conn
-            .query_row(
-                "SELECT value FROM meta WHERE key=?1",
-                params![format!("indexed_rev:{wt}")],
-                |r| r.get::<_, String>(0),
-            )
-            .optional()
-            .map_err(|e| db_err("leer rev", e))?;
-        let (symbols, edges, tests, gaps, _nodes) = Self::counts(&conn, &wt);
-        let dirty = conn
-            .query_row(
-                "SELECT dirty FROM revisions WHERE rev=?1 AND worktree_id=?2",
-                params![indexed_rev.clone().unwrap_or_default(), wt],
-                |r| r.get::<_, i64>(0),
-            )
-            .optional()
-            .map_err(|e| db_err("leer dirty", e))?
-            .map(|v| v != 0)
-            .unwrap_or(false);
-        let last_indexed_at = conn
-            .query_row(
-                "SELECT indexed_at FROM revisions WHERE rev=?1 AND worktree_id=?2",
-                params![indexed_rev.clone().unwrap_or_default(), wt],
-                |r| r.get::<_, String>(0),
-            )
-            .optional()
-            .map_err(|e| db_err("leer fecha", e))?;
-        let files: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM files WHERE worktree_id=?1",
-                params![wt],
-                |r| r.get(0),
-            )
-            .unwrap_or(0);
-        let schema_version: i64 = conn
-            .pragma_query_value(None, "user_version", |r| r.get(0))
-            .unwrap_or(0);
-        Ok(IndexMeta {
-            repo_id: id,
-            enabled,
-            indexed_rev,
-            head_rev: None,
-            dirty,
-            files: files.max(0) as u64,
-            symbols,
-            edges,
-            tests,
-            gaps,
-            size_bytes: Self::file_size(&path),
-            last_indexed_at,
-            schema_version,
-        })
+        let meta = self.load_meta(repo)?;
+        self.cache_meta(repo, &meta);
+        Ok(meta)
     }
 
     async fn save_snapshot(&self, repo: &str, snapshot: &Snapshot) -> AppResult<()> {
-        let (id, _path, mut conn) = self.open_index(repo)?;
-        if !self.enabled(&id) {
-            return Err(DomainError::new(
-                "memory.disabled",
-                "La memoria de este repositorio está desactivada",
-            ));
-        }
-        let wt = if snapshot.worktree_id.is_empty() {
-            worktree_id(&self.root(repo))
-        } else {
-            snapshot.worktree_id.clone()
-        };
-        let tx = conn.transaction().map_err(|e| db_err("transacción", e))?;
-        tx.execute("DELETE FROM nodes WHERE worktree_id=?1", params![wt])
-            .map_err(|e| db_err("limpiar nodos", e))?;
-        tx.execute("DELETE FROM edges WHERE worktree_id=?1", params![wt])
-            .map_err(|e| db_err("limpiar aristas", e))?;
-        tx.execute("DELETE FROM gaps WHERE worktree_id=?1", params![wt])
-            .map_err(|e| db_err("limpiar gaps", e))?;
-        tx.execute("DELETE FROM files WHERE worktree_id=?1", params![wt])
-            .map_err(|e| db_err("limpiar archivos", e))?;
-        tx.execute("DELETE FROM nodes_fts WHERE worktree_id=?1", params![wt])
-            .map_err(|e| db_err("limpiar fts", e))?;
-        {
-            let mut stmt = tx
-                .prepare("INSERT OR REPLACE INTO nodes(id,kind,label,path,start_line,end_line,rev,worktree_id,module,confidence,token_estimate,attrs_json) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)")
-                .map_err(|e| db_err("preparar nodos", e))?;
-            for n in &snapshot.nodes {
-                stmt.execute(params![
-                    n.id,
-                    n.kind.as_str(),
-                    n.label,
-                    n.path,
-                    n.start_line,
-                    n.end_line,
-                    snapshot.rev,
-                    wt,
-                    n.module,
-                    confidence_str(n.confidence),
-                    n.token_estimate,
-                    serde_json::to_string(&n.attrs).unwrap_or_default(),
-                ])
-                .map_err(|e| db_err("insertar nodo", e))?;
-            }
-        }
-        tx.execute(
-            "INSERT INTO nodes_fts(id,worktree_id,label,path,module)
-             SELECT id,worktree_id,label,path,module FROM nodes WHERE worktree_id=?1",
-            params![wt],
-        )
-        .map_err(|e| db_err("insertar fts", e))?;
-        {
-            let mut stmt = tx
-                .prepare("INSERT OR REPLACE INTO edges(src,dst,kind,confidence,weight,worktree_id) VALUES(?1,?2,?3,?4,?5,?6)")
-                .map_err(|e| db_err("preparar aristas", e))?;
-            for e in &snapshot.edges {
-                stmt.execute(params![
-                    e.src,
-                    e.dst,
-                    e.kind.as_str(),
-                    confidence_str(e.confidence),
-                    e.weight,
-                    wt
-                ])
-                .map_err(|e| db_err("insertar arista", e))?;
-            }
-        }
-        {
-            let mut stmt = tx
-                .prepare("INSERT OR REPLACE INTO gaps(node,fact,worktree_id) VALUES(?1,?2,?3)")
-                .map_err(|e| db_err("preparar gaps", e))?;
-            for g in &snapshot.gaps {
-                stmt.execute(params![g.node, g.fact, wt])
-                    .map_err(|e| db_err("insertar gap", e))?;
-            }
-        }
-        {
-            let mut stmt = tx
-                .prepare("INSERT OR REPLACE INTO files(worktree_id,path,hash,size,modified_ms,rev) VALUES(?1,?2,?3,?4,?5,?6)")
-                .map_err(|e| db_err("preparar archivos", e))?;
-            for f in &snapshot.files {
-                stmt.execute(params![
-                    wt,
-                    f.path,
-                    f.hash,
-                    f.size,
-                    f.modified_ms,
-                    snapshot.rev
-                ])
-                .map_err(|e| db_err("insertar archivo", e))?;
-            }
-        }
-        tx.execute(
-            "INSERT OR REPLACE INTO revisions(rev,worktree_id,dirty,indexed_at) VALUES(?1,?2,?3,?4)",
-            params![snapshot.rev, wt, snapshot.dirty as i64, now_iso()],
-        )
-        .map_err(|e| db_err("guardar revisión", e))?;
-        tx.execute(
-            "INSERT OR REPLACE INTO meta(key,value) VALUES(?1,?2)",
-            params![format!("indexed_rev:{wt}"), snapshot.rev],
-        )
-        .map_err(|e| db_err("guardar meta", e))?;
-        tx.commit().map_err(|e| db_err("commit", e))?;
-        let _ = conn.pragma_update(None, "wal_checkpoint", "TRUNCATE");
+        self.persist(repo, snapshot)?;
+        self.invalidate_meta();
         Ok(())
     }
 
@@ -844,7 +1244,7 @@ impl MemoryStore for SqliteMemoryStore {
         }
         let root = self.root(repo);
         let wt = worktree_id(&root);
-        let conn = Connection::open(&path).map_err(|e| db_err("abrir índice", e))?;
+        let conn = self.connect(&path)?;
         Self::load_snapshot_from(&conn, &id, &wt, rev)
     }
 
@@ -861,7 +1261,7 @@ impl MemoryStore for SqliteMemoryStore {
             return Ok(SearchPage::default());
         }
         let wt = worktree_id(&self.root(repo));
-        let conn = Connection::open(&path).map_err(|e| db_err("abrir índice", e))?;
+        let conn = self.connect(&path)?;
         let offset: u32 = cursor
             .and_then(|c| c.trim_start_matches("offset:").parse().ok())
             .unwrap_or(0);
@@ -937,27 +1337,15 @@ impl MemoryStore for SqliteMemoryStore {
             .map_err(|e| db_err("buscar", e))?
             .filter_map(Result::ok)
             .collect::<Vec<_>>();
+        let counts = Self::edge_counts(&conn, &wt, &nodes)?;
         let hits = nodes
             .into_iter()
             .map(|node| {
-                let consumers: i64 = conn
-                    .query_row(
-                         "SELECT COUNT(*) FROM edges WHERE dst=?1 AND worktree_id=?2 AND kind IN ('calls','uses')",
-                         params![node.id, wt],
-                        |r| r.get(0),
-                    )
-                    .unwrap_or(0);
-                let tests: i64 = conn
-                    .query_row(
-                         "SELECT COUNT(*) FROM edges WHERE dst=?1 AND worktree_id=?2 AND kind='tests'",
-                         params![node.id, wt],
-                        |r| r.get(0),
-                    )
-                    .unwrap_or(0);
+                let (consumers, tests) = counts.get(&node.id).copied().unwrap_or_default();
                 SymbolHit {
                     node,
-                    consumers: consumers.max(0) as u64,
-                    tests: tests.max(0) as u64,
+                    consumers,
+                    tests,
                 }
             })
             .collect::<Vec<_>>();
@@ -975,7 +1363,7 @@ impl MemoryStore for SqliteMemoryStore {
         if !path.exists() {
             return Ok(None);
         }
-        let conn = Connection::open(&path).map_err(|e| db_err("abrir índice", e))?;
+        let conn = self.connect(&path)?;
         let wt = worktree_id(&self.root(repo));
         conn.query_row(
             "SELECT id,kind,label,path,start_line,end_line,rev,module,confidence,token_estimate,attrs_json
@@ -1024,6 +1412,7 @@ impl MemoryStore for SqliteMemoryStore {
                 .map_err(|e| db_err("marcar desactivado", e))?;
             }
         }
+        self.invalidate_meta();
         self.meta(repo).await
     }
 
@@ -1042,6 +1431,7 @@ impl MemoryStore for SqliteMemoryStore {
     }
 
     async fn delete(&self, repo: &str) -> AppResult<()> {
+        self.invalidate_meta();
         let id = self.repo_id(repo)?;
         let path = self.index_path(&id);
         for p in [
@@ -1071,18 +1461,24 @@ impl MemoryStore for SqliteMemoryStore {
             .map_err(|e| db_err("quitar registro", e))?;
         conn.execute("DELETE FROM jobs WHERE repo_id=?1", params![id])
             .map_err(|e| db_err("quitar job", e))?;
+        drop(conn);
+        self.invalidate_meta();
         Ok(())
     }
 
     async fn gc(&self, repo: &str) -> AppResult<IndexMeta> {
+        if self.read_only {
+            return Err(read_only_error());
+        }
         let id = self.repo_id(repo)?;
         let path = self.index_path(&id);
         if path.exists() {
-            let mut conn = Connection::open(&path).map_err(|e| db_err("abrir índice", e))?;
+            let mut conn = self.connect(&path)?;
             Self::migrate(&mut conn)?;
             let _ = conn.pragma_update(None, "wal_checkpoint", "TRUNCATE");
             let _ = conn.execute_batch("VACUUM;");
         }
+        self.invalidate_meta();
         self.meta(repo).await
     }
 
@@ -1103,7 +1499,7 @@ impl MemoryStore for SqliteMemoryStore {
                 ..Default::default()
             });
         }
-        let conn = Connection::open(&path).map_err(|e| db_err("abrir índice", e))?;
+        let conn = self.connect(&path)?;
         let schema_version: Option<i64> = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .ok();
@@ -1404,6 +1800,80 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn arranque_degrada_la_memoria_si_el_registro_no_abre() {
+        let data = tempdir().unwrap();
+        // La carpeta de memoria es un archivo: crear el registro falla.
+        fs::write(data.path().join(INDEX_DIR), "no soy una carpeta").unwrap();
+        let repo = repo();
+        let path = repo.path().to_string_lossy().to_string();
+
+        let (store, error) = SqliteMemoryStore::open_or_degraded(data.path(), "/home/ana");
+
+        assert!(error.is_some(), "el arranque debe conocer el fallo");
+        assert_eq!(store.meta(&path).await.unwrap().schema_version, 0);
+        let write = store.save_snapshot(&path, &snapshot("r1")).await;
+        assert_eq!(write.unwrap_err().code, "memory.read-only");
+    }
+
+    #[test]
+    fn arranque_normal_no_degrada() {
+        let data = tempdir().unwrap();
+        let (_store, error) = SqliteMemoryStore::open_or_degraded(data.path(), "/home/ana");
+        assert!(error.is_none());
+    }
+
+    #[tokio::test]
+    async fn f_21_26_solo_lectura_no_crea_nada_sin_datos_previos() {
+        let data = tempdir().unwrap();
+        let dir = data.path().join("arka");
+        let repo = repo();
+        let path = repo.path().to_string_lossy().to_string();
+        let store = SqliteMemoryStore::open_read_only(&dir, "/home/ana").unwrap();
+
+        let diag = store.diagnostics(Some(&path)).await.unwrap();
+        let meta = store.meta(&path).await.unwrap();
+
+        assert_eq!(diag.quick_check.as_deref(), Some("sin índice"));
+        assert_eq!(meta.schema_version, 0);
+        assert!(!dir.exists(), "no debe crear la carpeta de datos");
+        assert!(
+            !repo.path().join(".git/arka/meta.json").exists(),
+            "no debe escribir la identidad del repo"
+        );
+    }
+
+    #[tokio::test]
+    async fn f_21_26_solo_lectura_lee_el_indice_sin_escribir() {
+        let (data, writer) = store();
+        let repo = repo();
+        let path = repo.path().to_string_lossy().to_string();
+        writer.save_snapshot(&path, &snapshot("r1")).await.unwrap();
+        drop(writer);
+        let index_dir = data.path().join(INDEX_DIR);
+        let registry_before = fs::read(index_dir.join(REGISTRY_FILE)).unwrap();
+
+        let store = SqliteMemoryStore::open_read_only(data.path(), "/home/ana").unwrap();
+        let diag = store.diagnostics(Some(&path)).await.unwrap();
+        let meta = store.meta(&path).await.unwrap();
+        let other = tests::repo();
+        let other_path = other.path().to_string_lossy().to_string();
+        store.diagnostics(Some(&other_path)).await.unwrap();
+        let write = store.save_snapshot(&path, &snapshot("r2")).await;
+
+        assert_eq!(diag.schema_version, Some(SCHEMA_VERSION));
+        assert_eq!(diag.revisions, 1);
+        assert_eq!(meta.files, 1);
+        assert_eq!(meta.indexed_rev.as_deref(), Some("r1"));
+        assert_eq!(write.unwrap_err().code, "memory.read-only");
+        assert!(!other.path().join(".git/arka/meta.json").exists());
+        assert_eq!(
+            fs::read(index_dir.join(REGISTRY_FILE)).unwrap(),
+            registry_before,
+            "el registro no cambia"
+        );
+    }
+
+    #[tokio::test]
     async fn f_21_33_guarda_y_filtra_notas_por_ruta() {
         let (_data, store) = store();
         let repo = repo();
@@ -1470,6 +1940,95 @@ mod tests {
         assert_eq!(page.total, 1);
         assert_eq!(page.hits[0].node.label, "foo");
         assert_eq!(page.hits[0].consumers, 1);
+    }
+
+    /// Snapshot con `n` símbolos `foo_i`, cada uno con un consumidor y un test.
+    fn wide_snapshot(rev: &str, n: usize) -> Snapshot {
+        let mut snap = snapshot(rev);
+        snap.nodes.clear();
+        snap.edges.clear();
+        for i in 0..n {
+            let id = format!("function:src/a.rs:{i}:foo_{i}");
+            snap.nodes.push(Node {
+                id: id.clone(),
+                kind: NodeKind::Function,
+                label: format!("foo_{i}"),
+                path: "src/a.rs".into(),
+                start_line: i as u32,
+                end_line: i as u32,
+                rev: rev.into(),
+                module: "src".into(),
+                confidence: Confidence::Extracted,
+                token_estimate: 5,
+                attrs: Default::default(),
+            });
+            for (src, kind) in [("caller", EdgeKind::Calls), ("test_foo", EdgeKind::Tests)] {
+                snap.edges.push(Edge {
+                    src: format!("function:src/a.rs:0:{src}_{i}"),
+                    dst: id.clone(),
+                    kind,
+                    confidence: Confidence::Inferred,
+                    weight: 1,
+                });
+            }
+        }
+        snap
+    }
+
+    #[tokio::test]
+    async fn f_21_4_meta_usa_un_solo_select_y_se_cachea_hasta_publicar() {
+        let (_data, store) = store();
+        let repo = repo();
+        let path = repo.path().to_string_lossy().to_string();
+        store.save_snapshot(&path, &snapshot("r1")).await.unwrap();
+
+        query_trace::reset();
+        let meta = store.meta(&path).await.unwrap();
+        assert_eq!(meta.indexed_rev.as_deref(), Some("r1"));
+        assert_eq!(
+            (meta.symbols, meta.edges, meta.gaps, meta.files),
+            (1, 1, 1, 1)
+        );
+        assert_eq!(query_trace::selects(), 1, "un único SELECT agregado");
+
+        query_trace::reset();
+        assert_eq!(store.meta(&path).await.unwrap(), meta);
+        assert_eq!(
+            query_trace::selects(),
+            0,
+            "la segunda lectura sale de la caché"
+        );
+
+        store
+            .save_snapshot(&path, &wide_snapshot("r2", 3))
+            .await
+            .unwrap();
+        let fresh = store.meta(&path).await.unwrap();
+        assert_eq!(fresh.indexed_rev.as_deref(), Some("r2"));
+        assert_eq!((fresh.symbols, fresh.tests, fresh.edges), (3, 0, 6));
+        assert!(!store.set_enabled(&path, false).await.unwrap().enabled);
+        assert!(!store.meta(&path).await.unwrap().enabled);
+    }
+
+    #[tokio::test]
+    async fn f_21_4_search_resuelve_consumidores_y_tests_en_una_consulta() {
+        let (_data, store) = store();
+        let repo = repo();
+        let path = repo.path().to_string_lossy().to_string();
+        store
+            .save_snapshot(&path, &wide_snapshot("r1", 60))
+            .await
+            .unwrap();
+        query_trace::reset();
+        let page = store.search(&path, "foo", 50, None).await.unwrap();
+        assert_eq!(page.hits.len(), 50);
+        assert_eq!(page.total, 60);
+        assert!(page.hits.iter().all(|h| h.consumers == 1 && h.tests == 1));
+        assert!(
+            query_trace::selects() <= 3,
+            "total + página + agregado, no N+1: {}",
+            query_trace::selects()
+        );
     }
 
     #[tokio::test]
@@ -1549,6 +2108,101 @@ mod tests {
         assert!(store.index_path(&id).exists());
     }
 
+    fn wide_files_snapshot(rev: &str, files: usize, changed: Option<usize>) -> Snapshot {
+        let mut snap = Snapshot {
+            rev: rev.into(),
+            ..Snapshot::default()
+        };
+        for i in 0..files {
+            let path = format!("src/f{i}.rs");
+            let label = if changed == Some(i) {
+                format!("g{i}")
+            } else {
+                format!("f{i}")
+            };
+            let id = format!("function:{path}:1:{label}");
+            snap.files.push(FileFingerprint {
+                path: path.clone(),
+                hash: if changed == Some(i) { "h2" } else { "h1" }.into(),
+                size: 10,
+                modified_ms: 1,
+            });
+            snap.nodes.push(Node {
+                id: id.clone(),
+                kind: NodeKind::Function,
+                label,
+                path,
+                start_line: 1,
+                end_line: 2,
+                rev: rev.into(),
+                module: "src".into(),
+                ..Node::default()
+            });
+            if i > 0 {
+                snap.edges.push(Edge {
+                    src: id.clone(),
+                    dst: "function:src/f0.rs:1:f0".into(),
+                    kind: EdgeKind::Calls,
+                    confidence: Confidence::Inferred,
+                    weight: 1,
+                });
+            }
+            snap.gaps.push(Gap {
+                node: id,
+                fact: "sin tests".into(),
+            });
+        }
+        snap
+    }
+
+    #[tokio::test]
+    async fn f_21_3_cambiar_un_archivo_no_reescribe_los_demas() {
+        let (_data, store) = store();
+        let repo = repo();
+        let path = repo.path().to_string_lossy().to_string();
+        let first = store
+            .persist(&path, &wide_files_snapshot("r1", 50, None))
+            .unwrap();
+        assert!(first >= 200, "la primera pasada escribe todo ({first})");
+        let again = store
+            .persist(&path, &wide_files_snapshot("r1", 50, None))
+            .unwrap();
+        assert!(
+            again <= 2,
+            "sin cambios solo se toca revisión/meta ({again})"
+        );
+        let changed = store
+            .persist(&path, &wide_files_snapshot("r1", 50, Some(7)))
+            .unwrap();
+        // Archivo + nodo (y su FTS) + arista + gap del archivo cambiado, más revisión/meta.
+        assert!(
+            changed <= 14,
+            "solo se reescribe el archivo cambiado ({changed})"
+        );
+        let loaded = store.load_snapshot(&path, None).await.unwrap().unwrap();
+        assert_eq!(loaded.nodes.len(), 50);
+        assert!(loaded.nodes.iter().any(|n| n.label == "g7"));
+        assert!(!loaded.nodes.iter().any(|n| n.label == "f7"));
+        assert_eq!(loaded.edges.len(), 49);
+        assert_eq!(loaded.gaps.len(), 50);
+        assert_eq!(store.search(&path, "g7", 10, None).await.unwrap().total, 1);
+        let f7 = store.search(&path, "f7", 10, None).await.unwrap();
+        assert!(
+            f7.hits.iter().all(|h| h.node.label == "g7"),
+            "sin FTS huérfano"
+        );
+        // Borrar archivos elimina sus filas; un HEAD nuevo se publica entero.
+        store
+            .persist(&path, &wide_files_snapshot("r2", 40, None))
+            .unwrap();
+        let loaded = store.load_snapshot(&path, None).await.unwrap().unwrap();
+        assert_eq!(loaded.rev, "r2");
+        assert_eq!(loaded.nodes.len(), 40);
+        assert_eq!(loaded.files.len(), 40);
+        assert_eq!(loaded.edges.len(), 39);
+        assert_eq!(store.search(&path, "f45", 10, None).await.unwrap().total, 0);
+    }
+
     #[test]
     fn f_21_2_migra_v3_conservando_nodos_y_reconstruyendo_fts() {
         let mut conn = Connection::open_in_memory().unwrap();
@@ -1593,5 +2247,44 @@ mod tests {
         assert_eq!(id1, id2);
         let meta = fs::read_to_string(repo.path().join(".git/arka/meta.json")).unwrap();
         assert!(meta.contains(&id1));
+    }
+
+    /// #338: dos procesos que abren el repo a la vez acaban con el mismo `repoId`.
+    #[test]
+    fn issue_338_identidad_concurrente_crea_un_solo_repo_id() {
+        let repo = repo();
+        let path = repo.path().to_path_buf();
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
+        let ids: Vec<String> = (0..8)
+            .map(|_| {
+                let path = path.clone();
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    repo_identity(&path).0
+                })
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|h| h.join().unwrap())
+            .collect();
+        assert!(ids.iter().all(|id| id == &ids[0]), "{ids:?}");
+        let meta = fs::read_to_string(path.join(".git/arka/meta.json")).unwrap();
+        assert!(meta.contains(&ids[0]));
+    }
+
+    /// #338: un `meta.json` corrupto (p. ej. vacío tras un corte) se reemplaza entero.
+    #[test]
+    fn issue_338_meta_json_corrupto_se_reescribe_de_forma_atomica() {
+        let repo = repo();
+        let dir = repo.path().join(".git/arka");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("meta.json"), "").unwrap();
+        let (id, _) = repo_identity(repo.path());
+        let meta = fs::read_to_string(dir.join("meta.json")).unwrap();
+        assert!(meta.contains(&id));
+        assert_eq!(repo_identity(repo.path()).0, id);
+        let leftovers = fs::read_dir(&dir).unwrap().count();
+        assert_eq!(leftovers, 1, "sin temporales sueltos");
     }
 }

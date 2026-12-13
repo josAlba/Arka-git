@@ -37,3 +37,6 @@ tauri-plugin-updater = { version = "2.14.1", default-features = false, features 
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

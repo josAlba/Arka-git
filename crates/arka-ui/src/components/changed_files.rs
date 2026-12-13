@@ -13,11 +13,12 @@ use leptos::tachys::html::attribute::custom::custom_attribute;
 use crate::components::commit_form::CommitForm;
 use crate::components::ui::{CommandPreview, Dialog, PanelClose};
 use crate::file_tree::{ChangeStatus, FileTree, TreeFile, TreeRow, wip_groups};
-use crate::i18n::{t, tf, tp, ts};
+use crate::i18n::{t, tf, tp};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::store::Store;
 use crate::util::{copy_to_clipboard, spawn};
+use crate::wip_sections::WipSection as WipKind;
 
 fn sanitize_id(value: &str) -> String {
     value
@@ -60,11 +61,19 @@ pub fn FilesToolbar(
     #[prop(into)] files: Signal<Vec<TreeFile>>,
     filter: RwSignal<String>,
     collapsed: RwSignal<HashSet<String>>,
+    /// #338: otros estados de carpetas que expanden/contraen a la vez (secciones del WIP).
+    #[prop(optional)]
+    also: Vec<RwSignal<HashSet<String>>>,
 ) -> impl IntoView {
     let tree = Memo::new(move |_| FileTree::build(files.get()));
-    let expand_all = move |_| collapsed.set(HashSet::new());
-    let collapse_all =
-        move |_| collapsed.set(tree.with(|tree| tree.dir_keys().into_iter().collect()));
+    let targets = StoredValue::new(std::iter::once(collapsed).chain(also).collect::<Vec<_>>());
+    let expand_all = move |_| {
+        targets.with_value(|targets| targets.iter().for_each(|set| set.set(HashSet::new())));
+    };
+    let collapse_all = move |_| {
+        let keys: HashSet<String> = tree.with(|tree| tree.dir_keys().into_iter().collect());
+        targets.with_value(|targets| targets.iter().for_each(|set| set.set(keys.clone())));
+    };
     view! {
         <div class="files-toolbar" role="toolbar" aria-label=move || t("changed_files.tools_aria")>
             <span class="icon files-toolbar-icon" aria-hidden="true"><Icon name="search" /></span>
@@ -398,13 +407,18 @@ fn row_view(
             <span class="file-tree-twisty" aria-hidden="true"></span>
             <span
                 class=format!("st {}", status.css())
-                title=status.label()
+                title=move || status.label()
                 aria-hidden="true"
             >
                 {status.code()}
             </span>
             <span class="file-tree-name mono ellipsis" title=title.clone()>{label}</span>
-            <span class="sr-only">{tf("changed_files.file_status", &[("status", status.label().to_string()), ("path", row.path.clone())])}</span>
+            <span class="sr-only">
+                {
+                    let path = row.path.clone();
+                    move || tf("changed_files.file_status", &[("status", status.label().to_string()), ("path", path.clone())])
+                }
+            </span>
             <span class="grow"></span>
             <Show when=move || { additions > 0 }>
                 <span class="file-tree-added" title=move || t("changed_files.added_lines")>"+" {additions}</span>
@@ -559,7 +573,10 @@ pub fn WipPanel(
         status.with(|status| status.as_ref().map(wip_groups).unwrap_or_default())
     });
     let filter = RwSignal::new(String::new());
-    let collapsed = RwSignal::new(HashSet::<String>::new());
+    // #338: cada sección contrae sus carpetas por separado (antes un set compartido
+    // contraía `src/` en todas a la vez).
+    let collapsed: [RwSignal<HashSet<String>>; 4] =
+        std::array::from_fn(|_| RwSignal::new(HashSet::new()));
     let selected = RwSignal::new(None::<String>);
     let menu = RwSignal::new(None::<(String, bool, bool, f64, f64)>);
     let pending_discard = RwSignal::new(None::<Vec<String>>);
@@ -706,7 +723,8 @@ pub fn WipPanel(
                         })
                     })
                     filter=filter
-                    collapsed=collapsed
+                    collapsed=collapsed[0]
+                    also=collapsed[1..].to_vec()
                 />
                 <Show when=move || !groups.with(|groups| groups.is_empty())>
                     <div class="wip-bulk" role="group" aria-label=move || t("changed_files.bulk_aria")>
@@ -755,14 +773,12 @@ pub fn WipPanel(
                 // D11: sin conflictos no se muestra «En conflicto 0».
                 <Show when=move || groups.with(|g| !g.conflicted.is_empty())>
                     <WipSection
-                        title=ts("changed_files.conflict_section")
+                        section=WipKind::Conflicted
                         files=conflicted
                         filter=Signal::derive(move || filter.get())
-                        collapsed=collapsed
+                        collapsed=collapsed[WipKind::Conflicted.index()]
                         selected=selected
                         open=open_conflicts
-                        staged=false
-                        conflicted=true
                         on_open_changes=open_changes
                         on_context=on_context
                         on_stage=stage
@@ -771,14 +787,12 @@ pub fn WipPanel(
                     />
                 </Show>
                 <WipSection
-                    title=ts("changed_files.unstaged_section")
+                    section=WipKind::Unstaged
                     files=unstaged
                     filter=Signal::derive(move || filter.get())
-                    collapsed=collapsed
+                    collapsed=collapsed[WipKind::Unstaged.index()]
                     selected=selected
                     open=open_unstaged
-                    staged=false
-                    conflicted=false
                     on_open_changes=open_changes
                     on_context=on_context
                     on_stage=stage
@@ -786,14 +800,12 @@ pub fn WipPanel(
                     on_discard=request_discard
                 />
                 <WipSection
-                    title=ts("changed_files.untracked_section")
+                    section=WipKind::Untracked
                     files=untracked
                     filter=Signal::derive(move || filter.get())
-                    collapsed=collapsed
+                    collapsed=collapsed[WipKind::Untracked.index()]
                     selected=selected
                     open=open_untracked
-                    staged=false
-                    conflicted=false
                     on_open_changes=open_changes
                     on_context=on_context
                     on_stage=stage
@@ -801,14 +813,12 @@ pub fn WipPanel(
                     on_discard=request_discard
                 />
                 <WipSection
-                    title=ts("changed_files.staged_section")
+                    section=WipKind::Staged
                     files=staged
                     filter=Signal::derive(move || filter.get())
-                    collapsed=collapsed
+                    collapsed=collapsed[WipKind::Staged.index()]
                     selected=selected
                     open=open_staged
-                    staged=true
-                    conflicted=false
                     on_open_changes=open_changes
                     on_context=on_context
                     on_stage=stage
@@ -963,20 +973,20 @@ pub fn WipPanel(
 #[allow(clippy::too_many_arguments)]
 #[component]
 fn WipSection(
-    title: &'static str,
+    section: WipKind,
     #[prop(into)] files: Signal<Vec<TreeFile>>,
     #[prop(into)] filter: Signal<String>,
     collapsed: RwSignal<HashSet<String>>,
     selected: RwSignal<Option<String>>,
     open: RwSignal<bool>,
-    staged: bool,
-    conflicted: bool,
     #[prop(into)] on_open_changes: Callback<(String, bool)>,
     #[prop(into)] on_context: Callback<(String, bool, bool, f64, f64)>,
     #[prop(into)] on_stage: Callback<Vec<String>>,
     #[prop(into)] on_unstage: Callback<Vec<String>>,
     #[prop(into)] on_discard: Callback<Vec<String>>,
 ) -> impl IntoView {
+    let staged = section.is_staged();
+    let conflicted = section.is_conflicted();
     let count = move || files.with(Vec::len);
     let all_paths = move || {
         files.with(|files| {
@@ -998,18 +1008,8 @@ fn WipSection(
         on_context.run((file, staged, conflicted, x, y));
     });
     let open_file = Callback::new(move |file: String| on_open_changes.run((file, staged)));
-    let id = format!(
-        "wip-{}",
-        sanitize_id(if conflicted {
-            "conflicted"
-        } else if staged {
-            "staged"
-        } else if title == ts("changed_files.untracked_section") {
-            "untracked"
-        } else {
-            title
-        })
-    );
+    // #334: id estable en todos los idiomas (antes salía del título traducido).
+    let id = section.dom_id().to_string();
     let body_id = format!("{id}-body");
     view! {
         <section class="wip-section">
@@ -1036,7 +1036,7 @@ fn WipSection(
                             }
                         }}
                     </span>
-                    <strong>{title}</strong>
+                    <strong>{move || section.title()}</strong>
                     <span class="badge">{move || count()}</span>
                 </button>
                 <div class="wip-section-actions">

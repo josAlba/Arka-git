@@ -8,10 +8,12 @@ use arka_core::memory::application::ports::{RepoSource, SourceFile};
 use arka_core::memory::domain::redaction::SecretsPolicy;
 use arka_core::shared::{AppResult, DomainError};
 use async_trait::async_trait;
-use sha2::{Digest, Sha256};
 use walkdir::WalkDir;
 
 use super::super::git::GitRunner;
+
+/// Tamaño máximo de archivo que entra en el índice.
+const MAX_FILE_BYTES: u64 = 2_000_000;
 
 /// Fuente local: worktree + Git. Nunca escribe en el repositorio.
 #[derive(Clone)]
@@ -28,39 +30,120 @@ impl MemoryRepoSource {
         }
     }
 
-    fn ignored_by_gitignore(root: &Path, rel: &str) -> bool {
-        let mut patterns = Vec::new();
-        for name in [".gitignore", ".arkaignore"] {
-            if let Ok(text) = fs::read_to_string(root.join(name)) {
-                for line in text.lines() {
-                    let line = line.trim();
-                    if line.is_empty() || line.starts_with('#') || line.starts_with('!') {
-                        continue;
-                    }
-                    patterns.push(line.trim_start_matches('/').to_string());
-                }
-            }
-        }
-        patterns.iter().any(|pattern| {
-            let p = pattern.trim_end_matches('/');
-            if p.is_empty() {
-                return false;
-            }
-            if !p.contains('/') {
-                rel.split('/').any(|part| part == p)
-                    || (p.starts_with('*') && rel.ends_with(&p[1..]))
-            } else {
-                rel == p || rel.starts_with(&format!("{p}/"))
-            }
-        })
-    }
-
     fn relevant(path: &Path) -> Option<&'static str> {
         match path.extension().and_then(|e| e.to_str()) {
             Some("rs") => Some("rust"),
             Some("md") | Some("markdown") => Some("markdown"),
             _ => None,
         }
+    }
+}
+
+/// Regla de `.gitignore`/`.arkaignore` (subconjunto: `*`, `?`, `**`, `/` y `!`).
+#[derive(Debug, Clone)]
+struct IgnoreRule {
+    pattern: String,
+    negated: bool,
+    dir_only: bool,
+    anchored: bool,
+}
+
+/// F-21.3: reglas de exclusión del worktree, leídas una vez por pasada.
+#[derive(Debug, Clone, Default)]
+pub struct IgnoreRules {
+    rules: Vec<IgnoreRule>,
+}
+
+impl IgnoreRules {
+    /// Lee `.gitignore` y `.arkaignore` de la raíz (en ese orden; la última regla gana).
+    pub fn load(root: &Path) -> Self {
+        let text = [".gitignore", ".arkaignore"]
+            .iter()
+            .filter_map(|name| fs::read_to_string(root.join(name)).ok())
+            .collect::<Vec<_>>()
+            .join("\n");
+        Self::parse(&text)
+    }
+
+    pub fn parse(text: &str) -> Self {
+        let rules = text
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .filter_map(|line| {
+                let (negated, line) = match line.strip_prefix('!') {
+                    Some(rest) => (true, rest),
+                    None => (false, line),
+                };
+                let dir_only = line.ends_with('/');
+                let line = line.trim_end_matches('/');
+                let anchored = line.contains('/');
+                let pattern = line.trim_start_matches('/').to_string();
+                (!pattern.is_empty()).then_some(IgnoreRule {
+                    pattern,
+                    negated,
+                    dir_only,
+                    anchored,
+                })
+            })
+            .collect();
+        Self { rules }
+    }
+
+    /// Una ruta queda fuera si lo está ella o cualquiera de sus carpetas (como en Git, no se
+    /// puede reincluir algo dentro de una carpeta excluida).
+    pub fn is_ignored(&self, rel: &str, is_dir: bool) -> bool {
+        if self.rules.is_empty() {
+            return false;
+        }
+        let parent_ignored = rel
+            .char_indices()
+            .filter(|(_, ch)| *ch == '/')
+            .any(|(i, _)| self.matches(&rel[..i], true));
+        parent_ignored || self.matches(rel, is_dir)
+    }
+
+    fn matches(&self, path: &str, is_dir: bool) -> bool {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let mut ignored = false;
+        for rule in &self.rules {
+            if rule.dir_only && !is_dir {
+                continue;
+            }
+            let target = if rule.anchored { path } else { name };
+            if glob(rule.pattern.as_bytes(), target.as_bytes()) {
+                ignored = !rule.negated;
+            }
+        }
+        ignored
+    }
+}
+
+/// Comodines de gitignore: `*` y `?` no cruzan `/`; `**` sí (y `**/` admite cero carpetas).
+fn glob(pattern: &[u8], text: &[u8]) -> bool {
+    match pattern.first() {
+        None => text.is_empty(),
+        Some(b'*') if pattern.get(1) == Some(&b'*') => {
+            let rest = &pattern[2..];
+            let zero_dirs = rest
+                .strip_prefix(b"/")
+                .is_some_and(|after_slash| glob(after_slash, text));
+            zero_dirs || (0..=text.len()).any(|i| glob(rest, &text[i..]))
+        }
+        Some(b'*') => {
+            let rest = &pattern[1..];
+            for i in 0..=text.len() {
+                if glob(rest, &text[i..]) {
+                    return true;
+                }
+                if text.get(i) == Some(&b'/') {
+                    break;
+                }
+            }
+            false
+        }
+        Some(b'?') => text.first().is_some_and(|c| *c != b'/') && glob(&pattern[1..], &text[1..]),
+        Some(c) => text.first() == Some(c) && glob(&pattern[1..], &text[1..]),
     }
 }
 
@@ -116,29 +199,34 @@ impl RepoSource for MemoryRepoSource {
         if !root.exists() {
             return Err(io("repositorio inexistente", repo));
         }
+        let rules = IgnoreRules::load(&root);
+        let relative = |path: &Path| {
+            path.strip_prefix(&root)
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_default()
+        };
         let mut files = Vec::new();
         for entry in WalkDir::new(&root)
             .follow_links(false)
             .into_iter()
             .filter_entry(|e| {
-                let name = e.file_name().to_string_lossy();
-                if e.file_type().is_dir() {
-                    e.depth() == 0
-                        || (!matches!(
-                            name.as_ref(),
-                            ".git"
-                                | "target"
-                                | "node_modules"
-                                | "dist"
-                                | "vendor"
-                                | ".venv"
-                                | "__pycache__"
-                                | ".idea"
-                                | ".vscode"
-                        ) && !(name.starts_with('.') && name.len() > 1))
-                } else {
-                    true
+                if !e.file_type().is_dir() || e.depth() == 0 {
+                    return true;
                 }
+                let name = e.file_name().to_string_lossy();
+                !matches!(
+                    name.as_ref(),
+                    ".git"
+                        | "target"
+                        | "node_modules"
+                        | "dist"
+                        | "vendor"
+                        | ".venv"
+                        | "__pycache__"
+                        | ".idea"
+                        | ".vscode"
+                ) && !(name.starts_with('.') && name.len() > 1)
+                    && !rules.is_ignored(&relative(e.path()), true)
             })
             .filter_map(Result::ok)
         {
@@ -149,40 +237,28 @@ impl RepoSource for MemoryRepoSource {
             let Some(language) = Self::relevant(path) else {
                 continue;
             };
-            let rel = path
-                .strip_prefix(&root)
-                .map(|p| p.to_string_lossy().replace('\\', "/"))
-                .unwrap_or_default();
-            if rel.is_empty()
-                || self.policy.is_denied_path(&rel)
-                || Self::ignored_by_gitignore(&root, &rel)
-            {
+            let rel = relative(path);
+            if rel.is_empty() || self.policy.is_denied_path(&rel) || rules.is_ignored(&rel, false) {
                 continue;
             }
-            let meta = match entry.metadata() {
-                Ok(m) => m,
-                Err(_) => continue,
+            let Ok(meta) = entry.metadata() else {
+                continue;
             };
-            if meta.len() > 2_000_000 {
+            if meta.len() > MAX_FILE_BYTES {
                 continue;
             }
-            let text = match fs::read_to_string(path) {
-                Ok(t) => t,
-                Err(_) => continue,
-            };
-            let mut h = Sha256::new();
-            h.update(text.as_bytes());
             let modified_ms = meta
                 .modified()
                 .ok()
                 .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                 .map(|d| d.as_millis() as u64)
                 .unwrap_or(0);
+            // Solo metadatos: el contenido se lee una vez, al parsear (#324).
             files.push(SourceFile {
                 path: rel,
                 size: meta.len(),
                 modified_ms,
-                hash: hex::encode(h.finalize()),
+                hash: String::new(),
                 language: language.into(),
             });
         }
@@ -199,7 +275,7 @@ impl RepoSource for MemoryRepoSource {
         }
         let full = Path::new(repo).join(path);
         let meta = fs::metadata(&full).map_err(|e| io("leer archivo", e))?;
-        if meta.len() > 2_000_000 {
+        if meta.len() > MAX_FILE_BYTES {
             return Err(DomainError::new(
                 "memory.file-too-large",
                 "Archivo demasiado grande para el índice",
@@ -276,5 +352,54 @@ mod tests {
         let paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
         assert!(paths.contains(&"keep.rs"));
         assert!(!paths.contains(&"generated/x.rs"));
+    }
+
+    #[test]
+    fn f_21_3_reglas_de_ignore_con_barra_comodines_y_negacion() {
+        let rules =
+            IgnoreRules::parse("src/*.rs\n!src/keep.rs\n*.md\n!/README.md\n/build\nlogs/\n# c\n");
+        assert!(rules.is_ignored("src/a.rs", false));
+        assert!(
+            !rules.is_ignored("src/keep.rs", false),
+            "la negación reincluye"
+        );
+        assert!(!rules.is_ignored("src/sub/a.rs", false), "`*` no cruza `/`");
+        assert!(
+            !rules.is_ignored("other/src/a.rs", false),
+            "con `/` se ancla a la raíz"
+        );
+        assert!(rules.is_ignored("docs/guia.md", false));
+        assert!(!rules.is_ignored("README.md", false));
+        assert!(rules.is_ignored("build/x.rs", false));
+        assert!(!rules.is_ignored("a/build/x.rs", false), "`/build` anclado");
+        assert!(
+            rules.is_ignored("a/logs/x.rs", false),
+            "carpeta a cualquier profundidad"
+        );
+        assert!(
+            !rules.is_ignored("logs", false),
+            "`logs/` solo aplica a carpetas"
+        );
+        let deep = IgnoreRules::parse("**/gen/**\n");
+        assert!(deep.is_ignored("gen/a.rs", false));
+        assert!(deep.is_ignored("x/y/gen/a.rs", false));
+    }
+
+    #[test]
+    fn f_21_3_lista_sin_leer_contenido_y_respeta_negacion() {
+        let root = tempdir().unwrap();
+        fs::write(root.path().join(".gitignore"), "src/*.rs\n!src/keep.rs\n").unwrap();
+        fs::create_dir_all(root.path().join("src")).unwrap();
+        fs::write(root.path().join("src/a.rs"), "fn a(){}").unwrap();
+        fs::write(root.path().join("src/keep.rs"), "fn k(){}").unwrap();
+        let source = MemoryRepoSource::new(GitRunner::new(), "/home/ana");
+        let files =
+            futures::executor::block_on(source.list_files(root.path().to_str().unwrap())).unwrap();
+        let paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, ["src/keep.rs"]);
+        // El hash se calcula al leer para parsear (una sola lectura por archivo).
+        assert!(files[0].hash.is_empty());
+        assert_eq!(files[0].size, 8);
+        assert!(files[0].modified_ms > 0);
     }
 }

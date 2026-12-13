@@ -8,6 +8,7 @@ use arka_core::version_control::domain::{
     parse_remote_prune, repo_is_registered, supports_maintenance,
 };
 use async_trait::async_trait;
+use std::path::{Path, PathBuf};
 
 use super::runner::{GitOptions, GitRunner, check};
 use super::version_control::safe_ref;
@@ -259,11 +260,102 @@ impl RepositoryMaintenance for GitRepositoryMaintenance {
             .map(drop)
             .map_err(|e| maintenance_error("stop", e))
     }
+
+    /// #329: borra un `index.lock` huérfano solo si no hay ningún git vivo en el repositorio.
+    async fn clear_stale_lock(&self, repo: &str) -> AppResult<bool> {
+        let out = self
+            .git
+            .exec(repo, &git_args!["rev-parse", "--git-path", "index.lock"])
+            .await?;
+        let lock = Path::new(repo).join(out.trim_end_matches(['\r', '\n']));
+        if !lock.exists() {
+            return Ok(false);
+        }
+        let mut dirs = vec![PathBuf::from(repo)];
+        if let Some(git_dir) = lock.parent() {
+            dirs.push(git_dir.to_path_buf());
+        }
+        let dirs: Vec<PathBuf> = dirs
+            .into_iter()
+            .map(|d| std::fs::canonicalize(&d).unwrap_or(d))
+            .collect();
+        if tokio::task::spawn_blocking(move || git_alive_in(&dirs))
+            .await
+            .unwrap_or(true)
+        {
+            return Err(DomainError::new(
+                "git.lock-in-use",
+                "Hay un proceso de git en marcha en este repositorio. Espera a que termine antes de limpiar el bloqueo.",
+            ));
+        }
+        match tokio::fs::remove_file(&lock).await {
+            Ok(()) => Ok(true),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(DomainError::new(
+                "git.stale-lock",
+                format!("No se pudo borrar {}: {e}", lock.display()),
+            )),
+        }
+    }
+}
+
+/// ¿Hay algún proceso de git (salvo este) cuyo directorio de trabajo esté dentro de `dirs`?
+fn git_alive_in(dirs: &[PathBuf]) -> bool {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+    // Si no se puede consultar el sistema, se asume lo prudente: puede haber un git vivo.
+    let Ok(mut sys) = System::new() else {
+        return true;
+    };
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing().with_cwd(UpdateKind::Always),
+    );
+    let me = sysinfo::get_current_pid().ok();
+    sys.processes().values().any(|p| {
+        let name = p.name().to_string_lossy().to_lowercase();
+        let is_git = name == "git" || name == "git.exe" || name.starts_with("git-");
+        is_git
+            && Some(p.pid()) != me
+            && match p.cwd() {
+                Some(cwd) => {
+                    let cwd = comparable_path(cwd);
+                    dirs.iter().any(|d| path_within(&cwd, &comparable_path(d)))
+                }
+                // En Windows el cwd de otro proceso a menudo no es legible: ante la duda, vivo.
+                None => cfg!(windows),
+            }
+    })
+}
+
+/// Ruta comparable entre plataformas: sin prefijo verbatim `\\?\`, con `/` y, en Windows,
+/// en minúsculas (el sistema de archivos no distingue mayúsculas).
+fn comparable_path(p: &Path) -> String {
+    let s = p.to_string_lossy();
+    let s = s.strip_prefix(r"\\?\").unwrap_or(&s).replace('\\', "/");
+    let s = s.trim_end_matches('/').to_string();
+    if cfg!(windows) { s.to_lowercase() } else { s }
+}
+
+fn path_within(cwd: &str, dir: &str) -> bool {
+    cwd == dir
+        || cwd
+            .strip_prefix(dir)
+            .is_some_and(|rest| rest.starts_with('/'))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn issue_329_compara_rutas_sin_prefijo_verbatim_ni_separadores() {
+        let cwd = comparable_path(Path::new(r"\\?\C:\repo\src"));
+        assert!(path_within(&cwd, &comparable_path(Path::new(r"C:\repo"))));
+        assert!(!path_within(&cwd, &comparable_path(Path::new(r"C:\re"))));
+        assert!(path_within("/a/b", "/a/b"));
+        assert!(!path_within("/a/bc", "/a/b"));
+    }
 
     #[test]
     fn f_17_1_los_argumentos_de_gc_van_en_array() {

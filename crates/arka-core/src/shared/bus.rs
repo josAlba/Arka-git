@@ -93,8 +93,10 @@ where
         } else {
             payload
         };
-        let msg: M = serde_json::from_value(payload.clone())
-            .or_else(|_| serde_json::from_value(Value::Null))
+        // #338: se deserializa por referencia (sin clonar el payload) y, si el reintento con
+        // `null` para mensajes unitarios también falla, se informa del error original.
+        let msg: M = M::deserialize(&payload)
+            .or_else(|first| M::deserialize(&Value::Null).map_err(|_| first))
             .map_err(|e| {
                 DomainError::new(
                     "ipc.invalid-payload",
@@ -267,6 +269,9 @@ mod tests {
         ))
         .unwrap_err();
         assert_eq!(e.code, "ipc.invalid-payload");
+        // #338: se conserva el error real del payload, no el del intento con `null`.
+        assert!(e.message.contains("name"), "{}", e.message);
+        assert!(!e.message.contains("null"), "{}", e.message);
     }
 
     #[test]

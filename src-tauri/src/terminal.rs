@@ -7,7 +7,6 @@
 //! vive en la capa de composición, junto al resto de comandos de infraestructura de la ventana.
 
 use std::collections::HashMap;
-use std::io::Read;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -19,9 +18,13 @@ use arka_core::shared::{AppResult, Ctx};
 use arka_core::ssh::domain::{RemotePath, SshConnection};
 use arka_infra::SshCli;
 use arka_infra::terminal::{
-    DEFAULT_COLS, DEFAULT_ROWS, PtyOptions, PtySession, resolve_shell, terminal_title,
+    DEFAULT_COLS, DEFAULT_ROWS, OutputEvent, PtyOptions, PtySession, resolve_shell, terminal_title,
 };
 use tauri::State;
+
+/// #338: cada cuánto mira el hilo vigía si el shell ha terminado. El aviso de salida no
+/// necesita más precisión y así no se despierta 40 veces por segundo por pestaña.
+const EXIT_POLL: Duration = Duration::from_millis(200);
 use tauri::ipc::Channel;
 
 use crate::ipc::AppState;
@@ -61,29 +64,43 @@ impl TerminalSessions {
             })
     }
 
+    /// Encola la entrada; nunca bloquea (la escribe el hilo escritor de la sesión).
     pub fn write(&self, id: &str, data: &str) -> AppResult<()> {
         self.get(id)?.write(data.as_bytes())
+    }
+
+    /// xterm pintó `bytes` de salida: libera el control de flujo.
+    pub fn ack(&self, id: &str, bytes: usize) -> AppResult<()> {
+        self.get(id)?.ack_output(bytes);
+        Ok(())
     }
 
     pub fn resize(&self, id: &str, cols: u16, rows: u16) -> AppResult<()> {
         self.get(id)?.resize(cols, rows)
     }
 
-    /// Cierra una sesión: la quita del mapa y mata el shell. El hilo lector termina al recibir EOF.
+    /// Cierra una sesión: la quita del mapa y mata los grupos de procesos del PTY, de modo que
+    /// los hilos de E/S terminan aunque hubiera un hijo vivo.
     pub fn close(&self, id: &str) {
-        if let Ok(mut sessions) = self.sessions.lock()
-            && let Some(session) = sessions.remove(id)
-        {
-            session.kill();
+        let session = self
+            .sessions
+            .lock()
+            .ok()
+            .and_then(|mut sessions| sessions.remove(id));
+        if let Some(session) = session {
+            session.close();
         }
     }
 
     /// Cierra todas las terminales (al salir de la app).
     pub fn close_all(&self) {
-        if let Ok(mut sessions) = self.sessions.lock() {
-            for (_, session) in sessions.drain() {
-                session.kill();
-            }
+        let sessions: Vec<_> = self
+            .sessions
+            .lock()
+            .map(|mut sessions| sessions.drain().map(|(_, s)| s).collect())
+            .unwrap_or_default();
+        for session in sessions {
+            session.close();
         }
     }
 
@@ -104,30 +121,16 @@ impl TerminalSessions {
         let session = Arc::new(PtySession::spawn(opts)?);
         self.put(id.clone(), session.clone())?;
 
-        let mut reader = match session.take_reader() {
-            Some(reader) => reader,
-            None => {
-                self.close(&id);
-                return Err(arka_core::shared::DomainError::new(
-                    "terminal.reader",
-                    "No se pudo leer de la terminal",
-                ));
-            }
-        };
-        thread::spawn(move || {
-            let mut buf = [0u8; 8192];
-            loop {
-                match reader.read(&mut buf) {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => {
-                        let text = String::from_utf8_lossy(&buf[..n]).into_owned();
-                        if on_output.send(text).is_err() {
-                            break;
-                        }
-                    }
-                }
-            }
+        // Lotes UTF-8 completos (~16 ms / 64 KiB) con control de flujo: la UI acusa cada lote con
+        // `terminal_ack` cuando xterm lo ha pintado.
+        let started = session.start_output(move |event| match event {
+            OutputEvent::Data(text) => on_output.send(text).is_ok(),
+            OutputEvent::End => true,
         });
+        if let Err(e) = started {
+            self.close(&id);
+            return Err(e);
+        }
 
         // La espera va en su propio hilo: el lector puede bloquearse si un nieto mantiene el PTY
         // abierto, pero el evento de salida del shell debe llegar en cuanto el shell termina.
@@ -138,7 +141,7 @@ impl TerminalSessions {
             let code = loop {
                 match waiter_session.try_wait() {
                     Ok(Some(code)) => break Some(code),
-                    Ok(None) => thread::sleep(Duration::from_millis(25)),
+                    Ok(None) => thread::sleep(EXIT_POLL),
                     Err(_) => break None,
                 }
             };
@@ -191,13 +194,26 @@ pub async fn terminal_open(
 }
 
 /// Envía texto al PTY (teclado y pegado de xterm).
+///
+/// Es `async` para que Tauri no lo ejecute en el hilo principal, y además solo encola: la escritura
+/// real la hace el hilo escritor de la sesión, aunque el programa no esté leyendo.
 #[tauri::command]
-pub fn terminal_write(
+pub async fn terminal_write(
     state: State<'_, Arc<AppState>>,
     id: String,
     data: String,
 ) -> Result<(), ErrorDto> {
     state.terminals.write(&id, &data).map_err(ErrorDto::from)
+}
+
+/// Acuse de xterm: ha terminado de pintar `bytes` (UTF-8) de un lote de salida.
+#[tauri::command]
+pub async fn terminal_ack(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    bytes: usize,
+) -> Result<(), ErrorDto> {
+    state.terminals.ack(&id, bytes).map_err(ErrorDto::from)
 }
 
 /// Redimensiona el PTY cuando cambia el panel (SIGWINCH a los programas TUI).
@@ -280,4 +296,15 @@ pub async fn terminal_open_ssh(
         id,
         title: format!("{} · ssh", connection.label()),
     })
+}
+
+#[cfg(test)]
+mod exit_poll_tests {
+    use super::*;
+
+    #[test]
+    fn issue_338_el_vigia_de_salida_no_sondea_en_bucle_corto() {
+        let poll = EXIT_POLL.as_millis();
+        assert!((200..=250).contains(&poll), "{poll} ms");
+    }
 }

@@ -39,6 +39,8 @@ pub use git::{
 };
 // F-38: archivar y notas de commit.
 pub use git::{GitArchive, GitNotes};
+// #329: límites por defecto de git.
+pub use git::{GitLimit, GitTimeouts};
 pub use github::{GhCli, map_gh_error};
 pub use process::{ProcessOutput, RunOptions};
 pub use ssh::SshCli;

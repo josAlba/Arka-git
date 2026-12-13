@@ -302,6 +302,22 @@ pub fn TerminalPanel(
     });
     on_cleanup(move || data_listener.remove());
 
+    // #331: xterm acusa cada lote pintado; sin acuses el backend deja de leer el PTY.
+    let ack_ev = ev::Custom::new("arka-term-ack");
+    let ack_listener = window_event_listener(ack_ev, move |event: web_sys::Event| {
+        if let Some((id, bytes)) = terminal::ack_event(&event) {
+            let session = terminals.with_untracked(|list| {
+                list.iter()
+                    .find(|t| t.id == id)
+                    .and_then(|t| t.session_id.clone())
+            });
+            if let Some(session) = session {
+                spawn(terminal::ack(session, bytes));
+            }
+        }
+    });
+    on_cleanup(move || ack_listener.remove());
+
     let resize_ev = ev::Custom::new("arka-term-resize");
     let resize_listener = window_event_listener(resize_ev, move |event: web_sys::Event| {
         if let Some((id, cols, rows)) = terminal::resize_event(&event) {

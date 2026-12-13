@@ -192,9 +192,9 @@ test.describe('Capturas de Integraciones', () => {
 
   test('ajustes y wizard', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    const shot = async (name: string) => {
-      await page.waitForTimeout(700);
-      await page.screenshot({ path: path.resolve(process.cwd(), '../docs/images', `${name}.png`) });
+    const shot = async (name: string, target: Page = page) => {
+      await target.waitForTimeout(700);
+      await target.screenshot({ path: path.resolve(process.cwd(), '../docs/images', `${name}.png`) });
     };
     await gotoIntegrations(page);
     await shot('integraciones');
@@ -203,19 +203,28 @@ test.describe('Capturas de Integraciones', () => {
     await shot('integraciones-conectar');
     await page.keyboard.press('Escape');
 
-    await openCloneWizard(page, { fixtures: { cloneStepMs: 400 } });
-    const dialog = page.getByRole('dialog', { name: 'Clonar un repositorio' });
+    // Página nueva: el mock del bridge se instala con addInitScript y no admite dos instalaciones.
+    // La vista activa (Ajustes) se recuerda en el contexto, así que se vuelve a Inicio.
+    const clone = await page.context().newPage();
+    await clone.setViewportSize({ width: 1440, height: 900 });
+    await installTauriMock(clone, { fixtures: { cloneStepMs: 400 } });
+    await clone.goto('/');
+    await clone.getByRole('navigation', { name: 'Pestañas' }).getByRole('button', { name: 'Inicio' }).click();
+    await expect(clone.locator('.home')).toBeVisible();
+    await clone.locator('.dash-new').click();
+    await clone.getByRole('menuitem', { name: 'Clonar' }).click();
+    const dialog = clone.getByRole('dialog', { name: 'Clonar un repositorio' });
     await dialog.getByRole('radio', { name: /GitLab/ }).click();
-    await shot('clonar-cuenta');
+    await shot('clonar-cuenta', clone);
     await dialog.getByRole('button', { name: 'Siguiente →' }).click();
     await expect(dialog.locator('.clone-repo')).toHaveCount(2);
-    await shot('clonar-buscar');
+    await shot('clonar-buscar', clone);
     await dialog.locator('.clone-repo', { hasText: 'ana-e2e/infra' }).click();
     await dialog.getByRole('button', { name: 'Elegir…' }).click();
-    await shot('clonar-destino');
+    await shot('clonar-destino', clone);
     await dialog.getByRole('button', { name: 'Clonar', exact: true }).click();
     await expect(dialog.locator('.clone-progress')).toContainText('Recibiendo objetos', { timeout: 5000 });
-    await page.waitForTimeout(800);
-    await shot('clonar-progreso');
+    await clone.waitForTimeout(800);
+    await shot('clonar-progreso', clone);
   });
 });
