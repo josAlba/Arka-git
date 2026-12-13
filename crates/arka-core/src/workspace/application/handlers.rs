@@ -121,13 +121,21 @@ async fn remember(
     path: &str,
 ) -> AppResult<RecentRepositoryDto> {
     let at = clock.now().to_rfc3339_opts(SecondsFormat::Millis, true);
-    let recents =
-        RecentRepositories::from_snapshot(store.load().await?).touch(path, &base_name(path), &at);
-    store.save(&recents.to_snapshot()).await?;
+    let path_key = path.to_string();
+    let name = base_name(path);
+    let recents = store
+        .update(Box::new(move |items: &mut Vec<RecentRepository>| {
+            *items = RecentRepositories::from_snapshot(items.clone())
+                .touch(&path_key, &name, &at)
+                .to_snapshot();
+            Ok(())
+        }))
+        .await?;
+    let recents = RecentRepositories::from_snapshot(recents);
     let entry = recents.find(path).cloned().unwrap_or(RecentRepository {
         path: path.to_string(),
         name: base_name(path),
-        last_opened_at: at,
+        last_opened_at: clock.now().to_rfc3339_opts(SecondsFormat::Millis, true),
         favorite: false,
     });
     Ok(entry.into())
@@ -388,9 +396,16 @@ impl ToggleFavoriteHandler {
 #[async_trait]
 impl Handler<ToggleFavorite> for ToggleFavoriteHandler {
     async fn handle(&self, p: ToggleFavorite, _ctx: &Ctx) -> AppResult<()> {
-        let next =
-            RecentRepositories::from_snapshot(self.store.load().await?).toggle_favorite(&p.path);
-        self.store.save(&next.to_snapshot()).await
+        let path = p.path.clone();
+        self.store
+            .update(Box::new(move |items: &mut Vec<RecentRepository>| {
+                *items = RecentRepositories::from_snapshot(items.clone())
+                    .toggle_favorite(&path)
+                    .to_snapshot();
+                Ok(())
+            }))
+            .await?;
+        Ok(())
     }
 }
 
