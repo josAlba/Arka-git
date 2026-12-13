@@ -36,6 +36,7 @@ pub mod graph_camera;
 pub mod graph_focus;
 pub mod graph_interaction;
 pub mod graph_scale;
+pub mod graph_selection;
 pub mod graph_stashes;
 pub mod gravatar;
 pub mod health_dashboard;
