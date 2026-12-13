@@ -3664,6 +3664,12 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("commit_graph.remote_only", "↓ en remoto", "↓ on remote"),
     entry!("diff_view.loading", "Cargando diff…", "Loading diff…"),
+    entry!("file_stage.back", "Historial", "History"),
+    entry!("file_stage.mode", "Presentación del diff", "Diff layout"),
+    entry!("file_stage.unified", "Unificado", "Unified"),
+    entry!("file_stage.split", "Dividido", "Split"),
+    entry!("file_stage.previous", "Archivo anterior", "Previous file"),
+    entry!("file_stage.next", "Archivo siguiente", "Next file"),
     entry!(
         "diff_view.select_file",
         "Selecciona un archivo para ver sus cambios",

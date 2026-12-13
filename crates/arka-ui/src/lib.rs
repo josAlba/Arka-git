@@ -24,6 +24,7 @@ pub mod dependencies;
 pub mod diff;
 pub mod entity_status;
 pub mod fetch_changes;
+pub mod file_stage;
 pub mod file_tree;
 pub mod forges;
 pub mod format;

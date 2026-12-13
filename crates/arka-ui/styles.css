@@ -3879,6 +3879,67 @@ kbd {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  position: relative;
+}
+/* #365: visor de archivo en el área central, encima del grafo (que sigue montado debajo). */
+.file-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--bg-0);
+  animation: file-stage-in var(--dur-2) var(--ease-out);
+}
+.file-stage:focus {
+  outline: none;
+}
+@keyframes file-stage-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.file-stage-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: var(--space-1) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-1);
+}
+.file-stage-path {
+  min-width: 0;
+  font-size: var(--font-sm);
+}
+.file-stage-dir {
+  color: var(--fg-2);
+}
+.file-stage-pos {
+  font-size: var(--font-xs);
+  font-variant-numeric: tabular-nums;
+}
+.file-stage-head .segmented {
+  align-self: center;
+}
+.file-stage-head .segmented-option {
+  height: 24px;
+  padding: 0 10px;
+  font-size: var(--font-sm);
+}
+.file-stage-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
 }
 /* #84: barra de filtros plegable; cerrada por defecto para dar más espacio al grafo. */
 .filter-shell {
@@ -4285,10 +4346,6 @@ aside.detail[aria-busy="true"] > .detail-head {
   background: var(--danger);
   color: #0b0e14;
 }
-.commit-diff-modal {
-  max-height: 70vh;
-  overflow: auto;
-}
 .diff {
   font-family: var(--mono);
   font-size: var(--font-sm);
@@ -4321,6 +4378,34 @@ aside.detail[aria-busy="true"] > .detail-head {
 }
 .diff .ln.meta {
   color: var(--fg-2);
+}
+/* #365: vista dividida (antiguo | nuevo). */
+.diff-split .ln.split-pair {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px minmax(0, 1fr);
+}
+.diff-split .sno {
+  text-align: right;
+  padding-right: 8px;
+  color: var(--fg-2);
+  user-select: none;
+}
+.diff-split .stxt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-right: 8px;
+}
+.diff-split .sno:nth-child(3) {
+  border-left: 1px solid var(--border);
+}
+.diff-split .add {
+  background: rgba(63, 185, 80, 0.12);
+}
+.diff-split .del {
+  background: rgba(247, 118, 142, 0.12);
+}
+.diff-split .empty {
+  background: var(--bg-1);
 }
 .diff-pane {
   display: flex;

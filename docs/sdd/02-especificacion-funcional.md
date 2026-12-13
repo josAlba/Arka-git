@@ -143,6 +143,23 @@ plegado, un clic explícito en un commit o `Enter` lo reabre; las flechas solo m
 contextuales (menú y botones): ver diff, copiar ruta, checkout, crear rama aquí, crear tag aquí, cherry-pick,
 revert, reset a este commit, copiar hash, explicar con IA.
 
+**Visor de archivo en el área central (#365)**: el diff de un archivo del commit se abre en el área central, en
+lugar del grafo y no en un modal. El grafo sigue montado debajo, con su scroll y su selección. El panel derecho
+sigue visible con el archivo resaltado. La cabecera del visor tiene «← Historial» (`Esc`), la ruta, la posición
+«n / total», **Unificado / Dividido** (`S`), archivo anterior/siguiente (`[` / `]`, en orden alfabético de ruta)
+y «Abrir en herramienta externa» (F-39.6). Imágenes y binarios usan el visor de F-37. El visor se cierra al
+cambiar de commit, al elegir la fila WIP o al cerrar el panel.
+```gherkin
+Escenario: Abrir un archivo de un commit
+  Dado un commit seleccionado en el Historial
+  Cuando pulso un archivo en el panel derecho
+  Entonces el área central muestra su diff en lugar del grafo
+  Cuando pulso "]"
+  Entonces se muestra el siguiente archivo del commit
+  Cuando pulso Esc
+  Entonces vuelve el grafo con la misma selección y scroll
+```
+
 ### F-02.6 Arrastrar ramas en el grafo
 Como en los clientes de escritorio, la etiqueta de una rama de la columna «Rama / Tag» se puede arrastrar y soltar
 sobre otra fila del Historial.
