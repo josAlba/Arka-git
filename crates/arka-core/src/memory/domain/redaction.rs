@@ -112,16 +112,19 @@ impl SecretsPolicy {
                 replacements: 0,
             };
         }
-        let mut out = String::with_capacity(text.len());
         let mut replacements = 0usize;
-        // Se procesa línea a línea para no perder los saltos y mantener las citas estables.
+        // El PEM puede abarcar varias líneas; el resto de patrones se aplica por línea.
+        let text = PRIVATE_KEY.replace_all(text, |_: &regex::Captures<'_>| {
+            replacements += 1;
+            "[redacted private key]"
+        });
+        let mut out = String::with_capacity(text.len());
         for (index, line) in text.split('\n').enumerate() {
             if index > 0 {
                 out.push('\n');
             }
             let mut current = line.to_string();
             for (regex, marker) in [
-                (&*PRIVATE_KEY, "[redacted private key]"),
                 (&*AWS_KEY, "[redacted aws key]"),
                 (&*GITHUB_TOKEN, "[redacted github token]"),
                 (&*SLACK_TOKEN, "[redacted slack token]"),
@@ -217,6 +220,21 @@ mod tests {
         assert!(r.text.contains("$HOME"));
         assert!(r.replacements >= 5);
         assert!(!p.has_secret("código normal con foo()"));
+    }
+
+    #[test]
+    fn f_21_30_redacta_el_bloque_pem_completo() {
+        // PKCS#8 Ed25519 de prueba con semilla de 32 ceros.
+        let text = concat!(
+            "antes\n-----BEGIN PRIVATE KEY-----\n",
+            "MC4CAQAwBQYDK2VwBCIEIAAAAAAAAAAA\n",
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n",
+            "-----END PRIVATE KEY-----\ndespués"
+        );
+        let r = policy().scrub(text);
+        assert_eq!(r.text, "antes\n[redacted private key]\ndespués");
+        assert_eq!(r.replacements, 1);
+        assert!(policy().scrub(&r.text).is_clean());
     }
 
     #[test]
