@@ -1925,14 +1925,36 @@ mod tests {
         let first = run(&handler, vc_history(HistoryFilterDto::default(), 0, 2)).unwrap();
         assert_eq!(first.rows.len(), 2);
         assert!(first.has_more);
-        // La entrada `a` solo es la sonda de `has_more`: no debe convertir aún la arista de `y`
-        // en un fork (el handler anterior calculaba el layout solo del prefijo pedido).
-        assert!(first.rows[1].edges.contains(&GraphEdgeDto {
-            from: 1,
-            to: 1,
-            kind: EdgeKind::Straight
-        }));
-        assert!(!first.rows[1].edges.iter().any(|e| e.kind == EdgeKind::Fork));
+        // La entrada `a` solo es la sonda de `has_more`: no debe cambiar las aristas de `y`
+        // (el handler anterior calculaba el layout solo del prefijo pedido). Desde #374, `y`
+        // se une al carril de `x` en su propia fila porque los dos esperan a `a`: ese fork
+        // sale de la página pedida, no de la sonda.
+        assert_eq!(
+            first.rows[1].edges,
+            [
+                GraphEdgeDto {
+                    from: 0,
+                    to: 0,
+                    kind: EdgeKind::Straight
+                },
+                GraphEdgeDto {
+                    from: 1,
+                    to: 0,
+                    kind: EdgeKind::Fork
+                }
+            ]
+        );
+        let alone = crate::version_control::domain::graph_layout::layout_graph(&[
+            crate::version_control::domain::graph_layout::GraphCommitInput {
+                hash: "x".into(),
+                parents: vec!["a".into()],
+            },
+            crate::version_control::domain::graph_layout::GraphCommitInput {
+                hash: "y".into(),
+                parents: vec!["a".into()],
+            },
+        ]);
+        assert_eq!(first.rows[1].edges, alone[1].edges);
         let last = run(&handler, vc_history(HistoryFilterDto::default(), 2, 2)).unwrap();
         assert_eq!(last.rows.len(), 1);
         assert_eq!(last.rows[0].hash, "a");
