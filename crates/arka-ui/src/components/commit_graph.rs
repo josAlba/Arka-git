@@ -16,6 +16,7 @@ use crate::branch_drop::{DragRef, DropTarget, drop_options};
 use crate::branch_reveal::{restore_saved_scroll, should_reveal_selection};
 use crate::format::{basename, head_anchor, lane_color, wip_connector_end, worktree_color};
 use crate::graph_scale::{avatar_size, lane_x, lanes_width, node_size, scale_factor};
+use crate::graph_selection::{ClickMode, MultiEvent};
 use crate::graph_stashes::stash_ref;
 use crate::gravatar::{
     avatar_cache_key, graph_node_avatar_size, graph_node_avatar_visible, gravatar_url,
@@ -269,7 +270,28 @@ pub fn CommitGraph(
     /// #364: clic en la etiqueta de un stash (commit del stash).
     #[prop(optional, into)]
     on_stash: Option<Callback<String>>,
+    /// #367: commits de la selección múltiple (el foco sigue siendo `selected`).
+    #[prop(optional, into)]
+    multi: Option<Signal<Vec<String>>>,
+    /// #367: `Shift/Ctrl/Cmd+clic`, `Shift+↑/↓` y `Esc` sobre la selección múltiple.
+    #[prop(optional, into)]
+    on_multi: Option<Callback<MultiEvent>>,
+    /// #369: una rama de la barra lateral se ha soltado sobre la rama local de una fila
+    /// (origen, destino y posición del puntero).
+    #[prop(optional, into)]
+    on_branch_drop: Option<Callback<(String, String, f64, f64)>>,
 ) -> impl IntoView {
+    // #369: fila con rama sobre la que se arrastra una rama de la barra lateral.
+    let side_over = RwSignal::new(None::<String>);
+    let carries_branch = |e: &web_sys::DragEvent| {
+        e.data_transfer().is_some_and(|dt| {
+            dt.types()
+                .iter()
+                .any(|t| t.as_string().as_deref() == Some("application/x-arka-branch"))
+        })
+    };
+    let multi = multi.unwrap_or_else(|| Signal::derive(Vec::new));
+    let in_multi = move |hash: &str| multi.with(|m| m.len() > 1 && m.iter().any(|h| h == hash));
     let refs_inline = refs_inline.unwrap_or_else(|| Signal::derive(|| false));
     let stashes = stashes.unwrap_or_else(|| Signal::derive(HashMap::new));
     let signatures = signatures.unwrap_or_else(|| Signal::derive(HashMap::new));
@@ -473,8 +495,50 @@ pub fn CommitGraph(
         }
     };
 
+    let scroll_to = move |idx: usize| {
+        if let Some(el) = scroller.get_untracked() {
+            let top = idx as f64 * ROW;
+            let st = f64::from(el.scroll_top());
+            let h = f64::from(el.client_height());
+            if top < st {
+                el.set_scroll_top(top as i32);
+            } else if top + ROW > st + h {
+                el.set_scroll_top((top + ROW - h) as i32);
+            }
+        }
+    };
     let on_key = move |e: web_sys::KeyboardEvent| {
         let key = e.key();
+        // #367: Shift+↑/↓ amplía la selección y Esc vuelve a un único commit.
+        if let Some(cb) = on_multi {
+            let extend = e.shift_key() && matches!(key.as_str(), "ArrowDown" | "ArrowUp");
+            if extend {
+                e.prevent_default();
+                let down = key == "ArrowDown";
+                let sel = selected.get_untracked();
+                let target = rows.with_untracked(|rows| {
+                    let idx = sel
+                        .as_ref()
+                        .and_then(|h| rows.iter().position(|r| &r.hash == h))?;
+                    Some(if down {
+                        (idx + 1).min(rows.len().saturating_sub(1))
+                    } else {
+                        idx.saturating_sub(1)
+                    })
+                });
+                cb.run(MultiEvent::Extend { down });
+                if let Some(idx) = target {
+                    scroll_to(idx);
+                }
+                return;
+            }
+            if key == "Escape" && multi.with_untracked(|m| m.len() > 1) {
+                e.prevent_default();
+                e.stop_propagation();
+                cb.run(MultiEvent::Clear);
+                return;
+            }
+        }
         if !matches!(
             key.as_str(),
             "ArrowDown" | "ArrowUp" | "Home" | "End" | "Enter" | " "
@@ -507,19 +571,13 @@ pub fn CommitGraph(
         });
         if let Some((idx, hash)) = next {
             on_select.run(hash.clone());
+            if let Some(cb) = on_multi {
+                cb.run(MultiEvent::Click(hash.clone(), ClickMode::Replace));
+            }
             if matches!(key.as_str(), "Enter" | " ") {
                 on_open.run(hash.clone());
             }
-            if let Some(el) = scroller.get_untracked() {
-                let top = idx as f64 * ROW;
-                let st = f64::from(el.scroll_top());
-                let h = f64::from(el.client_height());
-                if top < st {
-                    el.set_scroll_top(top as i32);
-                } else if top + ROW > st + h {
-                    el.set_scroll_top((top + ROW - h) as i32);
-                }
-            }
+            scroll_to(idx);
             // Al bajar con el teclado cerca del final, pide la página siguiente con antelación.
             let near_end = rows.with_untracked(|rows| idx + 8 >= rows.len());
             if near_end {
@@ -991,6 +1049,7 @@ pub fn CommitGraph(
                 tabindex="0"
                 on:keydown=on_key
                 role="listbox"
+                aria-multiselectable=on_multi.is_some().then_some("true")
                 aria-label=move || t("commit_graph.aria")
                 aria-describedby="graph-help"
                 aria-activedescendant=move || {
@@ -1123,7 +1182,9 @@ pub fn CommitGraph(
                                     data-branch=row_branch.clone()
                                     role="option"
                                     aria-selected=move || {
-                                        if selected.with(|s| s.as_deref() == Some(hash_aria.as_str())) {
+                                        if selected.with(|s| s.as_deref() == Some(hash_aria.as_str()))
+                                            || in_multi(&hash_aria)
+                                        {
                                             "true"
                                         } else {
                                             "false"
@@ -1131,10 +1192,13 @@ pub fn CommitGraph(
                                     }
                                     class=move || {
                                         let sel = selected.with(|s| s.as_deref() == Some(hash_sel.as_str()));
-                                        let target = drop_hash.with(|h| h.as_deref() == Some(hash_sel.as_str()));
+                                        let target = drop_hash.with(|h| h.as_deref() == Some(hash_sel.as_str()))
+                                            || side_over.with(|h| h.as_deref() == Some(hash_sel.as_str()));
+                                        let many = in_multi(&hash_sel);
                                         format!(
-                                            "graph-row {} {} {}",
+                                            "graph-row {} {} {} {}",
                                             if sel { "selected" } else { "" },
+                                            if many { "multi-selected" } else { "" },
                                             if remote_only { "remote-only" } else { "" },
                                             if target { "drop-target" } else { "" },
                                         )
@@ -1146,13 +1210,59 @@ pub fn CommitGraph(
                                             refs_width.get() + graph_width.get(),
                                         )
                                     }
-                                    on:click=move |_| {
+                                    on:dragover={
+                                        let hash = row_hash.clone();
+                                        let has_branch = !row_branch.is_empty();
+                                        move |e: web_sys::DragEvent| {
+                                            if on_branch_drop.is_some() && has_branch && carries_branch(&e) {
+                                                e.prevent_default();
+                                                if side_over.get_untracked().as_deref() != Some(hash.as_str()) {
+                                                    side_over.set(Some(hash.clone()));
+                                                }
+                                            }
+                                        }
+                                    }
+                                    on:dragleave=move |_| side_over.set(None)
+                                    on:drop={
+                                        let target = row_branch.clone();
+                                        move |e: web_sys::DragEvent| {
+                                            side_over.set(None);
+                                            let (Some(cb), false) = (on_branch_drop, target.is_empty()) else {
+                                                return;
+                                            };
+                                            let source = e
+                                                .data_transfer()
+                                                .and_then(|dt| dt.get_data("application/x-arka-branch").ok())
+                                                .unwrap_or_default();
+                                            if !source.is_empty() {
+                                                e.prevent_default();
+                                                cb.run((source, target.clone(), f64::from(e.client_x()), f64::from(e.client_y())));
+                                            }
+                                        }
+                                    }
+                                    on:mousedown=move |e: web_sys::MouseEvent| {
+                                        // #367: Shift+clic no selecciona texto de las filas.
+                                        if e.shift_key() && on_multi.is_some() {
+                                            e.prevent_default();
+                                        }
+                                    }
+                                    on:click=move |e: web_sys::MouseEvent| {
+                                        let mode = ClickMode::from_modifiers(e.shift_key(), e.ctrl_key(), e.meta_key());
+                                        if let Some(cb) = on_multi {
+                                            cb.run(MultiEvent::Click(hash.clone(), mode));
+                                            if mode != ClickMode::Replace {
+                                                return;
+                                            }
+                                        }
                                         on_select.run(hash.clone());
                                         on_open.run(hash.clone());
                                     }
                                     on:contextmenu=move |e: web_sys::MouseEvent| {
                                         e.prevent_default();
-                                        on_select.run(hash_ctx.clone());
+                                        // #367: el clic derecho dentro de la selección múltiple la conserva.
+                                        if !in_multi(&hash_ctx) {
+                                            on_select.run(hash_ctx.clone());
+                                        }
                                         on_context.run((
                                             hash_ctx.clone(),
                                             f64::from(e.client_x()),

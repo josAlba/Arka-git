@@ -27,6 +27,9 @@ export async function installTauriMock(
   await page.addInitScript(
     ({ data, rejected }) => {
       const calls: Array<{ command: string; type: string; payload: unknown }> = [];
+      // #367: historial mutable (el rebase simulado lo reescribe durante la sesión).
+      type HistoryRow = Record<string, unknown> & { hash: string; parents: string[]; summary: string };
+      let historyState = [...((data.history as { rows: HistoryRow[] }).rows)];
       const unknown: string[] = [];
       let forgeAccounts = [...(data.forgeAccounts as Array<Record<string, unknown>>)];
       let sshConnections = [...(data.sshConnections as Array<Record<string, unknown>>)];
@@ -273,7 +276,69 @@ export async function installTauriMock(
           case 'workspace.addRepositories':
             return null;
           case 'vc.history':
-            return data.history;
+            return { ...data.history, rows: historyState };
+          case 'vc.rebasePreview': {
+            // #367: commits entre la base y HEAD (del más antiguo al más nuevo).
+            const base = historyState.findIndex((r) => r.hash === payload.upstream);
+            const upTo = base < 0 ? historyState.length : base;
+            return {
+              upstream: payload.upstream,
+              commits: historyState
+                .slice(0, upTo)
+                .reverse()
+                .map((r) => ({
+                  hash: r.hash,
+                  shortHash: r.shortHash,
+                  summary: r.summary,
+                  authorName: r.authorName,
+                  authorEmail: r.authorEmail,
+                  date: r.date,
+                  message: `${r.summary}\n`,
+                })),
+            };
+          }
+          case 'vc.rebase': {
+            if (data.rebaseConflict) {
+              return {
+                operation: 'rebase',
+                inProgress: true,
+                conflictedFiles: ['README.md'],
+                message: 'Conflicto en 1 archivo(s).',
+              };
+            }
+            // #367: aplica el plan al historial simulado (fixup/squash se funden, drop desaparece).
+            const plan = payload.plan as Array<{ hash: string; action: string; message?: string }>;
+            const gone = new Set(
+              plan.filter((s) => ['fixup', 'squash', 'drop'].includes(s.action)).map((s) => s.hash),
+            );
+            const reworded = new Map(
+              plan.filter((s) => s.action === 'reword').map((s) => [s.hash, s.message ?? '']),
+            );
+            const kept = historyState
+              .filter((r) => !gone.has(r.hash))
+              .map((r) =>
+                reworded.has(r.hash)
+                  ? { ...r, summary: String(reworded.get(r.hash)).split('\n')[0] }
+                  : r,
+              );
+            // La rama actual (y su worktree) sigue apuntando a la nueva punta.
+            const head = historyState[0];
+            if (kept.length > 0 && head && gone.has(head.hash)) {
+              kept[0] = { ...kept[0], refs: head.refs, worktrees: head.worktrees };
+            }
+            historyState = kept.map((r, i) => ({
+              ...r,
+              parents: i + 1 < kept.length ? [kept[i + 1].hash] : [],
+              edges: i + 1 < kept.length ? r.edges : [],
+            }));
+            return { inProgress: false, conflictedFiles: [], message: 'Rebase completado.' };
+          }
+          case 'vc.operation.abort':
+            return { inProgress: false, conflictedFiles: [], message: 'Operación abortada.' };
+          case 'vc.cherryPick':
+            return { inProgress: false, conflictedFiles: [], message: 'Cherry-pick completado.' };
+          case 'vc.revert':
+            return { inProgress: false, conflictedFiles: [], message: 'Revert completado.' };
           case 'vc.commit':
             return detailFor(String(payload.hash ?? ''));
           case 'vc.commitFileDiff':
@@ -1156,6 +1221,17 @@ export async function installTauriMock(
               channel.onmessage(JSON.stringify(event));
             }
             if (data.improveHold) await new Promise(() => undefined);
+          } else if (type === 'vc.rebase') {
+            // #367: el rebase anuncia cada paso aplicado (`rebase-step i/n <hash>`).
+            const plan = ((args.payload as Record<string, unknown>).plan ?? []) as Array<{
+              hash: string;
+              action: string;
+            }>;
+            for (const [i, step] of plan.entries()) {
+              if (step.action === 'drop') continue;
+              channel.onmessage(`rebase-step ${i + 1}/${plan.length} ${step.hash}`);
+              if (data.rebaseStepMs) await new Promise((r) => setTimeout(r, data.rebaseStepMs));
+            }
           } else if (type === 'assistant.chat') {
             for (const word of String(data.chatReply).split(' ')) channel.onmessage(`${word} `);
           } else {

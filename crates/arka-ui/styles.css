@@ -18943,6 +18943,116 @@ button.sig-badge:focus-visible {
   }
 }
 
+/* #367: selección múltiple del grafo, su panel y el wizard de squash/fixup/drop. */
+.graph-row.multi-selected {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.multi-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.multi-panel-head h2 {
+  margin: 0;
+  font-size: var(--font-lg);
+}
+.multi-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 40vh;
+  overflow: auto;
+}
+.multi-list li,
+.rewrite-commits li {
+  padding: 3px 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.multi-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.multi-actions .btn,
+.multi-ctx-menu .ctx-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+}
+.multi-why {
+  font-weight: normal;
+  white-space: normal;
+}
+.rewrite-commits {
+  margin: 0 0 8px;
+  padding-left: 18px;
+}
+.rewrite-message {
+  min-height: 110px;
+  font-family: var(--mono, monospace);
+}
+.rewrite-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.rewrite-step {
+  display: grid;
+  grid-template-columns: 90px 60px 70px 1fr;
+  gap: 8px;
+  align-items: baseline;
+}
+.rewrite-step-state {
+  font-size: var(--font-sm);
+}
+.rewrite-step.running .rewrite-step-state {
+  color: var(--accent);
+}
+.rewrite-step.done .rewrite-step-state {
+  color: var(--ok, var(--accent));
+}
+.rewrite-step.conflict .rewrite-step-state {
+  color: var(--warn);
+}
+.rewrite-step.failed .rewrite-step-state {
+  color: var(--danger);
+}
+
+/* #369: arrastrar una rama de la barra lateral sobre otra. */
+.branch-row.drop-target {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  border-radius: 6px;
+}
+.branch-row.drop-invalid {
+  outline: 1px dashed var(--danger);
+  outline-offset: -1px;
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+  border-radius: 6px;
+  cursor: no-drop;
+}
+.branch-row .side-item.branch[draggable="true"] {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.pair-menu .ctx-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+}
+.pair-why {
+  font-weight: normal;
+  white-space: normal;
+}
+
 /* #361: Inicio como píldora, con la casa en degradado. */
 .titlebar .tab.home-tab {
   gap: 6px;

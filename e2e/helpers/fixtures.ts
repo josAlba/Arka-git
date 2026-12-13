@@ -1813,6 +1813,10 @@ export const fixtures = {
   forgeRepositories,
   /** Pausa (ms) entre líneas de progreso simuladas de `workspace.clone`. */
   cloneStepMs: 0,
+  /** #367: el rebase generado desde el grafo se para con un conflicto. */
+  rebaseConflict: false,
+  /** #367: ms entre pasos del rebase simulado (0 = sin pausa). */
+  rebaseStepMs: 0,
   ghNotifications,
   ghPullRequests,
   ghIssues,

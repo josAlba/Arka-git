@@ -207,6 +207,23 @@ sobre otra fila del Historial.
   (`graphColumns.graphScale`, 100 por defecto). Escala la separación entre carriles, los nodos, el anillo de
   selección y los avatares; la altura de fila no cambia y ningún nodo se sale de su fila.
 
+### F-02.8 Selección múltiple de commits (#367)
+- **Gestos:** `Shift+clic` selecciona el rango desde el ancla (el último commit elegido sin Shift) y
+  `Ctrl/Cmd+clic` suma o quita un commit suelto (`Shift` manda sobre `Ctrl/Cmd`). Con el teclado, `Shift+↑/↓`
+  amplía o reduce el rango moviendo el foco y `Esc` vuelve a un único commit (el del foco). Un clic normal, o
+  elegir un commit desde la barra lateral o la paleta, sustituye la selección.
+- **Aspecto y accesibilidad:** las filas elegidas se resaltan (`.multi-selected`) y llevan `aria-selected="true"`;
+  la lista es `aria-multiselectable`. Un contador vivo (`role="status"`) anuncia «N commits seleccionados».
+- **Panel derecho:** con dos o más commits muestra «N commits seleccionados», la lista y las acciones
+  (Squash…, Fixup…, Eliminar (drop)…, Cherry-pick del conjunto…, Revert del conjunto…). El clic derecho dentro de
+  la selección conserva la selección y abre un menú con las mismas acciones.
+- **Validación (pura, `graph_selection`):** squash y fixup piden al menos dos commits; squash, fixup y drop piden
+  commits **contiguos de la rama actual**, sin merges en la selección ni entre ella y HEAD, y sin el commit raíz;
+  drop no puede descartar todos los commits reescritos (para eso, reset). Cherry-pick rechaza merges y commits que
+  ya están en la rama actual; revert rechaza merges. Una acción no válida aparece deshabilitada con el motivo
+  visible (y como descripción accesible).
+- Las acciones abren su wizard (F-06); nada se ejecuta desde el menú.
+
 ### F-02.5 Grafo inmersivo estilo metro (#173)
 Vista de exploración en un modal, sin sustituir el Historial.
 - **Entrada:** botón «Expandir grafo» en el Historial, atajo `G` con el Historial visible y comando de la paleta
@@ -322,11 +339,70 @@ Escenario: Push tras commit
 - Crear (desde HEAD / commit / rama), renombrar, borrar (wizard con aviso si no está mergeada), checkout,
   establecer upstream, comparar dos ramas (vista «Comparar», ver F-30).
 - Checkout con cambios locales → wizard: "Hacer stash y cambiar", "Llevar cambios", "Cancelar".
+- **Arrastrar una rama sobre otra (#369):** en la barra lateral, una rama local o remota se arrastra sobre otra rama
+  (local o remota) o sobre la etiqueta de rama local de una fila del Historial. Al soltar aparece un menú con origen
+  `S` y destino `T` explícitos: «Fusionar S en T…», «Hacer rebase de S sobre T…», «Rebase interactivo de S sobre T…»,
+  «Crear PR de S a T…» (con `gh` instalado y autenticado) y «Comparar S con T» (F-30). Cada acción abre su wizard
+  existente ya rellenado (merge con origen y destino, rebase con la base elegida —el interactivo empieza en el plan—,
+  PR con base y head) o la vista Comparar; **nunca se ejecuta nada al soltar**.
+  - **Validez (pura, `branch_pair`):** la misma rama no admite nada; una remota no es destino de merge ni de rebase;
+    una remota no se puede mover (rebase); el rebase mueve la rama en checkout, así que si `S` no es la actual
+    aparece deshabilitado con «Cambia a S primero»; crear PR necesita forja conectada. Las acciones no válidas se
+    muestran deshabilitadas con el motivo.
+  - **Durante el arrastre:** el destino válido se resalta (`.drop-target`); en uno no válido (la misma rama) la fila
+    se marca `.drop-invalid` y no se puede soltar. Una región `role="status"` anuncia el origen, el destino y el
+    motivo si no es válido.
+  - **Alternativa con teclado:** el menú contextual de la rama (clic derecho, tecla Menú o `Shift+F10`, con el foco
+    en su primera opción y `Esc` para cerrar) ofrece «Fusionar en…» y «Rebase sobre…», que abren un selector de
+    rama con los destinos no válidos deshabilitados y su motivo; al confirmar se abre el mismo wizard.
+
+```gherkin
+Escenario: Rebase arrastrando en la barra lateral
+  Dado las ramas locales "feature/x" (actual) y "develop"
+  Cuando arrastro "feature/x" sobre "develop"
+  Entonces aparece un menú con "Hacer rebase de feature/x sobre develop"
+  Cuando lo elijo
+  Entonces se abre el wizard de rebase con la base "develop" ya seleccionada
+
+Escenario: Misma acción con teclado
+  Dado el foco en la rama "feature/x"
+  Cuando abro su menú contextual, elijo "Rebase sobre…" y "develop"
+  Entonces se abre el mismo wizard
+```
 
 ## F-06 · Integración de ramas — P1
 - **Merge** (wizard): origen → destino → estrategia (ff, no-ff, squash) → previsualización (commits que entran, archivos en conflicto previstos con `git merge-tree`) → ejecutar.
 - **Rebase** (wizard) incluido **interactivo visual**: lista arrastrable de commits con acción pick/reword/squash/fixup/drop.
+- **Desde las ramas** (#369, F-05): arrastrar una rama sobre otra o «Fusionar en… / Rebase sobre…» abre el
+  wizard de merge o de rebase con origen y destino ya elegidos; el de merge sigue mostrando la previsualización y
+  los conflictos previstos con `git merge-tree` antes de confirmar.
 - **Cherry-pick** (uno o varios commits), **revert**.
+- **Squash / fixup / drop desde el grafo** (#367, selección de F-02.8): genera el plan del rebase interactivo sobre
+  el padre del commit más antiguo y lo aplica con `vc.rebase` (squash = el más antiguo con el mensaje combinado,
+  reword, y el resto fixup; fixup conserva el mensaje del más antiguo; drop los elimina; los commits de encima se
+  vuelven a aplicar con pick). Se valida contra `vc.rebasePreview`: si el historial cambió, no se ejecuta.
+  - **Resumen** (regla 6): commits que se combinan o desaparecen, rama afectada, commits que se vuelven a aplicar,
+    aviso de **force push con lease** si alguno ya está publicado, mensaje combinado editable (squash), comando
+    equivalente `git rebase -i <base>` y «Podrás deshacerlo desde Reflog».
+  - **Progreso:** cada paso del plan con su estado (pendiente, en curso, hecho, conflicto, error). El rebase anuncia
+    `rebase-step i/n <hash>` en su progreso. «Cancelar» detiene el proceso y hace `rebase --abort`. Con un conflicto
+    el wizard enlaza con la resolución (F-07) y ofrece «Abortar rebase».
+  - Al terminar, el grafo se recarga y queda seleccionado el commit resultante.
+  - Cherry-pick y revert del conjunto reutilizan su wizard con los commits en orden de aplicación (cherry-pick del
+    más antiguo al más nuevo; revert del más nuevo al más antiguo).
+
+```gherkin
+Escenario: Squash de tres commits desde el grafo
+  Dado una rama con 3 commits contiguos sin publicar
+  Cuando los selecciono con Shift+clic y elijo "Squash…"
+  Entonces veo un resumen con los 3 commits que se combinan y el mensaje resultante editable
+  Cuando confirmo
+  Entonces veo el progreso y al terminar el grafo muestra 1 commit en su lugar
+
+Escenario: Selección no válida
+  Dado dos commits no contiguos seleccionados
+  Entonces "Squash…" está deshabilitado y explica que deben ser contiguos
+```
 - **Reset** (wizard): soft / mixed / hard explicado con diagrama de qué pasa con HEAD, índice y working tree.
   «Ver antes de hacer» (#279), con la query `vc.resetPreview` (`ResetPreviewDto`, no muta nada):
   - **Paso 1 · Destino y tipo**: bajo el campo, el destino resuelto (hash corto y asunto). Si la referencia no
