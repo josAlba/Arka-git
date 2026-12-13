@@ -544,6 +544,10 @@ fn Sidebar(
                 stashes=stashes
                 has_changes=has_changes
                 on_changed=on_changed
+                on_reveal=move |commit: String| {
+                    store.set_view(&base.get_value(), RepoView::Graph);
+                    store.reveal_commit(&current(), commit);
+                }
             />
             <div class="side-section">
                 <button
@@ -1917,6 +1921,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                                     request_repo=base.get_value()
                                     status=status_signal
                                     on_changed=reload
+                                    stashes=Signal::derive(move || stashes.data.get().unwrap_or_default())
                                 />
                             }
                                 .into_any()

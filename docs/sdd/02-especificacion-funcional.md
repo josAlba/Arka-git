@@ -406,6 +406,22 @@ Escenario: Fetch automático desactivado
 - **F-09.1** Aviso de cambios que git no pudo guardar en el stash: tras crear el stash, si siguen quedando cambios
   (p. ej. repositorios o worktrees anidados que `git stash -u` ignora), se muestra un aviso con las 3 primeras rutas y
   «(+N)» si hay más. Si no se incluyen untracked, los archivos untracked no cuentan como restos: es lo esperado.
+- **F-09.2** **Stashes en el grafo (#364)**: `StashDto.base` es el commit sobre el que se creó (primer padre del
+  commit del stash, leído con `%P` en `git stash list`). Cada stash se pinta como una etiqueta violeta discontinua
+  `stash@{n}` al principio del mensaje de la fila de su base, solo si esa fila está cargada (no se fuerza la
+  paginación). Al pulsarla se selecciona el stash: la fila base queda resaltada y el panel derecho muestra una barra
+  con **Aplicar**, **Aplicar y borrar** (pop) y **Borrar**. Pop y Borrar pasan por el wizard de confirmación de
+  siempre, que busca el índice vigente por commit. Debajo van los archivos del stash, con el mismo detalle y visor
+  central que un commit. Un clic en un stash de la barra lateral lo revela en el Historial, cargando páginas como
+  al revelar una rama.
+```gherkin
+Escenario: Seleccionar un stash desde el grafo
+  Dado un stash creado sobre el commit "abc123"
+  Cuando abro el Historial
+  Entonces la fila "abc123" muestra la etiqueta "stash@{0}"
+  Cuando la pulso
+  Entonces el panel derecho muestra sus archivos y las acciones "Aplicar", "Aplicar y borrar" y "Borrar"
+```
 
 ## F-10 · Tags — P1
 - Crear ligero/anotado, borrar local/remoto, push de tags.

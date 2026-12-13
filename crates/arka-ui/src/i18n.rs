@@ -6814,6 +6814,10 @@ pub const DICT: &[Entry] = &[
         "Available drives"
     ),
     entry!("stashes.title", "Stashes", "Stashes"),
+    entry!("stashes.reveal", "Ver en el historial", "Show in history"),
+    entry!("stash_bar.apply", "Aplicar", "Apply"),
+    entry!("stash_bar.pop", "Aplicar y borrar", "Pop"),
+    entry!("stash_bar.drop", "Borrar", "Drop"),
     entry!("stashes.create", "Crear stash", "Create stash"),
     entry!("stashes.save_title", "Guardar en stash", "Save to stash"),
     entry!("stashes.save", "Guardar cambios", "Save changes"),

@@ -958,6 +958,7 @@ impl Handler<VcStashes> for StashesQueryHandler {
                 message: s.message,
                 branch: s.branch,
                 date: s.date,
+                base: s.base,
             })
             .collect())
     }
@@ -3061,6 +3062,7 @@ mod tests {
             message: "wip".into(),
             branch: Some("main".into()),
             date: "2026-12-01T10:00:00+01:00".into(),
+            base: None,
         });
         run(
             &StashPopHandler::new(stashes.clone()),
@@ -3132,6 +3134,7 @@ mod tests {
             message: "wip".into(),
             branch: Some("main".into()),
             date: "2026-12-01T10:00:00+01:00".into(),
+            base: Some("base1".into()),
         });
         let out = run(
             &StashesQueryHandler::new(fake),
@@ -3142,6 +3145,11 @@ mod tests {
         assert_eq!(out[0].index, 2);
         assert_eq!(out[0].message, "wip");
         assert_eq!(out[0].branch.as_deref(), Some("main"));
+        assert_eq!(
+            out[0].base.as_deref(),
+            Some("base1"),
+            "#364: base para el grafo"
+        );
     }
 
     #[test]
@@ -3157,6 +3165,7 @@ mod tests {
                 message: format!("wip {index}"),
                 branch: Some("main".into()),
                 date: "2026-12-01T10:00:00+01:00".into(),
+                base: None,
             });
         }
         assert_eq!(
@@ -3244,6 +3253,7 @@ mod tests {
             message: "wip".into(),
             branch: Some("main".into()),
             date: "2026-12-01T10:00:00+01:00".into(),
+            base: None,
         });
         let e = run(
             &StashDropHandler::new(fake.clone()),
@@ -3269,6 +3279,7 @@ mod tests {
             message: "wip".into(),
             branch: Some("main".into()),
             date: "2026-12-01T10:00:00+01:00".into(),
+            base: None,
         });
         let out = run(
             &StashApplyHandler::new(fake),

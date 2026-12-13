@@ -5,8 +5,8 @@ use arka_contract::{
     Checkout, CommitDetailDto, Discard, ErrorDto, ExplainCommit, FilterChipDto, FilterKey,
     GRAPH_SCALE_MAX, GRAPH_SCALE_MIN, GetSettings, GraphAuthorModeDto, GraphColumnsDto,
     GraphRowDto, HistoryFilterDto, MergeStrategyDto, MergesFilter, RefKind, SettingsPatch,
-    SignatureDto, StatusDto, Unstage, UpdateSettings, VcAuthors, VcBranches, VcCommitDetail,
-    VcCommitFileDiff, VcCommitSignatures, VcHistory,
+    SignatureDto, StashDto, StatusDto, Unstage, UpdateSettings, VcAuthors, VcBranches,
+    VcCommitDetail, VcCommitFileDiff, VcCommitSignatures, VcHistory,
 };
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
@@ -27,6 +27,7 @@ use crate::components::ui::{
 };
 use crate::file_tree::{commit_tree_files, wip_groups};
 use crate::format::{basename, page_max_width, signature_batches};
+use crate::graph_stashes::{graph_row_for, stash_by_commit, stash_markers};
 use crate::history_filters::{active_filter_count, active_filters_label};
 use crate::history_layout::{
     DRAWER_ESCAPE_IGNORE, DetailMode, Panels, drawer_escape_closes, history_layout,
@@ -36,7 +37,7 @@ use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::panels;
 use crate::screens::github::MarkdownBody;
-use crate::screens::stash_tags::StashCreateDialog;
+use crate::screens::stash_tags::{StashActionsBar, StashCreateDialog};
 use crate::screens::wizards::merge::MergeWizard;
 use crate::screens::wizards::patch_export::PatchExportWizard;
 use crate::screens::wizards::pick_revert::{CommitAction, CommitActionWizard};
@@ -728,6 +729,9 @@ pub fn GraphView(
     request_repo: String,
     #[prop(into)] status: Signal<Option<StatusDto>>,
     #[prop(into)] on_changed: Callback<()>,
+    /// #364: stashes del repositorio; se dibujan sobre su commit base.
+    #[prop(optional, into)]
+    stashes: Signal<Vec<StashDto>>,
 ) -> impl IntoView {
     let store = Store::get();
     let state = store.repo(&repo);
@@ -775,6 +779,12 @@ pub fn GraphView(
         save_columns.run(next);
     };
     let rows = RwSignal::new(Vec::<GraphRowDto>::new());
+    // #364: etiquetas de stash por commit base, solo para los commits cargados.
+    let stash_marks = Memo::new(move |_| {
+        stashes.with(|list| {
+            rows.with(|rows| stash_markers(list, rows.iter().map(|r| r.hash.as_str())))
+        })
+    });
     let chips = RwSignal::new(Vec::<FilterChipDto>::new());
     let has_more = RwSignal::new(false);
     let loading = RwSignal::new(true);
@@ -1052,6 +1062,8 @@ pub fn GraphView(
             reveal_pages.set_value(None);
             return;
         };
+        // #364: un stash se encuentra cuando está cargada la fila de su base.
+        let hash = stashes.with(|list| graph_row_for(list, &hash));
         let found = rows.with(|r| r.iter().any(|row| row.hash == hash));
         let busy = loading.get() || loading_more.get_value();
         match reveal_step(found, busy, has_more.get(), pages) {
@@ -1403,7 +1415,8 @@ pub fn GraphView(
                             if wip_active.get() {
                                 None
                             } else {
-                                state.selected.get()
+                                // #364: un stash seleccionado resalta la fila de su base.
+                                state.selected.get().map(|h| stashes.with(|list| graph_row_for(list, &h)))
                             }
                         })
                         on_select=move |h: String| {
@@ -1413,6 +1426,12 @@ pub fn GraphView(
                         on_open=move |h: String| {
                             wip_selected.set(false);
                             store.select_commit(&path.get_value(), Some(h));
+                            panel_open.set(true);
+                        }
+                        stashes=stash_marks
+                        on_stash=move |commit: String| {
+                            wip_selected.set(false);
+                            store.select_commit(&path.get_value(), Some(commit));
                             panel_open.set(true);
                         }
                         on_context=move |(h, x, y)| {
@@ -2090,7 +2109,19 @@ pub fn GraphView(
                         .selected
                         .get()
                         .map(|hash| {
+                            // #364: un stash seleccionado lleva su barra de acciones encima.
+                            let stash_bar = stashes.with(|list| stash_by_commit(list, &hash).cloned()).map(|stash| {
+                                view! {
+                                    <StashActionsBar
+                                        repo=path.get_value()
+                                        stash=stash
+                                        stashes=stashes
+                                        on_changed=on_changed
+                                    />
+                                }
+                            });
                             view! {
+                                {stash_bar}
                                 <CommitDetail
                                     repo=path.get_value()
                                     hash=Signal::derive(move || hash.clone())

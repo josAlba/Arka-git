@@ -99,6 +99,7 @@ async fn f_09_crear_listar_diff_aplicar_pop_y_drop() {
     let wt = GitWorkingTree::new(sb.git.clone());
     let stashes = GitStashes::new(sb.git.clone());
 
+    let head = sb.sh(repo, &["rev-parse", "HEAD"]).await.trim().to_string();
     write(repo, "a.txt", "uno\ndos\n");
     write(repo, "nuevo.txt", "sin seguimiento\n");
     wt.stash(repo, Some("wip"), true).await.expect("stash");
@@ -111,6 +112,8 @@ async fn f_09_crear_listar_diff_aplicar_pop_y_drop() {
     assert_eq!(list[0].message, "wip");
     assert_eq!(list[0].branch.as_deref(), Some("main"));
     assert!(!list[0].commit.is_empty());
+    // #364: el stash se coloca en el grafo sobre el commit en el que se creó.
+    assert_eq!(list[0].base.as_deref(), Some(head.as_str()));
 
     let diff = stashes.diff(repo, 0).await.expect("diff");
     assert!(diff.contains("+dos"), "{diff}");
