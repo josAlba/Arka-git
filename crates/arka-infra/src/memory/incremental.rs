@@ -85,6 +85,17 @@ mod tests {
     use super::*;
     use arka_core::memory::domain::rust::parse_rust;
 
+    /// F-21.3: las huellas guardadas se comparan con las recién calculadas; el formato
+    /// (SHA-256 en hexadecimal minúscula) no puede cambiar sin reindexar todo.
+    #[test]
+    fn f_21_3_el_hash_de_contenido_es_sha256_hex_estable() {
+        // Vector de FIPS 180-2.
+        assert_eq!(
+            content_hash("abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
     fn source(path: &str, size: u64, modified_ms: u64) -> SourceFile {
         SourceFile {
             path: path.into(),
