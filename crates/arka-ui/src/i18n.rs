@@ -6826,7 +6826,12 @@ pub const DICT: &[Entry] = &[
         "Recent, not open"
     ),
     entry!(
-        "palette.show_in_graph",
+        "palette.show_in_graph_one",
+        "Mostrar solo este en el grafo · {n} commit",
+        "Show only this one in the graph · {n} commit"
+    ),
+    entry!(
+        "palette.show_in_graph_many",
         "Mostrar solo estos en el grafo · {n} commits",
         "Show only these in the graph · {n} commits"
     ),

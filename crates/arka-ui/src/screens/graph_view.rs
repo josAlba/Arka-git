@@ -379,6 +379,9 @@ fn CommitDetail(
     diff: RwSignal<Option<String>>,
     parent: RwSignal<Option<String>>,
     files: RwSignal<Vec<String>>,
+    /// #364: contenido fijo encima del detalle, dentro del panel (barra de acciones del stash).
+    #[prop(default = None)]
+    top: Option<ViewFn>,
 ) -> impl IntoView {
     let store = Store::get();
     let detail = RwSignal::new(None::<CommitDetailDto>);
@@ -576,6 +579,7 @@ fn CommitDetail(
             .collect_view();
         view! {
             <aside class="detail" aria-label=move || t("graph.detail_title")>
+                {top.as_ref().map(|top| top.run())}
                 <section>
                     <div class="detail-head">
                         <div class="detail-summary">{d.summary.clone()}</div>
@@ -2289,18 +2293,21 @@ pub fn GraphView(
                         .map(|hash| {
                             // #364: un stash seleccionado lleva su barra de acciones encima.
                             let stash_bar = stashes.with(|list| stash_by_commit(list, &hash).cloned()).map(|stash| {
-                                view! {
-                                    <StashActionsBar
-                                        repo=path.get_value()
-                                        stash=stash
-                                        stashes=stashes
-                                        on_changed=on_changed
-                                    />
-                                }
+                                let repo = path.get_value();
+                                ViewFn::from(move || {
+                                    view! {
+                                        <StashActionsBar
+                                            repo=repo.clone()
+                                            stash=stash.clone()
+                                            stashes=stashes
+                                            on_changed=on_changed
+                                        />
+                                    }
+                                })
                             });
                             view! {
-                                {stash_bar}
                                 <CommitDetail
+                                    top=stash_bar
                                     repo=path.get_value()
                                     hash=Signal::derive(move || hash.clone())
                                     on_close=close_panel
