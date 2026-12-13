@@ -16,6 +16,7 @@ Grafo de commits, worktrees, terminales, GitHub y asistente IA en una sola app. 
 [Descargar](https://github.com/josAlba/Arka-git/releases) ·
 [Capturas](#capturas) ·
 [Funcionalidades](#funcionalidades) ·
+[Rendimiento](#rendimiento) ·
 [Arquitectura](#arquitectura) ·
 [Desarrollo](#desarrollo) ·
 [English](#english)
@@ -127,7 +128,7 @@ Más: [actividad](docs/images/actividad.png) · [historial con cambios pendiente
 |---|---|
 | **Worktrees** | Sub-pestañas por rama, color estable editable, lock/unlock, prune y validaciones de rama/carpeta. |
 | **Ubicación** | Carpeta base global o por repo, unidades con espacio libre, aviso de poco espacio y detección de unidad desconectada. |
-| **Terminales** | Panel inferior (`Ctrl/Cmd+J`) con PTY real, pestañas por worktree, shell configurable y “abrir en terminal del sistema”. |
+| **Terminales** | Panel inferior (`Ctrl/Cmd+J`) con PTY real, pestañas por worktree, shell configurable y “abrir en terminal del sistema”. La E/S no bloquea la app, la salida va por lotes con control de flujo y cerrar mata todo el grupo de procesos. |
 
 ### GitHub, IA y mantenimiento
 
@@ -137,9 +138,10 @@ Más: [actividad](docs/images/actividad.png) · [historial con cambios pendiente
 | **Repositorios** | Crear un repo en GitHub vacío o publicando una carpeta local; clonar desde la lista. |
 | **Integraciones** | Cuentas de GitHub (también Enterprise), GitLab (también autogestionado) y Bitbucket con token en el llavero; git las usa al clonar, traer y subir por HTTPS sin escribir credenciales. |
 | **Clonar por pasos** | Cuenta (gh, cuenta conectada o URL) → búsqueda de repositorios propios y públicos → destino → progreso por fases con cancelación. |
-| **IA** | OpenRouter, Claude y OpenAI; claves en el llavero del sistema. Commit, explicar, PR, chat con adjuntos, prompts guardados e historial. |
+| **IA** | OpenRouter, Claude y OpenAI; claves en el llavero del sistema. Commit, explicar, PR, chat con adjuntos, prompts guardados e historial. Los diffs pasan por una deny-list y se redactan (también claves PEM) antes de salir hacia el proveedor. |
+| **Memoria** | Índice local por repositorio (SQLite) de símbolos, relaciones, tests y notas de commits que alimenta el chat, `get_context` y el servidor MCP. Indexación incremental por archivo en segundo plano, pausable y con vigía de cambios. |
 | **Chat** | Contexto por chips (staged, unstaged, commit, rama, archivo, PR, conflictos), preview de tokens y acciones seguras (wizard, nunca ejecución directa). Acoplado y redimensionable, o en una ventana aparte por repositorio. |
-| **Salud** | Tamaño/objetos, ramas obsoletas, worktrees huérfanos, poda, `git maintenance` y `git fsck` interpretado. |
+| **Salud** | Tamaño/objetos, ramas obsoletas, worktrees huérfanos, poda, `git maintenance`, `git fsck` interpretado y «Limpiar bloqueo» de un `index.lock` huérfano. |
 | **Optimizar** | `git gc --prune=now` con tamaño antes/después y ahorro; modo `--aggressive` opcional. |
 | **Auditoría** | Comandos git/gh con args, duración, salida y redacción de secretos. |
 
@@ -149,7 +151,9 @@ Más: [actividad](docs/images/actividad.png) · [historial con cambios pendiente
 - **Bilingüe** español/inglés, cambio instantáneo desde Ajustes.
 - **Accesibilidad** WCAG 2.1 AA: foco visible, semántica ARIA, modales con foco atrapado y `prefers-reduced-motion`.
 - **Tema** oscuro/claro/sistema y sistema de diseño propio inspirado en GitKraken.
-- **Rendimiento** paginación incremental del grafo probada con 50 000 commits.
+- **Rendimiento** paginación incremental del grafo, medida sobre git, Rust y Linux (ver [Rendimiento](#rendimiento)).
+- **Robustez** todo git tiene límite de tiempo (local 60 s, red 120 s sin salida, operaciones largas 30 min) y
+  cancelar mata el grupo de procesos completo.
 
 ## Descargar
 
@@ -178,6 +182,59 @@ Descarga el instalador desde **[Releases](https://github.com/josAlba/Arka-git/re
 4. Conecta `gh` desde **Ajustes → GitHub** para PRs, issues, checks y notificaciones.
 5. Configura tu identidad en **Ajustes → Perfiles** y crea reglas por carpeta o remoto.
 
+## Rendimiento
+
+Medido con [`arka-bench`](crates/arka-bench) sobre tres repositorios reales. Cada operación pasa por **el mismo
+camino que la app** (handlers de `arka-core` + adaptadores de `arka-infra`, perfil release) y se compara con
+**los mismos comandos de `git`** lanzados a mano en secuencia: la diferencia es lo que añade Arka (parseo, layout
+del grafo, DTOs). Mediana de 5 ejecuciones tras 1 de calentamiento (memoria: 3).
+
+| Operación | git/git | rust-lang/rust | torvalds/linux |
+|---|---:|---:|---:|
+| Abrir repo (inspección + tarjeta) | 38 ms · git 47 ms | 121 ms · git 216 ms | 362 ms · git 487 ms |
+| Historial: 1.ª página (100 commits + grafo) | 98 ms · git 102 ms | 340 ms · git 345 ms | 1,7 s · git 1,7 s |
+| Ídem, clon sin commit-graph | 683 ms · git 688 ms | 2,7 s · git 2,7 s | 12,3 s · git 12,3 s |
+| Historial: scroll a 2 000 commits (20 páginas) | 1,9 s · git 1,9 s | 6,8 s · git 6,8 s | 33,9 s · git 33,8 s |
+| Status (árbol completo, limpio) | 11 ms · git 10 ms | 110 ms · git 112 ms | 149 ms · git 143 ms |
+| Detalle del commit más grande de los últimos 2 000 | 60 ms (338 arch.) · git 62 ms | 373 ms (9 418 arch.) · git 383 ms | 28 ms (25 arch.) · git 41 ms |
+| Ramas + tags | 30 ms · git 29 ms | 10 ms · git 9 ms | 33 ms · git 31 ms |
+| Memoria: indexación completa | 54 ms (23 arch.) | 34,6 s (40 492 arch., 389 k símbolos) | 1,0 s (575 arch.) |
+| Memoria: incremental (1 archivo editado) | 43 ms | 6,5 s | 483 ms |
+
+Repos: git/git (86 643 commits, 4 879 archivos), rust-lang/rust (357 090 commits, 65 339 archivos) y
+torvalds/linux (1 510 470 commits, 97 402 archivos), con commit-graph. Equipo: Intel Core i7-8750H (6 núcleos /
+12 hilos), 15 GiB, NVMe, Ubuntu 26.04 (Linux 7.0), git 2.53.0, rustc 1.100.1, Arka 0.17.0. Tabla completa (p95,
+filas de referencia) y JSON en [`docs/benchmarks/`](docs/benchmarks).
+
+**Qué dicen los números**
+
+- **Arka no añade coste apreciable sobre git**: entre 0,97× y 1,09× en historial, status, diff, ramas y tags (lo
+  que queda es parseo y DTOs, 1–6 ms). Abrir repo y el detalle de commit son *más rápidos* que la línea base porque
+  Arka lanza sus comandos de git en paralelo.
+- **El coste del grafo es `git log --topo-order` desde todas las refs.** Con tags antiguos git recorre casi toda la
+  historia: en Linux la primera página tarda 1,7 s, frente a 19 ms partiendo solo de `HEAD`. Sin commit-graph
+  (clon recién hecho) sube a 12,3 s; Salud → `git maintenance`/Optimizar lo genera.
+- **El scroll repite ese coste en cada página** (`--skip`), así que 2 000 commits cuestan ~20 primeras páginas,
+  mientras que `git log` de una vez tarda 118 ms / 362 ms / 1,7 s. Es la siguiente mejora candidata.
+- **Memoria**: antes de esta medición la indexación completa de rust-lang/rust no terminaba en más de 12 min (una
+  búsqueda lineal por referencia en `resolve_refs`); ahora tarda 35 s. El incremental solo reparsea lo cambiado,
+  pero aún re-resuelve y publica la instantánea entera (6,5 s en Rust).
+
+No se comparan otros clientes (GitKraken, lazygit, gitui, tig…): son interactivos y no exponen un modo
+cronometrable equivalente, y no había ninguno instalado en la máquina de medición. Si `hyperfine` está instalado,
+`scripts/bench.sh` mide también con él la línea base de git.
+
+**Reproducir**
+
+```bash
+scripts/bench.sh                     # clona en ../.bench-repos (≈6 GB), mide y borra los clones
+KEEP_REPOS=1 BENCH_REPOS="git" scripts/bench.sh -- --iterations 10   # solo git/git, 10 repeticiones
+cargo run --release -p arka-bench -- --help                         # sobre cualquier repo local
+```
+
+El script clona git/git completo y rust/linux con `--filter=blob:none`, escribe el commit-graph y deja el entorno,
+la tabla Markdown y el JSON en `docs/benchmarks/`. Conviene cerrar otras aplicaciones: las cifras son de reloj.
+
 ## Arquitectura
 
 Arka Git está escrito **íntegramente en Rust**: [Tauri 2](https://tauri.app) para el escritorio y
@@ -187,9 +244,10 @@ la especificación en [`docs/sdd`](docs/sdd/README.md) manda y cada feature tien
 | Crate | Responsabilidad |
 |---|---|
 | `arka-contract` | DTOs y mensajes CQRS tipados. Único crate que usa la UI. |
-| `arka-core` | Dominio y aplicación por contexto (`workspace`, `version_control`, `github`, `assistant`, `identity`, `settings`, `insights`, `audit`, `system`). Sin E/S. |
-| `arka-infra` | Adaptadores: git/gh CLI, IA HTTP, JSON, llavero, PTY, disco. |
+| `arka-core` | Dominio y aplicación por contexto (`workspace`, `version_control`, `github`, `assistant`, `identity`, `settings`, `insights`, `audit`, `system`, `memory`). Sin E/S. |
+| `arka-infra` | Adaptadores: git/gh CLI, IA HTTP, JSON, llavero, PTY, disco y memoria (SQLite). |
 | `arka-ui` | Interfaz Leptos/WASM y sistema de diseño. |
+| `arka-bench` | Benchmarks sobre repositorios reales (ver [Rendimiento](#rendimiento)). |
 | `src-tauri` | Composition root, IPC, diálogos y comandos nativos. |
 
 - **DDD + CQRS**: un handler por mensaje, queries sin efectos y commands con resultado mínimo.
@@ -212,13 +270,25 @@ cargo clippy -p arka-ui --target wasm32-unknown-unknown -- -D warnings
 cargo tauri build                # instalador del SO actual
 ```
 
-E2E (requiere Node 20+):
+E2E (requiere Node 22+):
 
 ```bash
 cd e2e
 npm ci
 npx playwright test
 ```
+
+Las capturas de este README salen de la UI real con el bridge simulado, en Chromium headless (no hace falta
+display ni `cargo tauri build`; funciona igual en Linux, macOS o Windows):
+
+```bash
+(cd crates/arka-ui && trunk build)   # la primera compilación del WASM supera el timeout de Playwright
+cd e2e && SCREENSHOTS=1 npx playwright test tests/screenshots.spec.ts tests/home-shots.spec.ts \
+  tests/integrations.spec.ts tests/ai-improvements.spec.ts tests/memory.spec.ts tests/health.spec.ts
+```
+
+El modo smoke (`scripts/smoke.sh`, `ARKA_SMOKE_SHOTS`) recorre la app empaquetada y captura la pantalla en CI;
+sirve para verificar el binario, no para el README.
 
 En Linux hacen falta las dependencias de WebKitGTK de Tauri (`libwebkit2gtk-4.1-dev`, etc.).
 Flujo GitFlow ligero: `feature/*` → `develop` → `main`, con CI obligatoria en Windows, macOS y Linux.

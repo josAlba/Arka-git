@@ -1,0 +1,725 @@
+{
+  "git_version": "git version 2.53.0",
+  "history_commits": 2000,
+  "iterations": 5,
+  "memory_iterations": 3,
+  "repos": {
+    "git": {
+      "branches": 10,
+      "commits": 86643,
+      "head": "effcdde351a5f37d13f21ce6d2af9c61f156cfe6",
+      "tags": 1021,
+      "tracked_files": 4879
+    },
+    "linux": {
+      "branches": 4,
+      "commits": 1510470,
+      "head": "368c8aaaef5e76664339c54d364cd65e0a1970b0",
+      "tags": 957,
+      "tracked_files": 97402
+    },
+    "rust": {
+      "branches": 12,
+      "commits": 357090,
+      "head": "fb83c26bd62fa7807a969a71d8ef9f3e04b07921",
+      "tags": 167,
+      "tracked_files": 65339
+    }
+  },
+  "results": [
+    {
+      "arka": {
+        "max_ms": 38.126562,
+        "mean_ms": 37.6873036,
+        "median_ms": 37.547194,
+        "min_ms": 37.33906,
+        "p95_ms": 38.126562,
+        "runs": 5
+      },
+      "baseline_cmd": "git rev-parse --show-toplevel && git status --porcelain=v2 -z --branch --untracked-files=normal && git log -1 --format=%s%x1f%aI%x1f%an && git log --all --since=84.days --format=%ad --date=format-local:%Y-%m-%d",
+      "git": {
+        "max_ms": 46.985726,
+        "mean_ms": 46.613647400000005,
+        "median_ms": 46.50778,
+        "min_ms": 46.291145,
+        "p95_ms": 46.985726,
+        "runs": 5
+      },
+      "repo": "git",
+      "scenario": "Abrir repo (inspect + snapshot)"
+    },
+    {
+      "arka": {
+        "max_ms": 706.7120679999999,
+        "mean_ms": 686.8873937999999,
+        "median_ms": 683.232312,
+        "min_ms": 678.771252,
+        "p95_ms": 706.7120679999999,
+        "runs": 5
+      },
+      "baseline_cmd": "git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=101 --decorate=short --decorate-refs-exclude=refs/stash --branches --remotes --tags HEAD -- && git remote && git rev-list @{upstream}..HEAD -- && git rev-list HEAD..@{upstream} --",
+      "git": {
+        "max_ms": 690.699252,
+        "mean_ms": 686.0547960000001,
+        "median_ms": 687.7517330000001,
+        "min_ms": 677.318222,
+        "p95_ms": 690.699252,
+        "runs": 5
+      },
+      "repo": "git",
+      "scenario": "Historial: 1.ª página sin commit-graph"
+    },
+    {
+      "arka": {
+        "max_ms": 100.34526100000001,
+        "mean_ms": 98.714106,
+        "median_ms": 98.255915,
+        "min_ms": 97.836154,
+        "p95_ms": 100.34526100000001,
+        "runs": 5
+      },
+      "baseline_cmd": "git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=101 --decorate=short --decorate-refs-exclude=refs/stash --branches --remotes --tags HEAD -- && git remote && git rev-list @{upstream}..HEAD -- && git rev-list HEAD..@{upstream} --",
+      "git": {
+        "max_ms": 104.051993,
+        "mean_ms": 102.0037212,
+        "median_ms": 101.684293,
+        "min_ms": 99.318763,
+        "p95_ms": 104.051993,
+        "runs": 5
+      },
+      "repo": "git",
+      "scenario": "Historial: 1.ª página (100 commits + grafo)"
+    },
+    {
+      "arka": {
+        "max_ms": 1955.895536,
+        "mean_ms": 1950.4856619999998,
+        "median_ms": 1948.468673,
+        "min_ms": 1945.116887,
+        "p95_ms": 1955.895536,
+        "runs": 5
+      },
+      "baseline_cmd": "git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=101 --decorate=short --decorate-refs-exclude=refs/stash --branches --remotes --tags HEAD -- && git remote && git rev-list @{upstream}..HEAD -- && git rev-list HEAD..@{upstream} -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=101 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=201 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=301 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=401 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=501 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=601 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=701 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=801 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=901 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=1001 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=1101 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=1201 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=1301 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=1401 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=1501 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=1601 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=1701 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=1801 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=1901 --branches --remotes --tags HEAD --",
+      "git": {
+        "max_ms": 1933.860942,
+        "mean_ms": 1922.6130633999996,
+        "median_ms": 1921.25087,
+        "min_ms": 1915.5280559999999,
+        "p95_ms": 1933.860942,
+        "runs": 5
+      },
+      "repo": "git",
+      "scenario": "Historial: scroll a 2000 commits"
+    },
+    {
+      "arka": null,
+      "baseline_cmd": "git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=2000 --decorate=short --decorate-refs-exclude=refs/stash --branches --remotes --tags HEAD --",
+      "git": {
+        "max_ms": 119.806431,
+        "mean_ms": 118.47564539999999,
+        "median_ms": 118.25337499999999,
+        "min_ms": 117.487407,
+        "p95_ms": 119.806431,
+        "runs": 5
+      },
+      "repo": "git",
+      "scenario": "Ref.: `git log` 2000 commits de una vez"
+    },
+    {
+      "arka": null,
+      "baseline_cmd": "git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=101 --decorate=short HEAD --",
+      "git": {
+        "max_ms": 14.683194,
+        "mean_ms": 14.3835394,
+        "median_ms": 14.337545,
+        "min_ms": 14.230387,
+        "p95_ms": 14.683194,
+        "runs": 5
+      },
+      "repo": "git",
+      "scenario": "Ref.: `git log --topo-order` 100 filas solo desde HEAD"
+    },
+    {
+      "arka": null,
+      "baseline_cmd": "git log --graph --oneline --decorate -n 100 --branches --remotes --tags HEAD",
+      "git": {
+        "max_ms": 97.56661,
+        "mean_ms": 95.8930568,
+        "median_ms": 95.49135100000001,
+        "min_ms": 94.815562,
+        "p95_ms": 97.56661,
+        "runs": 5
+      },
+      "repo": "git",
+      "scenario": "Ref.: `git log --graph` 100 filas"
+    },
+    {
+      "arka": {
+        "max_ms": 10.87045,
+        "mean_ms": 10.6639596,
+        "median_ms": 10.786428,
+        "min_ms": 10.399222,
+        "p95_ms": 10.87045,
+        "runs": 5
+      },
+      "baseline_cmd": "git status --porcelain=v2 -z --branch --untracked-files=all && git rev-parse --absolute-git-dir",
+      "git": {
+        "max_ms": 10.824244,
+        "mean_ms": 10.183318799999999,
+        "median_ms": 10.155749,
+        "min_ms": 9.805632999999998,
+        "p95_ms": 10.824244,
+        "runs": 5
+      },
+      "repo": "git",
+      "scenario": "Status (árbol completo)"
+    },
+    {
+      "arka": {
+        "max_ms": 60.608954,
+        "mean_ms": 60.3228324,
+        "median_ms": 60.2365,
+        "min_ms": 60.154758,
+        "p95_ms": 60.608954,
+        "runs": 5
+      },
+      "baseline_cmd": "git show -s --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%cn%x1f%cI%x1f%s%x1f%b 47f79f619834acdd39d39bd1d3b33bf57f80d0a2 -- && git diff-tree --no-commit-id -r -M --root -z --diff-merges=first-parent --name-status 47f79f619834acdd39d39bd1d3b33bf57f80d0a2 && git diff-tree --no-commit-id -r -M --root -z --diff-merges=first-parent --numstat 47f79f619834acdd39d39bd1d3b33bf57f80d0a2",
+      "git": {
+        "max_ms": 62.00481,
+        "mean_ms": 61.8777646,
+        "median_ms": 61.880325,
+        "min_ms": 61.709482,
+        "p95_ms": 62.00481,
+        "runs": 5
+      },
+      "repo": "git",
+      "scenario": "Diff de commit grande (47f79f6198, 338 archivos)"
+    },
+    {
+      "arka": {
+        "max_ms": 30.609965,
+        "mean_ms": 30.1879506,
+        "median_ms": 30.152391,
+        "min_ms": 29.933899,
+        "p95_ms": 30.609965,
+        "runs": 5
+      },
+      "baseline_cmd": "git remote -v && git for-each-ref --format=%(refname)%1f%(objectname)%1f%(upstream:short)%1f%(upstream:track,nobracket)%1f%(HEAD) refs/heads refs/remotes refs/tags && git for-each-ref --format=%(refname:short)%1f%(objecttype)%1f%(objectname)%1f%(*objectname)%1f%(creatordate:iso-strict)%1f%(contents:subject) refs/tags",
+      "git": {
+        "max_ms": 29.350101,
+        "mean_ms": 28.881191,
+        "median_ms": 28.792694,
+        "min_ms": 28.663458,
+        "p95_ms": 29.350101,
+        "runs": 5
+      },
+      "repo": "git",
+      "scenario": "Ramas + tags"
+    },
+    {
+      "arka": {
+        "max_ms": 87.31101500000001,
+        "mean_ms": 61.48239133333334,
+        "median_ms": 53.722921,
+        "min_ms": 43.413238,
+        "p95_ms": 87.31101500000001,
+        "runs": 3
+      },
+      "baseline_cmd": "",
+      "git": null,
+      "repo": "git",
+      "scenario": "Memoria: indexación completa (23 archivos · 291 símbolos · 253 aristas)"
+    },
+    {
+      "arka": {
+        "max_ms": 49.795950999999995,
+        "mean_ms": 41.369032,
+        "median_ms": 37.219840999999995,
+        "min_ms": 37.091304,
+        "p95_ms": 49.795950999999995,
+        "runs": 3
+      },
+      "baseline_cmd": "",
+      "git": null,
+      "repo": "git",
+      "scenario": "Memoria: incremental sin cambios"
+    },
+    {
+      "arka": {
+        "max_ms": 61.43117,
+        "mean_ms": 47.01265433333333,
+        "median_ms": 43.427533999999994,
+        "min_ms": 36.179259,
+        "p95_ms": 61.43117,
+        "runs": 3
+      },
+      "baseline_cmd": "",
+      "git": null,
+      "repo": "git",
+      "scenario": "Memoria: incremental, 1 archivo editado"
+    },
+    {
+      "arka": {
+        "max_ms": 145.304863,
+        "mean_ms": 126.10616519999999,
+        "median_ms": 121.05574700000001,
+        "min_ms": 116.87399099999999,
+        "p95_ms": 145.304863,
+        "runs": 5
+      },
+      "baseline_cmd": "git rev-parse --show-toplevel && git status --porcelain=v2 -z --branch --untracked-files=normal && git log -1 --format=%s%x1f%aI%x1f%an && git log --all --since=84.days --format=%ad --date=format-local:%Y-%m-%d",
+      "git": {
+        "max_ms": 241.830724,
+        "mean_ms": 220.11388739999998,
+        "median_ms": 216.27238100000002,
+        "min_ms": 211.73350499999998,
+        "p95_ms": 241.830724,
+        "runs": 5
+      },
+      "repo": "rust",
+      "scenario": "Abrir repo (inspect + snapshot)"
+    },
+    {
+      "arka": {
+        "max_ms": 2682.384149,
+        "mean_ms": 2676.6191398,
+        "median_ms": 2678.434393,
+        "min_ms": 2666.7763510000004,
+        "p95_ms": 2682.384149,
+        "runs": 5
+      },
+      "baseline_cmd": "git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=101 --decorate=short --decorate-refs-exclude=refs/stash --branches --remotes --tags HEAD -- && git remote && git rev-list @{upstream}..HEAD -- && git rev-list HEAD..@{upstream} --",
+      "git": {
+        "max_ms": 2677.9231609999997,
+        "mean_ms": 2666.6763946,
+        "median_ms": 2667.132157,
+        "min_ms": 2659.073113,
+        "p95_ms": 2677.9231609999997,
+        "runs": 5
+      },
+      "repo": "rust",
+      "scenario": "Historial: 1.ª página sin commit-graph"
+    },
+    {
+      "arka": {
+        "max_ms": 347.769147,
+        "mean_ms": 341.545527,
+        "median_ms": 340.457861,
+        "min_ms": 339.01659,
+        "p95_ms": 347.769147,
+        "runs": 5
+      },
+      "baseline_cmd": "git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=101 --decorate=short --decorate-refs-exclude=refs/stash --branches --remotes --tags HEAD -- && git remote && git rev-list @{upstream}..HEAD -- && git rev-list HEAD..@{upstream} --",
+      "git": {
+        "max_ms": 350.675906,
+        "mean_ms": 345.8682128,
+        "median_ms": 345.147292,
+        "min_ms": 343.015144,
+        "p95_ms": 350.675906,
+        "runs": 5
+      },
+      "repo": "rust",
+      "scenario": "Historial: 1.ª página (100 commits + grafo)"
+    },
+    {
+      "arka": {
+        "max_ms": 6845.751881,
+        "mean_ms": 6823.745027800001,
+        "median_ms": 6824.407423000001,
+        "min_ms": 6795.930786,
+        "p95_ms": 6845.751881,
+        "runs": 5
+      },
+      "baseline_cmd": "git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=101 --decorate=short --decorate-refs-exclude=refs/stash --branches --remotes --tags HEAD -- && git remote && git rev-list @{upstream}..HEAD -- && git rev-list HEAD..@{upstream} -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=101 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=201 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=301 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=401 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=501 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=601 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=701 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=801 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=901 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=1001 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=1101 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=1201 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=1301 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=1401 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=1501 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=1601 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=1701 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=1801 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=1901 --branches --remotes --tags HEAD --",
+      "git": {
+        "max_ms": 6803.593836,
+        "mean_ms": 6787.1639742,
+        "median_ms": 6780.484442999999,
+        "min_ms": 6773.37202,
+        "p95_ms": 6803.593836,
+        "runs": 5
+      },
+      "repo": "rust",
+      "scenario": "Historial: scroll a 2000 commits"
+    },
+    {
+      "arka": null,
+      "baseline_cmd": "git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=2000 --decorate=short --decorate-refs-exclude=refs/stash --branches --remotes --tags HEAD --",
+      "git": {
+        "max_ms": 364.958895,
+        "mean_ms": 362.352494,
+        "median_ms": 361.58554799999996,
+        "min_ms": 358.844991,
+        "p95_ms": 364.958895,
+        "runs": 5
+      },
+      "repo": "rust",
+      "scenario": "Ref.: `git log` 2000 commits de una vez"
+    },
+    {
+      "arka": null,
+      "baseline_cmd": "git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=101 --decorate=short HEAD --",
+      "git": {
+        "max_ms": 14.129614,
+        "mean_ms": 13.323564,
+        "median_ms": 13.131333999999999,
+        "min_ms": 12.868113000000001,
+        "p95_ms": 14.129614,
+        "runs": 5
+      },
+      "repo": "rust",
+      "scenario": "Ref.: `git log --topo-order` 100 filas solo desde HEAD"
+    },
+    {
+      "arka": null,
+      "baseline_cmd": "git log --graph --oneline --decorate -n 100 --branches --remotes --tags HEAD",
+      "git": {
+        "max_ms": 352.268351,
+        "mean_ms": 344.754543,
+        "median_ms": 343.931414,
+        "min_ms": 338.30533499999996,
+        "p95_ms": 352.268351,
+        "runs": 5
+      },
+      "repo": "rust",
+      "scenario": "Ref.: `git log --graph` 100 filas"
+    },
+    {
+      "arka": {
+        "max_ms": 112.88265799999999,
+        "mean_ms": 110.8228284,
+        "median_ms": 110.346347,
+        "min_ms": 109.996206,
+        "p95_ms": 112.88265799999999,
+        "runs": 5
+      },
+      "baseline_cmd": "git status --porcelain=v2 -z --branch --untracked-files=all && git rev-parse --absolute-git-dir",
+      "git": {
+        "max_ms": 113.651088,
+        "mean_ms": 111.98854320000001,
+        "median_ms": 112.13168599999999,
+        "min_ms": 109.756023,
+        "p95_ms": 113.651088,
+        "runs": 5
+      },
+      "repo": "rust",
+      "scenario": "Status (árbol completo)"
+    },
+    {
+      "arka": {
+        "max_ms": 377.33127,
+        "mean_ms": 374.0908772000001,
+        "median_ms": 372.97670700000003,
+        "min_ms": 372.30743,
+        "p95_ms": 377.33127,
+        "runs": 5
+      },
+      "baseline_cmd": "git show -s --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%cn%x1f%cI%x1f%s%x1f%b 13a151bdd4a5e756d3f2e6fff8a8d0589899f805 -- && git diff-tree --no-commit-id -r -M --root -z --diff-merges=first-parent --name-status 13a151bdd4a5e756d3f2e6fff8a8d0589899f805 && git diff-tree --no-commit-id -r -M --root -z --diff-merges=first-parent --numstat 13a151bdd4a5e756d3f2e6fff8a8d0589899f805",
+      "git": {
+        "max_ms": 391.124984,
+        "mean_ms": 383.2544702,
+        "median_ms": 383.05278500000003,
+        "min_ms": 378.631275,
+        "p95_ms": 391.124984,
+        "runs": 5
+      },
+      "repo": "rust",
+      "scenario": "Diff de commit grande (13a151bdd4, 9418 archivos)"
+    },
+    {
+      "arka": {
+        "max_ms": 9.986837,
+        "mean_ms": 9.8888484,
+        "median_ms": 9.918856,
+        "min_ms": 9.770509,
+        "p95_ms": 9.986837,
+        "runs": 5
+      },
+      "baseline_cmd": "git remote -v && git for-each-ref --format=%(refname)%1f%(objectname)%1f%(upstream:short)%1f%(upstream:track,nobracket)%1f%(HEAD) refs/heads refs/remotes refs/tags && git for-each-ref --format=%(refname:short)%1f%(objecttype)%1f%(objectname)%1f%(*objectname)%1f%(creatordate:iso-strict)%1f%(contents:subject) refs/tags",
+      "git": {
+        "max_ms": 9.161475000000001,
+        "mean_ms": 9.107675200000001,
+        "median_ms": 9.088047,
+        "min_ms": 9.069099000000001,
+        "p95_ms": 9.161475000000001,
+        "runs": 5
+      },
+      "repo": "rust",
+      "scenario": "Ramas + tags"
+    },
+    {
+      "arka": {
+        "max_ms": 38041.339678,
+        "mean_ms": 35636.770898333336,
+        "median_ms": 34638.737246,
+        "min_ms": 34230.235771,
+        "p95_ms": 38041.339678,
+        "runs": 3
+      },
+      "baseline_cmd": "",
+      "git": null,
+      "repo": "rust",
+      "scenario": "Memoria: indexación completa (40492 archivos · 388687 símbolos · 743109 aristas)"
+    },
+    {
+      "arka": {
+        "max_ms": 6775.564888,
+        "mean_ms": 6561.071414999999,
+        "median_ms": 6569.298786,
+        "min_ms": 6338.350571,
+        "p95_ms": 6775.564888,
+        "runs": 3
+      },
+      "baseline_cmd": "",
+      "git": null,
+      "repo": "rust",
+      "scenario": "Memoria: incremental sin cambios"
+    },
+    {
+      "arka": {
+        "max_ms": 6886.972812,
+        "mean_ms": 6599.065328666667,
+        "median_ms": 6499.347481,
+        "min_ms": 6410.875693,
+        "p95_ms": 6886.972812,
+        "runs": 3
+      },
+      "baseline_cmd": "",
+      "git": null,
+      "repo": "rust",
+      "scenario": "Memoria: incremental, 1 archivo editado"
+    },
+    {
+      "arka": {
+        "max_ms": 387.85427,
+        "mean_ms": 367.0289328,
+        "median_ms": 362.29103499999997,
+        "min_ms": 358.97735600000004,
+        "p95_ms": 387.85427,
+        "runs": 5
+      },
+      "baseline_cmd": "git rev-parse --show-toplevel && git status --porcelain=v2 -z --branch --untracked-files=normal && git log -1 --format=%s%x1f%aI%x1f%an && git log --all --since=84.days --format=%ad --date=format-local:%Y-%m-%d",
+      "git": {
+        "max_ms": 488.020913,
+        "mean_ms": 485.63001539999993,
+        "median_ms": 487.034722,
+        "min_ms": 479.266957,
+        "p95_ms": 488.020913,
+        "runs": 5
+      },
+      "repo": "linux",
+      "scenario": "Abrir repo (inspect + snapshot)"
+    },
+    {
+      "arka": {
+        "max_ms": 12398.012275,
+        "mean_ms": 12306.467996800002,
+        "median_ms": 12287.679381,
+        "min_ms": 12273.214466000001,
+        "p95_ms": 12398.012275,
+        "runs": 5
+      },
+      "baseline_cmd": "git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=101 --decorate=short --decorate-refs-exclude=refs/stash --branches --remotes --tags HEAD -- && git remote && git rev-list @{upstream}..HEAD -- && git rev-list HEAD..@{upstream} --",
+      "git": {
+        "max_ms": 12337.61015,
+        "mean_ms": 12301.2180328,
+        "median_ms": 12328.342636000001,
+        "min_ms": 12229.149415,
+        "p95_ms": 12337.61015,
+        "runs": 5
+      },
+      "repo": "linux",
+      "scenario": "Historial: 1.ª página sin commit-graph"
+    },
+    {
+      "arka": {
+        "max_ms": 1696.8834,
+        "mean_ms": 1691.5014984000002,
+        "median_ms": 1693.525888,
+        "min_ms": 1681.241897,
+        "p95_ms": 1696.8834,
+        "runs": 5
+      },
+      "baseline_cmd": "git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=101 --decorate=short --decorate-refs-exclude=refs/stash --branches --remotes --tags HEAD -- && git remote && git rev-list @{upstream}..HEAD -- && git rev-list HEAD..@{upstream} --",
+      "git": {
+        "max_ms": 1704.0637570000001,
+        "mean_ms": 1691.8450240000002,
+        "median_ms": 1693.4113200000002,
+        "min_ms": 1676.937346,
+        "p95_ms": 1704.0637570000001,
+        "runs": 5
+      },
+      "repo": "linux",
+      "scenario": "Historial: 1.ª página (100 commits + grafo)"
+    },
+    {
+      "arka": {
+        "max_ms": 34008.099299,
+        "mean_ms": 33873.259748,
+        "median_ms": 33859.232776,
+        "min_ms": 33767.049767000004,
+        "p95_ms": 34008.099299,
+        "runs": 5
+      },
+      "baseline_cmd": "git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=101 --decorate=short --decorate-refs-exclude=refs/stash --branches --remotes --tags HEAD -- && git remote && git rev-list @{upstream}..HEAD -- && git rev-list HEAD..@{upstream} -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=101 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=201 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=301 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=401 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=501 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=601 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=701 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=801 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=901 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=1001 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=1101 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=1201 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=1301 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=1401 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=1501 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=1601 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=1701 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=1801 --branches --remotes --tags HEAD -- && git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=100 --decorate=short --decorate-refs-exclude=refs/stash --skip=1901 --branches --remotes --tags HEAD --",
+      "git": {
+        "max_ms": 33931.857735,
+        "mean_ms": 33787.0837752,
+        "median_ms": 33761.947124000006,
+        "min_ms": 33696.347621,
+        "p95_ms": 33931.857735,
+        "runs": 5
+      },
+      "repo": "linux",
+      "scenario": "Historial: scroll a 2000 commits"
+    },
+    {
+      "arka": null,
+      "baseline_cmd": "git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=2000 --decorate=short --decorate-refs-exclude=refs/stash --branches --remotes --tags HEAD --",
+      "git": {
+        "max_ms": 1776.975736,
+        "mean_ms": 1735.5794212,
+        "median_ms": 1720.401528,
+        "min_ms": 1717.73575,
+        "p95_ms": 1776.975736,
+        "runs": 5
+      },
+      "repo": "linux",
+      "scenario": "Ref.: `git log` 2000 commits de una vez"
+    },
+    {
+      "arka": null,
+      "baseline_cmd": "git log --topo-order --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e --max-count=101 --decorate=short HEAD --",
+      "git": {
+        "max_ms": 18.758927,
+        "mean_ms": 18.6399932,
+        "median_ms": 18.611323,
+        "min_ms": 18.555424000000002,
+        "p95_ms": 18.758927,
+        "runs": 5
+      },
+      "repo": "linux",
+      "scenario": "Ref.: `git log --topo-order` 100 filas solo desde HEAD"
+    },
+    {
+      "arka": null,
+      "baseline_cmd": "git log --graph --oneline --decorate -n 100 --branches --remotes --tags HEAD",
+      "git": {
+        "max_ms": 1690.269825,
+        "mean_ms": 1684.6650343999997,
+        "median_ms": 1682.9904070000002,
+        "min_ms": 1681.130389,
+        "p95_ms": 1690.269825,
+        "runs": 5
+      },
+      "repo": "linux",
+      "scenario": "Ref.: `git log --graph` 100 filas"
+    },
+    {
+      "arka": {
+        "max_ms": 153.271428,
+        "mean_ms": 149.0619116,
+        "median_ms": 148.98789100000002,
+        "min_ms": 146.918089,
+        "p95_ms": 153.271428,
+        "runs": 5
+      },
+      "baseline_cmd": "git status --porcelain=v2 -z --branch --untracked-files=all && git rev-parse --absolute-git-dir",
+      "git": {
+        "max_ms": 145.44010600000001,
+        "mean_ms": 144.17342159999998,
+        "median_ms": 143.467729,
+        "min_ms": 143.182167,
+        "p95_ms": 145.44010600000001,
+        "runs": 5
+      },
+      "repo": "linux",
+      "scenario": "Status (árbol completo)"
+    },
+    {
+      "arka": {
+        "max_ms": 28.073328,
+        "mean_ms": 27.640572000000002,
+        "median_ms": 27.653546000000002,
+        "min_ms": 27.352688,
+        "p95_ms": 28.073328,
+        "runs": 5
+      },
+      "baseline_cmd": "git show -s --format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%cn%x1f%cI%x1f%s%x1f%b 7e3c6322940e13f6630d7cfdc5834f4e69cff4f7 -- && git diff-tree --no-commit-id -r -M --root -z --diff-merges=first-parent --name-status 7e3c6322940e13f6630d7cfdc5834f4e69cff4f7 && git diff-tree --no-commit-id -r -M --root -z --diff-merges=first-parent --numstat 7e3c6322940e13f6630d7cfdc5834f4e69cff4f7",
+      "git": {
+        "max_ms": 41.719204000000005,
+        "mean_ms": 40.8210726,
+        "median_ms": 40.544565999999996,
+        "min_ms": 40.540182,
+        "p95_ms": 41.719204000000005,
+        "runs": 5
+      },
+      "repo": "linux",
+      "scenario": "Diff de commit grande (7e3c632294, 25 archivos)"
+    },
+    {
+      "arka": {
+        "max_ms": 33.077866,
+        "mean_ms": 32.596166600000004,
+        "median_ms": 32.517452000000006,
+        "min_ms": 32.319317,
+        "p95_ms": 33.077866,
+        "runs": 5
+      },
+      "baseline_cmd": "git remote -v && git for-each-ref --format=%(refname)%1f%(objectname)%1f%(upstream:short)%1f%(upstream:track,nobracket)%1f%(HEAD) refs/heads refs/remotes refs/tags && git for-each-ref --format=%(refname:short)%1f%(objecttype)%1f%(objectname)%1f%(*objectname)%1f%(creatordate:iso-strict)%1f%(contents:subject) refs/tags",
+      "git": {
+        "max_ms": 31.398102999999995,
+        "mean_ms": 31.143322800000004,
+        "median_ms": 31.194572,
+        "min_ms": 30.808988999999997,
+        "p95_ms": 31.398102999999995,
+        "runs": 5
+      },
+      "repo": "linux",
+      "scenario": "Ramas + tags"
+    },
+    {
+      "arka": {
+        "max_ms": 1200.680897,
+        "mean_ms": 1066.9967506666665,
+        "median_ms": 1011.525129,
+        "min_ms": 988.784226,
+        "p95_ms": 1200.680897,
+        "runs": 3
+      },
+      "baseline_cmd": "",
+      "git": null,
+      "repo": "linux",
+      "scenario": "Memoria: indexación completa (575 archivos · 15558 símbolos · 21518 aristas)"
+    },
+    {
+      "arka": {
+        "max_ms": 481.04681300000004,
+        "mean_ms": 478.5463086666667,
+        "median_ms": 477.702994,
+        "min_ms": 476.889119,
+        "p95_ms": 481.04681300000004,
+        "runs": 3
+      },
+      "baseline_cmd": "",
+      "git": null,
+      "repo": "linux",
+      "scenario": "Memoria: incremental sin cambios"
+    },
+    {
+      "arka": {
+        "max_ms": 487.48033899999996,
+        "mean_ms": 483.9113003333334,
+        "median_ms": 483.057159,
+        "min_ms": 481.196403,
+        "p95_ms": 487.48033899999996,
+        "runs": 3
+      },
+      "baseline_cmd": "",
+      "git": null,
+      "repo": "linux",
+      "scenario": "Memoria: incremental, 1 archivo editado"
+    }
+  ],
+  "warmup": 1
+}
