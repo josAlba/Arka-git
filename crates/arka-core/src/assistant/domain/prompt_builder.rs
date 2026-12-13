@@ -136,6 +136,8 @@ fn truncate_file(text: &str, budget: usize) -> String {
     if text.chars().count() <= budget {
         return text.to_string();
     }
+    // Reserva fija para «\n[… N lines omitted]»: el resultado nunca supera el presupuesto.
+    let room = budget.saturating_sub(26).max(1);
     let lines: Vec<&str> = text.split('\n').collect();
     let mut size = 0;
     let kept: Vec<&str> = lines
@@ -143,18 +145,22 @@ fn truncate_file(text: &str, budget: usize) -> String {
         .copied()
         .take_while(|l| {
             let len = l.chars().count() + 1;
-            let fits = size + len <= budget;
+            let fits = size + len <= room;
             if fits {
                 size += len;
             }
             fits
         })
         .collect();
-    format!(
+    let mut out = format!(
         "{}\n[… {} lines omitted]",
         kept.join("\n"),
         lines.len() - kept.len()
-    )
+    );
+    while out.chars().count() > budget {
+        out.pop();
+    }
+    out
 }
 
 /// Reduce el diff a `max_chars` repartido entre archivos, marcando lo omitido.
@@ -169,12 +175,22 @@ pub fn condense_diff(diff: &str, max_chars: usize) -> CondensedDiff {
             kept.push(f);
         }
     }
-    let budget = MIN_FILE_BUDGET.max(max_chars / kept.len().max(1));
-    let text = kept
-        .iter()
-        .map(|f| truncate_file(f.text, budget))
-        .collect::<Vec<_>>()
-        .join("\n");
+    let total = kept.len();
+    let mut text = String::new();
+    for (index, f) in kept.iter().enumerate() {
+        let used = text.chars().count();
+        let separator = usize::from(used > 0);
+        let remaining = max_chars.saturating_sub(used + separator);
+        let fair = (remaining / (total - index)).min(MIN_FILE_BUDGET);
+        if fair < 64 {
+            omitted_files.push(f.path.clone());
+            continue;
+        }
+        if separator == 1 {
+            text.push('\n');
+        }
+        text.push_str(&truncate_file(f.text, fair));
+    }
     CondensedDiff {
         text,
         omitted_files,
@@ -609,6 +625,26 @@ mod tests {
         expected.push("img.png".into());
         assert_eq!(c.omitted_files, expected);
         assert!(c.text.contains("src/env.ts"));
+    }
+
+    #[test]
+    fn f_12_2_336_presupuesto_global_incluye_separadores_y_marcas() {
+        let paths: Vec<_> = (0..200).map(|i| format!("src/{i}.rs")).collect();
+        let input = paths
+            .iter()
+            .map(|p| diff(p, 100))
+            .collect::<Vec<_>>()
+            .join("\n");
+        for limit in [0, 1, 200, 400, 24_000] {
+            let result = condense_diff(&input, limit);
+            assert!(result.text.chars().count() <= limit, "{limit}");
+            for path in &paths {
+                assert_ne!(
+                    result.omitted_files.contains(path),
+                    result.text.contains(&format!(" b/{path}\n"))
+                );
+            }
+        }
     }
 
     #[test]

@@ -56,15 +56,27 @@ pub fn effective_budget(request: &ContextRequest) -> u64 {
 /// Clave determinista `(rev, intent, scope, budget, task, symbol)`.
 /// El perfil de cliente solo cambia el presupuesto; si el presupuesto coincide, la caché se reutiliza.
 pub fn cache_key(input: &ContextInput) -> String {
+    let mut changed: Vec<&str> = input
+        .snapshot
+        .nodes
+        .iter()
+        .filter(|n| n.attrs.get("changed").is_some_and(|v| v == "true"))
+        .map(|n| n.path.as_str())
+        .collect();
+    changed.sort_unstable();
+    changed.dedup();
     format!(
-        "{}|{}|{}|{:?}|{:?}|{}|{}",
+        "{}|{}|{}|{:?}|{:?}|{}|{}|{}|{}|{}",
         input.snapshot.rev,
         input.request.repo,
         effective_budget(&input.request),
         input.request.intent,
         input.request.scope,
         input.request.task.trim(),
-        input.request.symbol.as_deref().unwrap_or("")
+        input.request.symbol.as_deref().unwrap_or(""),
+        input.dirty as u8,
+        input.head_rev.as_deref().unwrap_or(""),
+        changed.join(",")
     )
 }
 
@@ -136,7 +148,9 @@ pub fn select_nodes(input: &ContextInput) -> Vec<&Node> {
         if chosen.len() >= 16 {
             break;
         }
-        seen.insert(node.id.clone());
+        if !seen.insert(node.id.clone()) {
+            continue;
+        }
         chosen.push(node);
     }
     chosen
@@ -634,6 +648,26 @@ mod tests {
             extra_facts: vec![],
             enrichments: vec![],
         }
+    }
+
+    #[test]
+    fn f_21_24_336_cache_distingue_dirty_y_head() {
+        let mut i = input(8_000);
+        let clean = cache_key(&i);
+        i.dirty = true;
+        assert_ne!(cache_key(&i), clean);
+        let dirty = cache_key(&i);
+        i.head_rev = Some("def".into());
+        assert_ne!(cache_key(&i), dirty);
+    }
+
+    #[test]
+    fn f_21_24_336_selecciona_el_simbolo_explicito_una_vez() {
+        let mut i = input(8_000);
+        i.request.symbol = Some("parse_config".into());
+        let nodes = select_nodes(&i);
+        assert_eq!(nodes[0].id, "f:parse");
+        assert_eq!(nodes.iter().filter(|n| n.id == "f:parse").count(), 1);
     }
 
     #[test]
