@@ -41,13 +41,9 @@ pub struct Attachment {
 
 /// Bloque exacto que se enviará para un adjunto (condensado y con presupuesto).
 pub fn attachment_block(a: &Attachment) -> String {
-    let condensed = condense_diff(&a.content, ATTACHMENT_MAX_CHARS).text;
-    let body = if condensed.is_empty() {
-        a.content.as_str()
-    } else {
-        condensed.as_str()
-    };
-    format!("### {}\n\n{body}", a.label)
+    let condensed = condense_diff(&a.content, ATTACHMENT_MAX_CHARS);
+    let omitted = omitted_note(&condensed.omitted_files);
+    format!("### {}\n\n{}{omitted}", a.label, condensed.text)
 }
 
 /// Estimación estable para avisar antes de enviar: ~4 caracteres por token.
@@ -932,6 +928,20 @@ mod tests {
         });
         assert!(whole.system.contains("whole merged file"));
         assert!(!whole.messages[0].content.contains("COMMITS INVOLVED"));
+    }
+
+    #[test]
+    fn f_12_7_adjunto_omite_env_incluso_si_es_el_unico_archivo() {
+        let sensitive = "diff --git a/.env b/.env\n@@ -0,0 +1 @@\n+PASSWORD=solo-prueba";
+        for safe in ["", "\ndiff --git a/main.rs b/main.rs\n+fn main() {}"] {
+            let block = attachment_block(&Attachment {
+                label: "Staged".into(),
+                content: format!("{sensitive}{safe}"),
+            });
+            assert!(!block.contains("solo-prueba"));
+            assert!(block.contains("Omitted files: .env"));
+            assert!(block.contains(safe));
+        }
     }
 
     #[test]
