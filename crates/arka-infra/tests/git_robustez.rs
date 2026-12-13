@@ -4,10 +4,13 @@
 //! falso (script ejecutable, solo Unix) para simular procesos lentos.
 
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 use arka_core::version_control::application::ports::RepositoryMaintenance;
-use arka_infra::{GitRepositoryMaintenance, GitRunner, GitTimeouts};
+#[cfg(unix)]
+use arka_infra::GitTimeouts;
+use arka_infra::{GitRepositoryMaintenance, GitRunner};
 use tempfile::TempDir;
 
 fn canonical(p: &Path) -> PathBuf {
