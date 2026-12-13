@@ -23,13 +23,14 @@ use arka_core::version_control::application::handlers::{
 use arka_core::version_control::application::ports::{BranchGateway, TagGateway};
 use arka_core::workspace::application::ports::RepositoryInspector;
 use arka_infra::memory::{BlockingMemoryStore, MemoryIndexer, MemoryRepoSource, SqliteMemoryStore};
+// Formatos reales de los adaptadores: la línea base pide a git exactamente lo mismo.
+use arka_infra::git::parsers::{BRANCH_FORMAT, DETAIL_FORMAT, LOG_FORMAT, TAG_LIST_FORMAT};
 use arka_infra::{
     GitBranches, GitHistoryReader, GitRepositoryInspector, GitRunner, GitTags, GitWorkingTree,
 };
 
 /// Tamaño de página del historial en la UI.
 const PAGE: u32 = 100;
-const LOG_FORMAT: &str = "%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e";
 
 /// Desactiva el commit-graph por entorno (equivale a un clon recién hecho sin mantenimiento).
 const NO_COMMIT_GRAPH: [(&str, &str); 3] = [
@@ -462,7 +463,7 @@ async fn bench_repo(opts: &Options, repo: &str) -> (Vec<ScenarioResult>, serde_j
             cmds(&[&[
                 "show",
                 "-s",
-                "--format=%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%cn%x1f%cI%x1f%s%x1f%b",
+                &format!("--format={DETAIL_FORMAT}"),
                 &hash,
                 "--",
             ]])
@@ -502,14 +503,14 @@ async fn bench_repo(opts: &Options, repo: &str) -> (Vec<ScenarioResult>, serde_j
             &["remote", "-v"],
             &[
                 "for-each-ref",
-                "--format=%(refname)",
+                &format!("--format={BRANCH_FORMAT}"),
                 "refs/heads",
                 "refs/remotes",
                 "refs/tags",
             ],
             &[
                 "for-each-ref",
-                "--format=%(refname:short)%1f%(objectname)%1f%(contents:subject)",
+                &format!("--format={TAG_LIST_FORMAT}"),
                 "refs/tags",
             ],
         ]),
@@ -628,7 +629,11 @@ async fn main() {
     let mut repos = serde_json::Map::new();
     for repo in &opts.repos {
         let (results, facts) = bench_repo(&opts, repo).await;
-        repos.insert(repo.clone(), facts);
+        // Por nombre y no por ruta: el JSON se publica y no debe llevar rutas locales.
+        let name = Path::new(repo)
+            .file_name()
+            .map_or(repo.clone(), |n| n.to_string_lossy().into_owned());
+        repos.insert(name, facts);
         all.extend(results);
     }
     println!("{}", markdown_table(&all));
