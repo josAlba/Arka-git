@@ -21,6 +21,10 @@ use arka_infra::terminal::{
     DEFAULT_COLS, DEFAULT_ROWS, OutputEvent, PtyOptions, PtySession, resolve_shell, terminal_title,
 };
 use tauri::State;
+
+/// #338: cada cuánto mira el hilo vigía si el shell ha terminado. El aviso de salida no
+/// necesita más precisión y así no se despierta 40 veces por segundo por pestaña.
+const EXIT_POLL: Duration = Duration::from_millis(200);
 use tauri::ipc::Channel;
 
 use crate::ipc::AppState;
@@ -137,7 +141,7 @@ impl TerminalSessions {
             let code = loop {
                 match waiter_session.try_wait() {
                     Ok(Some(code)) => break Some(code),
-                    Ok(None) => thread::sleep(Duration::from_millis(25)),
+                    Ok(None) => thread::sleep(EXIT_POLL),
                     Err(_) => break None,
                 }
             };
@@ -292,4 +296,15 @@ pub async fn terminal_open_ssh(
         id,
         title: format!("{} · ssh", connection.label()),
     })
+}
+
+#[cfg(test)]
+mod exit_poll_tests {
+    use super::*;
+
+    #[test]
+    fn issue_338_el_vigia_de_salida_no_sondea_en_bucle_corto() {
+        let poll = EXIT_POLL.as_millis();
+        assert!((200..=250).contains(&poll), "{poll} ms");
+    }
 }

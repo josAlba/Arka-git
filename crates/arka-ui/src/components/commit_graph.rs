@@ -733,11 +733,11 @@ pub fn CommitGraph(
     let visible_rows = move || {
         let (first, last) = range.get();
         rows.with(|rows| {
+            // #338: solo índice y hash; la fila se clona al crear su hijo, no en cada scroll.
             rows[first..last]
                 .iter()
-                .cloned()
                 .enumerate()
-                .map(|(i, r)| (first + i, r))
+                .map(|(i, r)| (first + i, r.hash.clone()))
                 .collect::<Vec<_>>()
         })
     };
@@ -995,8 +995,13 @@ pub fn CommitGraph(
                     {svg}
                     <For
                         each=visible_rows
-                        key=|(i, r)| (*i, r.hash.clone())
-                        children=move |(idx, r)| {
+                        key=|(i, hash)| (*i, hash.clone())
+                        children=move |(idx, hash)| {
+                            let Some(r) = rows.with_untracked(|rows| {
+                                rows.get(idx).filter(|r| r.hash == hash).cloned()
+                            }) else {
+                                return ().into_any();
+                            };
                             let hash = r.hash.clone();
                             let hash_sel = r.hash.clone();
                             let hash_aria = r.hash.clone();
@@ -1416,6 +1421,7 @@ pub fn CommitGraph(
                                     {avatar}
                                 </div>
                             }
+                            .into_any()
                         }
                     />
                 </div>

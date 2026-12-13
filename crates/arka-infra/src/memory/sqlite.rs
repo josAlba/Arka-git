@@ -132,6 +132,51 @@ fn hash_hex(text: &str) -> String {
     hex::encode(h.finalize())
 }
 
+fn read_repo_id(meta: &Path) -> Option<String> {
+    let text = fs::read_to_string(meta).ok()?;
+    let v = serde_json::from_str::<serde_json::Value>(&text).ok()?;
+    let id = v.get("repoId")?.as_str()?;
+    (!id.is_empty()).then(|| id.to_string())
+}
+
+/// #338: crea `meta.json` con `create_new` (si otro proceso gana la carrera se adopta su
+/// `repoId`) y reemplaza uno corrupto escribiendo un temporal y renombrándolo.
+fn ensure_repo_id(meta_dir: &Path, root: &Path) -> String {
+    let meta = meta_dir.join("meta.json");
+    if let Some(id) = read_repo_id(&meta) {
+        return id;
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    let body = serde_json::json!({
+        "version": 1,
+        "repoId": id,
+        "root": root.to_string_lossy(),
+        "createdAt": now_iso()
+    })
+    .to_string();
+    let _ = fs::create_dir_all(meta_dir);
+    let tmp = meta_dir.join(format!("meta.json.{id}.tmp"));
+    let written = fs::write(&tmp, &body).is_ok();
+    if written && fs::hard_link(&tmp, &meta).is_ok() {
+        // Enlace atómico: solo lo consigue quien crea el archivo, ya con todo su contenido.
+        let _ = fs::remove_file(&tmp);
+        return id;
+    }
+    // Ya existe: otro proceso lo está creando o está corrupto.
+    for _ in 0..20 {
+        if let Some(existing) = read_repo_id(&meta) {
+            let _ = fs::remove_file(&tmp);
+            return existing;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    if written && fs::rename(&tmp, &meta).is_ok() {
+        return id;
+    }
+    let _ = fs::remove_file(&tmp);
+    read_repo_id(&meta).unwrap_or(id)
+}
+
 fn repo_identity(repo: &Path) -> (String, PathBuf) {
     repo_identity_with(repo, true)
 }
@@ -141,30 +186,14 @@ fn repo_identity_with(repo: &Path, create: bool) -> (String, PathBuf) {
     let root = canonical(repo.to_string_lossy().as_ref());
     if let Some(common) = common_git_dir(&root) {
         let meta_dir = common.join("arka");
-        let meta = meta_dir.join("meta.json");
-        if let Ok(text) = fs::read_to_string(&meta)
-            && let Ok(v) = serde_json::from_str::<serde_json::Value>(&text)
-            && let Some(id) = v.get("repoId").and_then(|x| x.as_str())
-            && !id.is_empty()
-        {
-            return (id.to_string(), root);
-        }
         if !create {
             // Sin `meta.json` no puede haber índice: se usa la identidad derivada de la ruta.
-            return (path_identity(&root), root);
+            return match read_repo_id(&meta_dir.join("meta.json")) {
+                Some(id) => (id, root),
+                None => (path_identity(&root), root),
+            };
         }
-        let id = uuid::Uuid::new_v4().to_string();
-        let _ = fs::create_dir_all(&meta_dir);
-        let _ = fs::write(
-            &meta,
-            serde_json::json!({
-                "version": 1,
-                "repoId": id,
-                "root": root.to_string_lossy(),
-                "createdAt": now_iso()
-            })
-            .to_string(),
-        );
+        let id = ensure_repo_id(&meta_dir, &root);
         return (id, root);
     }
     // Sin Git: identidad derivada de la ruta (el registro la mantiene).
@@ -2251,5 +2280,44 @@ mod tests {
         assert_eq!(id1, id2);
         let meta = fs::read_to_string(repo.path().join(".git/arka/meta.json")).unwrap();
         assert!(meta.contains(&id1));
+    }
+
+    /// #338: dos procesos que abren el repo a la vez acaban con el mismo `repoId`.
+    #[test]
+    fn issue_338_identidad_concurrente_crea_un_solo_repo_id() {
+        let repo = repo();
+        let path = repo.path().to_path_buf();
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
+        let ids: Vec<String> = (0..8)
+            .map(|_| {
+                let path = path.clone();
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    repo_identity(&path).0
+                })
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|h| h.join().unwrap())
+            .collect();
+        assert!(ids.iter().all(|id| id == &ids[0]), "{ids:?}");
+        let meta = fs::read_to_string(path.join(".git/arka/meta.json")).unwrap();
+        assert!(meta.contains(&ids[0]));
+    }
+
+    /// #338: un `meta.json` corrupto (p. ej. vacío tras un corte) se reemplaza entero.
+    #[test]
+    fn issue_338_meta_json_corrupto_se_reescribe_de_forma_atomica() {
+        let repo = repo();
+        let dir = repo.path().join(".git/arka");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("meta.json"), "").unwrap();
+        let (id, _) = repo_identity(repo.path());
+        let meta = fs::read_to_string(dir.join("meta.json")).unwrap();
+        assert!(meta.contains(&id));
+        assert_eq!(repo_identity(repo.path()).0, id);
+        let leftovers = fs::read_dir(&dir).unwrap().count();
+        assert_eq!(leftovers, 1, "sin temporales sueltos");
     }
 }

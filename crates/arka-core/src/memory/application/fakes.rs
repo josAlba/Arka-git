@@ -248,6 +248,8 @@ impl ContextEnricher for NullEnricher {
 #[derive(Default)]
 pub struct ManualIndexer {
     pub job: Mutex<Option<JobProgress>>,
+    /// Veces que se ha esperado a que el trabajo se detenga.
+    pub waited: std::sync::atomic::AtomicUsize,
 }
 
 impl BackgroundIndexer for ManualIndexer {
@@ -284,6 +286,11 @@ impl BackgroundIndexer for ManualIndexer {
     }
     fn running(&self, _repo: &str) -> bool {
         self.job.lock().unwrap().as_ref().is_some_and(|j| j.running)
+    }
+    fn wait_stopped(&self, _repo: &str) -> futures::future::BoxFuture<'static, ()> {
+        self.waited
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Box::pin(std::future::ready(()))
     }
 }
 
