@@ -53,6 +53,8 @@ pub enum ShortcutAction {
     Pull,
     /// #280: push del repositorio activo.
     Push,
+    /// #361: «Añadir repositorio» (abrir, clonar, crear…).
+    AddRepository,
 }
 
 impl ShortcutAction {
@@ -79,6 +81,12 @@ pub const REGISTRY: &[ShortcutSpec] = &[
         action: ShortcutAction::Palette,
         chord: "Mod+K",
         label_key: "shortcuts.palette",
+        group_key: "shortcuts.group_general",
+    },
+    ShortcutSpec {
+        action: ShortcutAction::AddRepository,
+        chord: "Mod+T",
+        label_key: "shortcuts.add_repository",
         group_key: "shortcuts.group_general",
     },
     ShortcutSpec {
@@ -486,6 +494,20 @@ pub fn help_groups(platform: Platform) -> Vec<HelpGroup> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn i361_mod_t_opens_add_repository() {
+        assert_eq!(chord_for(ShortcutAction::AddRepository), Some("Mod+T"));
+        assert_eq!(
+            resolve(&event("t", true, false), false),
+            Some(ShortcutAction::AddRepository)
+        );
+        assert_eq!(
+            resolve(&event("t", true, false), true),
+            None,
+            "no interrumpe la escritura"
+        );
+    }
 
     fn event(key: &str, ctrl: bool, meta: bool) -> KeyEventInfo {
         KeyEventInfo {

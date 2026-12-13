@@ -46,6 +46,8 @@ pub enum CommandId {
     RevealCommit,
     /// #280: abrir un archivo con cambios en la vista Cambios (proveedor de archivos).
     OpenFile,
+    /// #361: «Añadir repositorio» (abrir, clonar, crear…).
+    AddRepository,
 }
 
 /// #280: destino concreto de los resultados que aportan los proveedores dinámicos.
@@ -140,6 +142,7 @@ fn requires_repo(id: CommandId) -> bool {
             | CommandId::Projects
             | CommandId::OpenRepo
             | CommandId::CloseRepo
+            | CommandId::AddRepository
     )
 }
 
@@ -163,6 +166,24 @@ pub fn catalog() -> Vec<CommandSpec> {
                 "cards",
             ],
         ),
+        CommandSpec::new(
+            C::AddRepository,
+            t("shortcuts.add_repository"),
+            ts("commands.section_general"),
+            &[
+                "clonar",
+                "nuevo",
+                "abrir",
+                "crear",
+                "inicializar",
+                "clone",
+                "new",
+                "open",
+                "create",
+                "init",
+            ],
+        )
+        .with_shortcut(S::AddRepository),
         CommandSpec::new(
             C::Settings,
             t("commands.settings"),
@@ -941,6 +962,24 @@ mod tests {
         assert!(commands.iter().all(|c| !requires_repo(c.id)));
         assert!(commands.iter().any(|c| c.id == CommandId::Projects));
         assert!(!commands.iter().any(|c| c.id == CommandId::Fetch));
+    }
+
+    #[test]
+    fn i361_add_repository_without_repo_and_by_synonym() {
+        let commands = available_commands(&CommandContext {
+            has_repo: false,
+            has_staged: false,
+        });
+        let add = commands
+            .iter()
+            .find(|c| c.id == CommandId::AddRepository)
+            .expect("disponible sin repositorio");
+        assert_eq!(add.shortcut, Some(ShortcutAction::AddRepository));
+        let ranked = rank_commands(&commands, "clonar");
+        assert_eq!(
+            ranked.first().map(|m| m.spec.id),
+            Some(CommandId::AddRepository)
+        );
     }
 
     #[test]

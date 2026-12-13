@@ -6815,6 +6815,56 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("stashes.title", "Stashes", "Stashes"),
     entry!("stashes.reveal", "Ver en el historial", "Show in history"),
+    entry!(
+        "shortcuts.add_repository",
+        "Añadir repositorio",
+        "Add repository"
+    ),
+    entry!(
+        "add_repo.recents",
+        "Recientes sin abrir",
+        "Recent, not open"
+    ),
+    entry!(
+        "app.add_repository",
+        "Añadir repositorio (abrir, clonar o crear)",
+        "Add repository (open, clone or create)"
+    ),
+    entry!(
+        "tab_status.attention",
+        "Conflictos u operación a medias",
+        "Conflicts or operation in progress"
+    ),
+    entry!(
+        "tab_status.behind_one",
+        "{n} commit para traer",
+        "{n} commit to pull"
+    ),
+    entry!(
+        "tab_status.behind_many",
+        "{n} commits para traer",
+        "{n} commits to pull"
+    ),
+    entry!(
+        "tab_status.ahead_one",
+        "{n} commit por publicar",
+        "{n} commit to push"
+    ),
+    entry!(
+        "tab_status.ahead_many",
+        "{n} commits por publicar",
+        "{n} commits to push"
+    ),
+    entry!(
+        "tab_status.dirty",
+        "Cambios sin commit",
+        "Uncommitted changes"
+    ),
+    entry!(
+        "tab_status.clean",
+        "Limpio y al día",
+        "Clean and up to date"
+    ),
     entry!("stash_bar.apply", "Aplicar", "Apply"),
     entry!("stash_bar.pop", "Aplicar y borrar", "Pop"),
     entry!("stash_bar.drop", "Borrar", "Drop"),

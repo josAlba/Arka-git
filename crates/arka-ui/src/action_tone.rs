@@ -137,7 +137,8 @@ pub const fn tone_for_command(id: CommandId) -> Option<Tone> {
         | CommandId::ToggleTerminal
         | CommandId::ToggleAudit
         | CommandId::Optimize
-        | CommandId::OpenFile => None,
+        | CommandId::OpenFile
+        | CommandId::AddRepository => None,
     }
 }
 

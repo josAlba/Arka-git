@@ -53,6 +53,7 @@ use crate::review::branch_target;
 use crate::screens::worktrees::WorktreeBar;
 use crate::store::{RepoCommand, RepoView, Store, ToastKind};
 use crate::sync_rules::{SyncDecision, SyncRequest, SyncState, decide_sync};
+use crate::tab_status::tab_dot;
 use crate::util::{spawn, use_async};
 use crate::worktree_labels::{branch_label, dirty_badge, dirty_title};
 
@@ -1086,6 +1087,12 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
         state.tick.track();
         state.status_tick.track();
         call(VcStatus { repo: current() })
+    });
+    // #361: el punto de la pestaña refleja el último estado conocido del repositorio base.
+    Effect::new(move |_| {
+        if let Some(st) = status.data.get() {
+            store.tab_dot(&base.get_value()).set(Some(tab_dot(&st)));
+        }
     });
     let branches = use_async(move || {
         state.tick.track();

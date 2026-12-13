@@ -5,6 +5,7 @@
 
 pub mod action_tone;
 pub mod active_worktree;
+pub mod add_repo_flow;
 pub mod ai_setup;
 pub mod archive_notes;
 pub mod assistant_state;
@@ -63,6 +64,7 @@ pub mod ssh_keys;
 pub mod stash_leftovers;
 pub mod stash_target;
 pub mod sync_rules;
+pub mod tab_status;
 pub mod tab_strip;
 pub mod tag_row;
 pub mod terminal_rules;

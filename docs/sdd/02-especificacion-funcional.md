@@ -66,6 +66,23 @@ Escenario: URL inválida
 
 ### F-01.6 Pestañas de repositorios
 - Varios repositorios abiertos a la vez en pestañas; se restauran al reiniciar.
+- **Estado en la pestaña (#361)**: cada pestaña es una píldora con un punto de estado (`tab_status.rs`), por orden
+  de prioridad: rojo = conflictos u operación a medias, ámbar con halo = commits para traer, índigo = commits por
+  publicar, anillo ámbar = cambios sin commit, verde = limpio y al día. Su texto va en el tooltip y para lectores.
+  La pestaña activa actualiza el punto con su estado. Las de segundo plano lo refrescan cada 5 min con
+  `git status` (local, sin red), así que «para traer» refleja el último fetch de ese repositorio. El aspa solo se ve
+  en la activa o al pasar el ratón, y el botón central del ratón cierra la pestaña.
+- **Botón «+» (#361)**: al final de las pestañas abre el modal **Añadir repositorio** (también con `Ctrl/Cmd+T` y
+  desde la paleta). Ofrece abrir carpeta, clonar, crear, escanear una carpeta y conectar por SSH, cada opción con
+  su icono de color, y debajo hasta 5 recientes que no estén abiertos. Cada opción sigue en su wizard paso a paso
+  (F-01.1, F-01.2, F-01.4, F-19, F-24) sin pasar por Inicio. Inicio usa el mismo flujo global (`AddRepoFlow`).
+- Diferido: reordenar pestañas arrastrando, color o monograma por repositorio y menú contextual de la pestaña.
+```gherkin
+Escenario: Clonar desde el botón +
+  Dado la app con al menos un repositorio abierto
+  Cuando pulso "+" junto a las pestañas y elijo "Clonar"
+  Entonces se abre el wizard de clonar en el paso "Origen"
+```
 
 ---
 
@@ -700,7 +717,7 @@ sin recordar dónde está cada botón, y consultar los atajos disponibles.
   se lista a sí misma (#280).
 - **F-53.3** **Sin duplicar lógica**: las acciones delegan en el `Store` y en las vistas/wizards existentes. Las
   operaciones destructivas conservan sus confirmaciones y wizards.
-- **F-53.4** **Atajos con registro central**: `Ctrl/Cmd+K` paleta, `Ctrl/Cmd+/` ayuda, `Ctrl/Cmd+J` terminal,
+- **F-53.4** **Atajos con registro central**: `Ctrl/Cmd+K` paleta, `Ctrl/Cmd+T` añadir repositorio (#361), `Ctrl/Cmd+/` ayuda, `Ctrl/Cmd+J` terminal,
   `Ctrl/Cmd+I` asistente, `Ctrl/Cmd+Enter` commit, `Ctrl/Cmd+1..5` vistas, `Ctrl/Cmd+,` ajustes y (#280)
   `Ctrl/Cmd+Shift+F` fetch, `Ctrl/Cmd+Shift+L` pull y `Ctrl/Cmd+Shift+P` push del repositorio activo, con las
   mismas reglas que los botones de la barra (sin rama remota, push publica la rama; sin remoto, con HEAD

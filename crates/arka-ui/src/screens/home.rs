@@ -11,21 +11,22 @@ use std::time::Duration;
 
 use arka_contract::{
     AiSettings, AiSettingsDto, Fetch, GetSettings, GhIssues, GhPullRequests, GhStatus, IssueDto,
-    McpStatus, McpStatusDto, MemoryStatus, MemoryStatusDto, OpenExternal, OpenRepository,
-    OpenSystemTerminal, PickDirectory, ProjectSnapshotDto, Pull, PullMode, RecentRepositoryDto,
-    RemoveRecent, ShowInFolder, ToggleFavorite, WorkspaceRecents,
+    McpStatus, McpStatusDto, MemoryStatus, MemoryStatusDto, OpenExternal, OpenSystemTerminal,
+    ProjectSnapshotDto, Pull, PullMode, RecentRepositoryDto, RemoveRecent, ShowInFolder,
+    ToggleFavorite, WorkspaceRecents,
 };
 use leptos::prelude::*;
 
-use super::projects::{Projects, ScanFolderWizard};
+use super::add_repo::open_folder;
+use super::projects::Projects;
 use super::ssh::SshScreen;
-use super::wizards::{clone::CloneWizard, init::InitWizard};
-use crate::components::ui::{Dialog, Empty};
+use crate::add_repo_flow::AddRepoStep;
+use crate::components::ui::Empty;
 use crate::dashboard::{
     self, ActivityItem, CheckState, REMOTE_QUERY_LIMIT, RepoFilter, RepoPr, Suggestion,
     SuggestionAction, TasksEmpty,
 };
-use crate::format::{basename, hash_color, parent_dir};
+use crate::format::{basename, hash_color};
 use crate::i18n::{t, tf, tp};
 use crate::icons::Icon;
 use crate::ipc::call;
@@ -156,89 +157,6 @@ fn require_repo(store: Store, repo: Option<String>) -> Option<String> {
         );
     }
     repo
-}
-
-/// Abre una carpeta: si es repo lo abre; si no, ofrece inicializarlo.
-fn open_folder(store: Store, on_not_repo: Callback<String>) {
-    spawn(async move {
-        let Ok(Some(dir)) = call(PickDirectory {
-            title: Some(t("projects.open_pick_title")),
-        })
-        .await
-        else {
-            return;
-        };
-        match call(OpenRepository { path: dir.clone() }).await {
-            Ok(r) => store.open_repo(&r.path),
-            Err(e) if e.code == "workspace.not-a-repository" => {
-                store.toast(
-                    ToastKind::Info,
-                    t("projects.not_repo_title"),
-                    Some(t("projects.not_repo_body")),
-                );
-                on_not_repo.run(parent_dir(&dir));
-            }
-            Err(e) => store.report(&e, &t("projects.open_failed")),
-        }
-    });
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum NewKind {
-    Init,
-    Clone,
-    Scan,
-}
-
-/// Modal de «Añadir repositorio»: elige si abrir uno existente, clonar, crear o escanear.
-#[component]
-fn AddRepoDialog(
-    #[prop(into)] on_close: Callback<()>,
-    #[prop(into)] on_open: Callback<()>,
-    #[prop(into)] on_new: Callback<NewKind>,
-    /// F-24: ir a «Remotos SSH».
-    #[prop(into)]
-    on_ssh: Callback<()>,
-) -> impl IntoView {
-    let option = move |icon: &'static str,
-                       tone: &'static str,
-                       title: fn() -> String,
-                       desc: fn() -> String,
-                       action: Callback<()>| {
-        view! {
-            <button
-                class=format!("add-repo-option {tone}")
-                on:click=move |_| {
-                    on_close.run(());
-                    action.run(());
-                }
-            >
-                <span class="add-repo-icon"><Icon name=icon /></span>
-                <span class="add-repo-text">
-                    <strong>{move || title()}</strong>
-                    <span class="muted">{move || desc()}</span>
-                </span>
-                <Icon name="chevron-right" />
-            </button>
-        }
-    };
-    let new_cb = move |kind: NewKind| Callback::new(move |()| on_new.run(kind));
-    view! {
-        <Dialog
-            title=Signal::derive(|| t("home.add_repository"))
-            subtitle=Box::new(|| view! { <p class="muted">{move || t("home.add_subtitle")}</p> }.into_any())
-            on_close=on_close
-            width=520
-        >
-            <div class="add-repo-options">
-                {option("folder", "t-open", || t("projects.open"), || t("home.add_open_desc"), on_open)}
-                {option("download", "t-clone", || t("projects.clone"), || t("home.add_clone_desc"), new_cb(NewKind::Clone))}
-                {option("plus", "t-create", || t("projects.create"), || t("home.add_create_desc"), new_cb(NewKind::Init))}
-                {option("search", "t-scan", || t("projects.scan_folder_ellipsis"), || t("home.add_scan_desc"), new_cb(NewKind::Scan))}
-                {option("server", "t-ssh", || t("ssh.add_option"), || t("ssh.add_option_desc"), on_ssh)}
-            </div>
-        </Dialog>
-    }
 }
 
 // ───────────────────────────── Barra lateral ─────────────────────────────
@@ -676,7 +594,7 @@ fn ContinueItem(repo: RecentRepositoryDto) -> impl IntoView {
 /// Primer arranque: sin repositorios, Inicio es un estado vacío con las tres formas de empezar.
 #[component]
 fn FirstRun(
-    #[prop(into)] on_new: Callback<NewKind>,
+    #[prop(into)] on_new: Callback<AddRepoStep>,
     #[prop(into)] on_open: Callback<()>,
 ) -> impl IntoView {
     let button = move |action: HeaderAction, primary: bool| {
@@ -689,8 +607,8 @@ fn FirstRun(
             <button
                 class=if primary { "btn primary" } else { "btn" }
                 on:click=move |_| match action {
-                    HeaderAction::Clone => on_new.run(NewKind::Clone),
-                    HeaderAction::Scan => on_new.run(NewKind::Scan),
+                    HeaderAction::Clone => on_new.run(AddRepoStep::Clone),
+                    HeaderAction::Scan => on_new.run(AddRepoStep::Scan),
                     _ => on_open.run(()),
                 }
             >
@@ -720,7 +638,7 @@ fn FirstRun(
 #[component]
 fn Dashboard(
     data: HomeData,
-    #[prop(into)] on_new: Callback<NewKind>,
+    #[prop(into)] on_new: Callback<AddRepoStep>,
     #[prop(into)] on_open: Callback<()>,
 ) -> impl IntoView {
     let store = Store::get();
@@ -865,13 +783,13 @@ fn Dashboard(
                                 <button role="menuitem" on:click=move |_| { new_open.set(false); on_open.run(()); }>
                                     <Icon name="folder" /> {move || t("projects.open")}
                                 </button>
-                                <button role="menuitem" on:click=move |_| { new_open.set(false); on_new.run(NewKind::Clone); }>
+                                <button role="menuitem" on:click=move |_| { new_open.set(false); on_new.run(AddRepoStep::Clone); }>
                                     <Icon name="download" /> {move || t("projects.clone")}
                                 </button>
-                                <button role="menuitem" on:click=move |_| { new_open.set(false); on_new.run(NewKind::Init); }>
+                                <button role="menuitem" on:click=move |_| { new_open.set(false); on_new.run(AddRepoStep::Init); }>
                                     <Icon name="plus" /> {move || t("projects.create")}
                                 </button>
-                                <button role="menuitem" on:click=move |_| { new_open.set(false); on_new.run(NewKind::Scan); }>
+                                <button role="menuitem" on:click=move |_| { new_open.set(false); on_new.run(AddRepoStep::Scan); }>
                                     <Icon name="search" /> {move || t("projects.scan_folder_ellipsis")}
                                 </button>
                             </div>
@@ -1253,7 +1171,11 @@ fn IssueList(data: HomeData) -> impl IntoView {
 pub fn Home() -> impl IntoView {
     let store = Store::get();
     store.refresh_project_snapshots();
-    let recents = use_async(|| call(WorkspaceRecents));
+    let recents = use_async(move || {
+        // #361: recarga al terminar el flujo «Añadir repositorio».
+        store.recents_tick.track();
+        call(WorkspaceRecents)
+    });
     let settings = use_async(|| call(GetSettings));
     let mcp = use_async(|| call(McpStatus));
     let ai = use_async(|| call(AiSettings));
@@ -1377,30 +1299,22 @@ pub fn Home() -> impl IntoView {
     let first_run = Memo::new(move |_| {
         dashboard::is_first_run(recents.data.with(|r| r.as_ref().map(Vec::len)))
     });
-    let new_kind = RwSignal::new(None::<NewKind>);
-    let init_dir = RwSignal::new(None::<String>);
-    let add_open = RwSignal::new(false);
-    let open_folder_cb = Callback::new(move |()| {
-        open_folder(
-            store,
-            Callback::new(move |dir: String| {
-                init_dir.set(Some(dir));
-                new_kind.set(Some(NewKind::Init));
-            }),
-        );
-    });
+    // #361: el modal y los wizards viven en el flujo global (`AddRepoFlow`), el mismo que abre el
+    // botón + de las pestañas; Inicio solo lo pide.
+    let start = move |step: AddRepoStep| {
+        store.add_repo_dir.set(None);
+        store.open_add_repo(step);
+    };
+    let open_folder_cb = Callback::new(move |()| open_folder(store));
 
     view! {
         <div class="home">
-            <HomeNav data=data on_add=move |()| add_open.set(true) />
+            <HomeNav data=data on_add=move |()| start(AddRepoStep::Menu) />
             <div class="home-content">
                 {move || match store.home_section.get() {
                     HomeSection::Dashboard if first_run.get() => view! {
                         <FirstRun
-                            on_new=move |kind| {
-                                init_dir.set(None);
-                                new_kind.set(Some(kind));
-                            }
+                            on_new=move |kind| start(kind)
                             on_open=open_folder_cb
                         />
                     }
@@ -1408,10 +1322,7 @@ pub fn Home() -> impl IntoView {
                     HomeSection::Dashboard => view! {
                         <Dashboard
                             data=data
-                            on_new=move |kind| {
-                                init_dir.set(None);
-                                new_kind.set(Some(kind));
-                            }
+                            on_new=move |kind| start(kind)
                             on_open=open_folder_cb
                         />
                     }
@@ -1422,44 +1333,7 @@ pub fn Home() -> impl IntoView {
                     HomeSection::Ssh => view! { <SshScreen /> }.into_any(),
                 }}
             </div>
-            <Show when=move || add_open.get()>
-                <AddRepoDialog
-                    on_close=move |()| add_open.set(false)
-                    on_open=open_folder_cb
-                    on_new=move |kind| {
-                        init_dir.set(None);
-                        new_kind.set(Some(kind));
-                    }
-                    on_ssh=move |()| store.home_section.set(HomeSection::Ssh)
-                />
-            </Show>
-            {move || match new_kind.get() {
-                Some(NewKind::Init) => view! {
-                    <InitWizard
-                        initial_dir=init_dir.get_untracked().unwrap_or_default()
-                        on_close=move |()| {
-                            new_kind.set(None);
-                            recents.reload();
-                        }
-                    />
-                }
-                    .into_any(),
-                Some(NewKind::Clone) => view! {
-                    <CloneWizard on_close=move |()| {
-                        new_kind.set(None);
-                        recents.reload();
-                    } />
-                }
-                    .into_any(),
-                Some(NewKind::Scan) => view! {
-                    <ScanFolderWizard
-                        on_close=move |()| new_kind.set(None)
-                        on_added=move |_| recents.reload()
-                    />
-                }
-                    .into_any(),
-                None => ().into_any(),
-            }}
+
         </div>
     }
 }

@@ -66,6 +66,7 @@ fn icon_for(id: CommandId) -> &'static str {
         CommandId::RevealBranch => "branch",
         CommandId::RevealCommit => "commit",
         CommandId::OpenFile => "file",
+        CommandId::AddRepository => "plus",
     }
 }
 
@@ -155,6 +156,10 @@ fn execute_command(store: Store, spec: CommandSpec) {
             if let Some(repo) = require_repo(store, target) {
                 store.request_create_worktree(&repo);
             }
+        }
+        CommandId::AddRepository => {
+            store.add_repo_dir.set(None);
+            store.open_add_repo(crate::add_repo_flow::AddRepoStep::Menu);
         }
         CommandId::RevealBranch | CommandId::RevealCommit | CommandId::OpenFile => {
             if let (Some(repo), Some(goal)) = (require_repo(store, target), spec.target) {

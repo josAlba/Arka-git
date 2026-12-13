@@ -18607,3 +18607,134 @@ button.sig-badge:focus-visible {
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
+
+/* ───────── #361: pestañas de repositorio con estado y botón + ───────── */
+.titlebar .tab.repo-tab {
+  margin: 6px 2px;
+  padding: 0 8px 0 10px;
+  height: calc(100% - 12px);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  border-right: 1px solid transparent;
+  transition: background var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out);
+}
+.titlebar .tab.repo-tab:hover {
+  background: var(--bg-2);
+}
+.titlebar .tab.repo-tab.active {
+  background: var(--bg-2);
+  border-color: var(--border);
+  box-shadow: none;
+}
+.tab-label {
+  min-width: 0;
+}
+.tab-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--fg-2);
+}
+.tab-dot.clean {
+  background: var(--tone-branch-to);
+}
+.tab-dot.behind {
+  background: var(--tone-pull-to);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone-pull-to) 25%, transparent);
+}
+.tab-dot.ahead {
+  background: var(--tone-push-to);
+}
+.tab-dot.dirty {
+  background: transparent;
+  border: 1.5px solid var(--tone-pull-to);
+}
+.tab-dot.attention {
+  background: var(--danger);
+}
+.tab-dot.unknown {
+  background: var(--border);
+}
+/* El aspa solo aparece en la pestaña activa o al pasar el ratón / con foco. */
+.titlebar .tab.repo-tab .close {
+  opacity: 0;
+  border-radius: var(--radius-sm);
+  transition: opacity var(--dur-1) var(--ease-out), background var(--dur-1) var(--ease-out);
+}
+.titlebar .tab.repo-tab.active .close,
+.titlebar .tab.repo-tab:hover .close,
+.titlebar .tab.repo-tab:focus-within .close {
+  opacity: 0.6;
+}
+.titlebar .tab.repo-tab .close:hover {
+  opacity: 1;
+  background: var(--bg-3);
+}
+.tab-add {
+  align-self: center;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-left: 4px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--fg-2);
+  cursor: pointer;
+  font-size: var(--font-lg);
+  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
+}
+.tab-add:hover {
+  background: var(--bg-2);
+  color: var(--fg-0);
+}
+.tab-add:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.add-repo-icon .icon.tone svg {
+  stroke-width: 1.75;
+}
+.add-repo-recents {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+.add-repo-recents-head {
+  margin-bottom: var(--space-1);
+  font-family: var(--mono);
+  font-size: var(--font-xs);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-2);
+}
+.add-repo-recent {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--fg-0);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.add-repo-recent:hover,
+.add-repo-recent:focus-visible {
+  background: var(--bg-2);
+}
+.add-repo-recent-path {
+  font-size: var(--font-xs);
+}
+.add-repo-recent-when {
+  flex: none;
+  font-size: var(--font-xs);
+}
