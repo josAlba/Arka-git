@@ -4,6 +4,29 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-13
+
+### Añadido
+
+- **Selección múltiple en el grafo** (#367): `Shift`/`Ctrl+clic` y `Shift+↑/↓`, con squash, fixup y drop mediante un
+  asistente (resumen, mensaje editable, aviso de force push, progreso con abortar y enlace a conflictos), y
+  cherry-pick y revert del conjunto.
+- **Arrastrar una rama sobre otra** (#369) para fusionar, hacer rebase (también interactivo), crear un PR o comparar;
+  alternativa por teclado en el menú de la rama. Soltar solo abre el asistente, nunca ejecuta nada.
+- **Pestañas con estado** y botón «+» con el diálogo «Añadir repositorio» (`Mod+T`), y refresco en segundo plano del
+  estado de los repositorios (#361).
+- **Stashes visibles y seleccionables en el grafo** (#364) y **diff de un archivo en el área central** del Historial
+  (#365).
+- **Paleta con chips de filtro** (autor, ruta, rama, hash, mensaje) y «Mostrar en el grafo» (#363).
+- Al crear un commit: casillas «Corregir último commit», «Publicar tras el commit» y «Saltar hooks» (#362).
+
+### Cambiado
+
+- **Rediseño visual** (#359): tonos en degradado, iconos de git específicos (#360), panel derecho más limpio (#362),
+  diálogos con variantes (#363) e Inicio como píldora.
+- **Grafo con codos de radio fijo y carriles compactos** (#374): un cambio de carril ya no cruza el grafo en
+  diagonal, los merges se dibujan como anillo y las ramas reutilizan carriles libres.
+
 ## [0.18.0] - 2026-12-13
 
 ### Añadido
