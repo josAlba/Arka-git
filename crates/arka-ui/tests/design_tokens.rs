@@ -385,3 +385,36 @@ fn c14_inline_checker_rejects_px_and_allows_tokens() {
     let good = r#"<span style="font-size: var(--font-xs)"> format!("font-size: {}px", n)"#;
     assert!(inline_font_px(good).is_empty());
 }
+
+/// #374 (F-02): las líneas del grafo (`--lane-0` … `--lane-7`) alcanzan 3:1 (WCAG 1.4.11,
+/// elementos gráficos) sobre los fondos donde se pintan, en los dos temas.
+#[test]
+fn i374_graph_lines_reach_3_to_1_in_both_themes() {
+    let mut failures = Vec::new();
+    for light in [false, true] {
+        let map = tokens(CSS, light);
+        for lane in 0..8 {
+            let name = format!("--lane-{lane}");
+            let line = hex(&map[&name]).unwrap_or_else(|| panic!("{name}"));
+            for bg in ["--bg-0", "--bg-1", "--bg-2"] {
+                let ratio = contrast(line, hex(&map[bg]).expect(bg));
+                if ratio < 3.0 {
+                    failures.push(format!("claro = {light}: {name} sobre {bg} = {ratio:.2}:1"));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// #374: los trazos del grafo usan extremos y uniones redondeados.
+#[test]
+fn i374_graph_edges_use_round_caps_and_joins() {
+    let source = include_str!("../src/components/commit_graph.rs");
+    for attr in ["stroke-linecap=\"round\"", "stroke-linejoin=\"round\""] {
+        assert!(
+            source.matches(attr).count() >= 2,
+            "faltan aristas con {attr}"
+        );
+    }
+}

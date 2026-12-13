@@ -11,6 +11,7 @@ use std::fmt::Write as _;
 use arka_contract::{EdgeKind, GraphRowDto, RefKind};
 
 pub use crate::graph_camera::Point;
+use crate::graph_geometry::{bend_for, corner_radius, elbow_path, fmt_num};
 
 /// Separación vertical entre estaciones (px del mundo).
 pub const ROW_GAP: f64 = 52.0;
@@ -36,7 +37,7 @@ pub const CHUNK: usize = 48;
 pub enum MapStyle {
     /// Octilineal (0°, 45°, 90°) con esquinas redondeadas.
     Metro,
-    /// Curvas Bézier como el Historial clásico.
+    /// Codos de radio fijo como el Historial clásico (#374).
     Topological,
 }
 
@@ -178,15 +179,6 @@ pub fn octilinear(a: Point, b: Point, bend: Bend) -> Vec<Point> {
     ]
 }
 
-fn fmt_num(v: f64) -> String {
-    let r = (v * 100.0).round() / 100.0;
-    if (r - r.round()).abs() < 1e-9 {
-        format!("{}", r.round() as i64)
-    } else {
-        format!("{r}")
-    }
-}
-
 /// Trazado SVG de una polilínea con las esquinas redondeadas (radio máximo `r`).
 pub fn rounded_path(points: &[Point], r: f64) -> String {
     let mut d = String::new();
@@ -228,25 +220,6 @@ pub fn rounded_path(points: &[Point], r: f64) -> String {
     let last = points[points.len() - 1];
     let _ = write!(d, " L{} {}", fmt_num(last.x), fmt_num(last.y));
     d
-}
-
-/// Curva Bézier del Historial clásico (modo Topológico).
-fn topological_path(a: Point, b: Point) -> String {
-    if (a.x - b.x).abs() < 1e-9 {
-        return rounded_path(&[a, b], 0.0);
-    }
-    let k = (b.y - a.y) * 0.6;
-    format!(
-        "M{} {} C{} {}, {} {}, {} {}",
-        fmt_num(a.x),
-        fmt_num(a.y),
-        fmt_num(a.x),
-        fmt_num(a.y + k),
-        fmt_num(b.x),
-        fmt_num(b.y - k),
-        fmt_num(b.x),
-        fmt_num(b.y)
-    )
 }
 
 /// Índice hash → fila.
@@ -431,7 +404,14 @@ pub fn build(rows: &[GraphRowDto], style: MapStyle) -> MetroMap {
         t.d = match style {
             MapStyle::Metro => rounded_path(&t.points, CORNER_R),
             MapStyle::Topological => match (t.points.first(), t.points.last()) {
-                (Some(&a), Some(&b)) => topological_path(a, b),
+                (Some(&a), Some(&b)) => elbow_path(
+                    a.x,
+                    a.y,
+                    b.x,
+                    b.y,
+                    corner_radius(LANE_GAP, ROW_GAP),
+                    bend_for(t.kind),
+                ),
                 _ => String::new(),
             },
         };
@@ -844,21 +824,27 @@ mod tests {
     }
 
     #[test]
-    fn f_02_5_el_modo_topologico_usa_curvas() {
+    fn i374_f_02_5_el_modo_topologico_usa_codos_de_radio_fijo() {
         let map = build(&merge_topology(), MapStyle::Topological);
         let merge = map
             .tracks
             .iter()
             .find(|t| t.kind == EdgeKind::Merge)
             .unwrap();
-        assert!(merge.d.contains('C'), "{}", merge.d);
+        // #374: codos de radio fijo (arcos `A`) como el Historial, no Bézier `C`.
+        assert!(merge.d.contains(" A"), "{}", merge.d);
+        assert!(!merge.d.contains('C'), "{}", merge.d);
         let metro = build(&merge_topology(), MapStyle::Metro);
         let merge = metro
             .tracks
             .iter()
             .find(|t| t.kind == EdgeKind::Merge)
             .unwrap();
-        assert!(!merge.d.contains('C'), "{}", merge.d);
+        assert!(
+            !merge.d.contains('C') && !merge.d.contains(" A"),
+            "{}",
+            merge.d
+        );
     }
 
     #[test]
