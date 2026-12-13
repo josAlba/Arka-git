@@ -21,7 +21,7 @@ use crate::version_control::domain::{
 /// Una referencia segura (no vacía y que no pueda interpretarse como una opción).
 pub(super) fn reference<'a>(raw: &'a str, code: &str, message: &str) -> AppResult<&'a str> {
     let value = raw.trim();
-    if value.is_empty() || raw.starts_with('-') {
+    if value.is_empty() || value.starts_with('-') {
         fail(code, message)
     } else {
         Ok(value)
@@ -527,6 +527,71 @@ mod tests {
 
     fn base_integration() -> Arc<FakeIntegration> {
         Arc::new(FakeIntegration::default())
+    }
+
+    #[test]
+    fn f_06_rechaza_opciones_con_espacios_en_todas_las_operaciones() {
+        let git = base_integration();
+        let wt = Arc::new(FakeWorkingTree::new());
+        for option in [" -f", "\t--force", "\n--hard"] {
+            let merge = Merge {
+                repo: "/r".into(),
+                source: option.into(),
+                target: "main".into(),
+                strategy: MergeStrategyDto::NoFf,
+            };
+            let handler =
+                MergeHandler::new(git.clone(), wt.clone(), Arc::new(FakeBranches::default()));
+            assert_eq!(
+                run(&handler, merge).unwrap_err().code,
+                "merge.invalid-source"
+            );
+            let rebase = Rebase {
+                repo: "/r".into(),
+                upstream: option.into(),
+                plan: vec![],
+            };
+            assert_eq!(
+                run(&RebaseHandler::new(git.clone(), wt.clone()), rebase)
+                    .unwrap_err()
+                    .code,
+                "rebase.invalid-upstream"
+            );
+            let pick = CherryPick {
+                repo: "/r".into(),
+                hashes: vec![option.into()],
+                no_commit: false,
+            };
+            assert_eq!(
+                run(&CherryPickHandler::new(git.clone(), wt.clone()), pick)
+                    .unwrap_err()
+                    .code,
+                "integration.invalid-hash"
+            );
+            let revert = Revert {
+                repo: "/r".into(),
+                hashes: vec![option.into()],
+                no_commit: false,
+                message: None,
+            };
+            assert_eq!(
+                run(&RevertHandler::new(git.clone(), wt.clone()), revert)
+                    .unwrap_err()
+                    .code,
+                "integration.invalid-hash"
+            );
+            let reset = Reset {
+                repo: "/r".into(),
+                target: option.into(),
+                kind: ResetKindDto::Soft,
+            };
+            assert_eq!(
+                run(&ResetHandler::new(git.clone(), wt.clone()), reset)
+                    .unwrap_err()
+                    .code,
+                "reset.invalid-target"
+            );
+        }
     }
 
     #[test]
