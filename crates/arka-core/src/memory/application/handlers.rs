@@ -30,7 +30,7 @@ use crate::memory::domain::types::{Confidence, IndexMeta, Node, Snapshot, Symbol
 use crate::shared::{AppResult, Ctx, DomainError};
 
 /// F-21.2: versión de esquema que entiende este núcleo.
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 4;
 
 /// Servicio de contexto compartido por IPC y MCP.
 pub struct MemoryService {
