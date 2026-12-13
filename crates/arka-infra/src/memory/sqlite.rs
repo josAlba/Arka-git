@@ -280,19 +280,29 @@ impl SqliteMemoryStore {
             fs::create_dir_all(parent).map_err(|e| io_err("crear carpeta del índice", e))?;
             restrict(parent, 0o700);
         }
-        let conn = Connection::open(&path).map_err(|e| db_err("abrir índice", e))?;
+        let mut conn = Connection::open(&path).map_err(|e| db_err("abrir índice", e))?;
         restrict(&path, 0o600);
         conn.busy_timeout(Duration::from_millis(5_000))
             .map_err(|e| db_err("busy_timeout", e))?;
         let _ = conn.pragma_update(None, "journal_mode", "WAL");
         let _ = conn.pragma_update(None, "synchronous", "NORMAL");
         let _ = conn.pragma_update(None, "foreign_keys", "ON");
-        Self::migrate(&conn)?;
+        Self::migrate(&mut conn)?;
         Ok((id, path, conn))
     }
 
-    fn migrate(conn: &Connection) -> AppResult<()> {
+    fn migrate(conn: &mut Connection) -> AppResult<()> {
         let version: i64 = conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .map_err(|e| db_err("leer user_version", e))?;
+        if version == SCHEMA_VERSION {
+            return Ok(());
+        }
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|e| db_err("iniciar migración", e))?;
+        // Otro proceso puede haber migrado la base mientras esperábamos el bloqueo.
+        let version: i64 = tx
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .map_err(|e| db_err("leer user_version", e))?;
         if version > SCHEMA_VERSION {
@@ -302,9 +312,8 @@ impl SqliteMemoryStore {
             ));
         }
         if version == 0 {
-            conn.execute_batch(
-                "BEGIN;
-                 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
                  CREATE TABLE IF NOT EXISTS revisions(
                     rev TEXT NOT NULL,
                     worktree_id TEXT NOT NULL,
@@ -354,19 +363,14 @@ impl SqliteMemoryStore {
                     worktree_id TEXT NOT NULL,
                     PRIMARY KEY(node, fact, worktree_id)
                  );
-                 PRAGMA user_version=1;
-                 COMMIT;",
+                  PRAGMA user_version=1;",
             )
             .map_err(|e| db_err("migrar índice", e))?;
         }
-        let version: i64 = conn
-            .pragma_query_value(None, "user_version", |r| r.get(0))
-            .map_err(|e| db_err("leer user_version", e))?;
         if version < 2 {
             // v2: búsqueda de texto completo (FTS5) sin tocar el esquema base.
-            conn.execute_batch(
-                "BEGIN;
-                 CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts USING fts5(
+            tx.execute_batch(
+                "CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts USING fts5(
                     id UNINDEXED,
                     worktree_id UNINDEXED,
                     label,
@@ -377,16 +381,14 @@ impl SqliteMemoryStore {
                  INSERT INTO nodes_fts(id, worktree_id, label, path, module)
                     SELECT id, worktree_id, label, path, module FROM nodes
                     WHERE id NOT IN (SELECT id FROM nodes_fts);
-                 PRAGMA user_version=2;
-                 COMMIT;",
+                  PRAGMA user_version=2;",
             )
             .map_err(|e| db_err("migrar FTS5", e))?;
         }
         if version < 3 {
             // v3 (F-21.33): notas de commits de la IA. Por repositorio, no por worktree.
-            conn.execute_batch(
-                "BEGIN;
-                 CREATE TABLE IF NOT EXISTS commit_insights(
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS commit_insights(
                     sha TEXT PRIMARY KEY,
                     date TEXT NOT NULL,
                     reviewed_at TEXT NOT NULL,
@@ -399,12 +401,33 @@ impl SqliteMemoryStore {
                     PRIMARY KEY(sha, path)
                  );
                  CREATE INDEX IF NOT EXISTS commit_insight_paths_path ON commit_insight_paths(path);
-                 PRAGMA user_version=3;
-                 COMMIT;",
+                  PRAGMA user_version=3;",
             )
             .map_err(|e| db_err("migrar notas de commits", e))?;
         }
-        Ok(())
+        if version < 4 {
+            tx.execute_batch(
+                "ALTER TABLE nodes RENAME TO nodes_v3;
+                 CREATE TABLE nodes(
+                    id TEXT NOT NULL, kind TEXT NOT NULL, label TEXT NOT NULL, path TEXT NOT NULL,
+                    start_line INTEGER NOT NULL, end_line INTEGER NOT NULL, rev TEXT NOT NULL,
+                    worktree_id TEXT NOT NULL, module TEXT NOT NULL, confidence TEXT NOT NULL,
+                    token_estimate INTEGER NOT NULL, attrs_json TEXT NOT NULL,
+                    PRIMARY KEY(worktree_id, id)
+                 );
+                 INSERT INTO nodes SELECT id,kind,label,path,start_line,end_line,rev,worktree_id,
+                    module,confidence,token_estimate,attrs_json FROM nodes_v3;
+                 DROP TABLE nodes_v3;
+                 CREATE INDEX nodes_label ON nodes(label COLLATE NOCASE);
+                 CREATE INDEX nodes_path ON nodes(path);
+                 DELETE FROM nodes_fts;
+                 INSERT INTO nodes_fts(id,worktree_id,label,path,module)
+                    SELECT id,worktree_id,label,path,module FROM nodes;
+                 PRAGMA user_version=4;",
+            )
+            .map_err(|e| db_err("separar nodos por worktree", e))?;
+        }
+        tx.commit().map_err(|e| db_err("confirmar migración", e))
     }
 
     fn file_size(path: &Path) -> u64 {
@@ -649,8 +672,8 @@ impl MemoryStore for SqliteMemoryStore {
                 ..Default::default()
             });
         }
-        let conn = Connection::open(&path).map_err(|e| db_err("abrir índice", e))?;
-        Self::migrate(&conn)?;
+        let mut conn = Connection::open(&path).map_err(|e| db_err("abrir índice", e))?;
+        Self::migrate(&mut conn)?;
         let indexed_rev = conn
             .query_row(
                 "SELECT value FROM meta WHERE key=?1",
@@ -733,9 +756,6 @@ impl MemoryStore for SqliteMemoryStore {
             let mut stmt = tx
                 .prepare("INSERT OR REPLACE INTO nodes(id,kind,label,path,start_line,end_line,rev,worktree_id,module,confidence,token_estimate,attrs_json) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)")
                 .map_err(|e| db_err("preparar nodos", e))?;
-            let mut fts = tx
-                .prepare("INSERT INTO nodes_fts(id,worktree_id,label,path,module) VALUES(?1,?2,?3,?4,?5)")
-                .map_err(|e| db_err("preparar fts", e))?;
             for n in &snapshot.nodes {
                 stmt.execute(params![
                     n.id,
@@ -752,10 +772,14 @@ impl MemoryStore for SqliteMemoryStore {
                     serde_json::to_string(&n.attrs).unwrap_or_default(),
                 ])
                 .map_err(|e| db_err("insertar nodo", e))?;
-                fts.execute(params![n.id, wt, n.label, n.path, n.module])
-                    .map_err(|e| db_err("insertar fts", e))?;
             }
         }
+        tx.execute(
+            "INSERT INTO nodes_fts(id,worktree_id,label,path,module)
+             SELECT id,worktree_id,label,path,module FROM nodes WHERE worktree_id=?1",
+            params![wt],
+        )
+        .map_err(|e| db_err("insertar fts", e))?;
         {
             let mut stmt = tx
                 .prepare("INSERT OR REPLACE INTO edges(src,dst,kind,confidence,weight,worktree_id) VALUES(?1,?2,?3,?4,?5,?6)")
@@ -851,7 +875,7 @@ impl MemoryStore for SqliteMemoryStore {
         let mut use_fts = !fts_query.is_empty();
         let mut total: i64 = if use_fts {
             conn.query_row(
-                "SELECT COUNT(*) FROM nodes n JOIN nodes_fts f ON f.id=n.id
+                "SELECT COUNT(*) FROM nodes n JOIN nodes_fts f USING (worktree_id,id)
                  WHERE f.worktree_id=?1 AND nodes_fts MATCH ?2",
                 params![wt, fts_query],
                 |r| r.get(0),
@@ -876,14 +900,14 @@ impl MemoryStore for SqliteMemoryStore {
         }
         let sql = if use_fts {
             "SELECT n.id,n.kind,n.label,n.path,n.start_line,n.end_line,n.rev,n.module,n.confidence,n.token_estimate,n.attrs_json
-             FROM nodes n JOIN nodes_fts f ON f.id=n.id
+             FROM nodes n JOIN nodes_fts f USING (worktree_id,id)
              WHERE f.worktree_id=?1 AND nodes_fts MATCH ?2
              ORDER BY bm25(nodes_fts), n.label COLLATE NOCASE, n.id
              LIMIT ?3 OFFSET ?4"
         } else {
             "SELECT id,kind,label,path,start_line,end_line,rev,module,confidence,token_estimate,attrs_json
              FROM nodes WHERE worktree_id=?1 AND (label LIKE ?2 ESCAPE '\\' OR path LIKE ?2 ESCAPE '\\')
-             ORDER BY (SELECT COUNT(*) FROM edges e WHERE e.dst=nodes.id AND e.kind IN ('calls','uses')) DESC,
+              ORDER BY (SELECT COUNT(*) FROM edges e WHERE e.worktree_id=?1 AND e.dst=nodes.id AND e.kind IN ('calls','uses')) DESC,
                       label COLLATE NOCASE, id
              LIMIT ?3 OFFSET ?4"
         };
@@ -918,15 +942,15 @@ impl MemoryStore for SqliteMemoryStore {
             .map(|node| {
                 let consumers: i64 = conn
                     .query_row(
-                        "SELECT COUNT(*) FROM edges WHERE dst=?1 AND kind IN ('calls','uses')",
-                        params![node.id],
+                         "SELECT COUNT(*) FROM edges WHERE dst=?1 AND worktree_id=?2 AND kind IN ('calls','uses')",
+                         params![node.id, wt],
                         |r| r.get(0),
                     )
                     .unwrap_or(0);
                 let tests: i64 = conn
                     .query_row(
-                        "SELECT COUNT(*) FROM edges WHERE dst=?1 AND kind='tests'",
-                        params![node.id],
+                         "SELECT COUNT(*) FROM edges WHERE dst=?1 AND worktree_id=?2 AND kind='tests'",
+                         params![node.id, wt],
                         |r| r.get(0),
                     )
                     .unwrap_or(0);
@@ -1054,8 +1078,8 @@ impl MemoryStore for SqliteMemoryStore {
         let id = self.repo_id(repo)?;
         let path = self.index_path(&id);
         if path.exists() {
-            let conn = Connection::open(&path).map_err(|e| db_err("abrir índice", e))?;
-            Self::migrate(&conn)?;
+            let mut conn = Connection::open(&path).map_err(|e| db_err("abrir índice", e))?;
+            Self::migrate(&mut conn)?;
             let _ = conn.pragma_update(None, "wal_checkpoint", "TRUNCATE");
             let _ = conn.execute_batch("VACUUM;");
         }
@@ -1508,17 +1532,57 @@ mod tests {
         assert_eq!(id_a, id_b);
         store.save_snapshot(&a, &snapshot("r-main")).await.unwrap();
         store.save_snapshot(&b, &snapshot("r-wt")).await.unwrap();
-        assert_eq!(
-            store.load_snapshot(&a, None).await.unwrap().unwrap().rev,
-            "r-main"
-        );
-        assert_eq!(
-            store.load_snapshot(&b, None).await.unwrap().unwrap().rev,
-            "r-wt"
-        );
+        store.save_snapshot(&b, &snapshot("r-wt2")).await.unwrap();
+        for (path, rev) in [(&a, "r-main"), (&b, "r-wt2")] {
+            let loaded = store.load_snapshot(path, None).await.unwrap().unwrap();
+            assert_eq!(loaded.rev, rev);
+            assert_eq!(loaded.nodes.len(), 1);
+            assert_eq!(loaded.nodes[0].rev, rev);
+            let page = store.search(path, "foo", 10, None).await.unwrap();
+            assert_eq!(page.total, 1);
+            assert_eq!(page.hits.len(), 1);
+            assert_eq!(page.hits[0].node.rev, rev);
+            assert_eq!(page.hits[0].consumers, 1);
+        }
         // La misma identidad resuelve el índice compartido sin duplicar la base.
         let id = store.repo_id(&a).unwrap();
         assert!(store.index_path(&id).exists());
+    }
+
+    #[test]
+    fn f_21_2_migra_v3_conservando_nodos_y_reconstruyendo_fts() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE nodes(id TEXT PRIMARY KEY, kind TEXT, label TEXT, path TEXT,
+                start_line INTEGER, end_line INTEGER, rev TEXT, worktree_id TEXT, module TEXT,
+                confidence TEXT, token_estimate INTEGER, attrs_json TEXT);
+             CREATE VIRTUAL TABLE nodes_fts USING fts5(id UNINDEXED, worktree_id UNINDEXED, label, path, module);
+             INSERT INTO nodes VALUES('n','function','foo','a.rs',1,2,'r','wt','src','extracted',5,'{}');
+             INSERT INTO nodes_fts VALUES('n','antiguo','foo','a.rs','src');
+             PRAGMA user_version=3;",
+        )
+        .unwrap();
+        SqliteMemoryStore::migrate(&mut conn).unwrap();
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, 4);
+        let rows: Vec<String> = conn
+            .prepare("SELECT worktree_id FROM nodes_fts WHERE nodes_fts MATCH 'foo'")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(rows, ["wt"]);
+        let rev: String = conn
+            .query_row(
+                "SELECT rev FROM nodes WHERE worktree_id='wt' AND id='n'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(rev, "r");
     }
 
     #[test]
