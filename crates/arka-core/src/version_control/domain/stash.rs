@@ -13,6 +13,8 @@ pub struct StashEntry {
     pub branch: Option<String>,
     /// Fecha ISO 8601.
     pub date: String,
+    /// #364: commit sobre el que se creó (primer padre del commit del stash).
+    pub base: Option<String>,
 }
 
 /// `WIP on <rama>: <hash> <mensaje>` u `On <rama>: <mensaje>` → (rama, mensaje).
@@ -46,7 +48,8 @@ fn parse_index(reference: &str) -> Option<u32> {
         .and_then(|n| n.parse().ok())
 }
 
-/// Parsea la salida de `git stash list --format=%gd%x1f%H%x1f%ci%x1f%gs`.
+/// Parsea la salida de `git stash list --format=%gd%x1f%H%x1f%ci%x1f%gs%x1f%P` (#364: los padres
+/// van al final; sin ellos no hay base).
 pub fn parse_stash_list(stdout: &str) -> Vec<StashEntry> {
     stdout
         .lines()
@@ -57,6 +60,10 @@ pub fn parse_stash_list(stdout: &str) -> Vec<StashEntry> {
             let commit = fields.next().unwrap_or_default().trim().to_string();
             let date = fields.next().unwrap_or_default().trim().to_string();
             let subject = fields.next().unwrap_or_default();
+            let base = fields
+                .next()
+                .and_then(|parents| parents.split_whitespace().next())
+                .map(str::to_string);
             let index = parse_index(reference)?;
             let (branch, message) = parse_stash_subject(subject);
             Some(StashEntry {
@@ -65,6 +72,7 @@ pub fn parse_stash_list(stdout: &str) -> Vec<StashEntry> {
                 message,
                 branch,
                 date,
+                base,
             })
         })
         .collect()
@@ -100,6 +108,23 @@ mod tests {
         assert_eq!(got[0].message, "sin rama");
         assert_eq!(got[1].branch, None);
         assert_eq!(got[1].message, "texto libre");
+    }
+
+    #[test]
+    fn i364_el_primer_padre_es_el_commit_base() {
+        let got = parse_stash_list(
+            "stash@{0}\x1fabc\x1f2026-12-01\x1fWIP on main: 1234abc x\x1fbase111 idx222 unt333\n\
+             stash@{1}\x1fdef\x1f2026-12-01\x1fOn main: y\x1f\n",
+        );
+        assert_eq!(got[0].base.as_deref(), Some("base111"));
+        assert_eq!(got[1].base, None, "sin padres no hay base");
+    }
+
+    #[test]
+    fn i364_formato_antiguo_sin_padres() {
+        let got = parse_stash_list("stash@{0}\x1fabc\x1f2026-12-01\x1fOn main: y");
+        assert_eq!(got[0].base, None);
+        assert_eq!(got[0].message, "y");
     }
 
     #[test]

@@ -161,7 +161,7 @@ test.describe('F-29 E2E · Hooks de git', () => {
     // Aviso en el formulario: el pre-commit se ejecutará al hacer commit.
     await expect(page.locator('.commit-hooks-notice')).toContainText('pre-commit');
 
-    await page.locator('.commit-box input.input').first().fill('feat: algo');
+    await page.locator('.commit-box .commit-card-summary').first().fill('feat: algo');
     await page.locator('.commit-box button.btn.primary').click();
 
     const panel = page.getByRole('dialog');
@@ -195,7 +195,7 @@ test.describe('F-29 E2E · Hooks de git', () => {
     await expect(submit).toContainText('Commit (1)');
     await expect(form.locator('.commit-form-hint')).toHaveText('Escribe un resumen');
 
-    await form.locator('input.input').first().fill('feat: algo');
+    await form.locator('.commit-card-summary').first().fill('feat: algo');
     await expect(form.locator('.counter')).toHaveText('10/72');
     await expect(submit).toBeEnabled();
     await expect(form.locator('.commit-form-hint')).toBeEmpty();

@@ -7,6 +7,7 @@ use wasm_bindgen::JsCast;
 use arka_contract::ErrorDto;
 
 use crate::a11y;
+use crate::dialog_kind::DialogKind;
 use crate::format::{hash_color, initials, lane_color};
 use crate::git_errors::{explain_git_error, technical_detail};
 use crate::gravatar::gravatar_url;
@@ -22,9 +23,18 @@ pub fn Dialog(
     #[prop(optional)] subtitle: Option<Children>,
     #[prop(optional)] footer: Option<Children>,
     #[prop(optional)] width: Option<u32>,
+    /// #363: variante (info, confirmación o peligro).
+    #[prop(optional)]
+    kind: DialogKind,
+    /// #363: icono de la cabecera (por defecto, el de la variante).
+    #[prop(optional)]
+    icon: Option<&'static str>,
 ) -> impl IntoView {
     let dialog_ref = NodeRef::<leptos::html::Div>::new();
     let title_id = a11y::unique_id("dialog-title");
+    let head_icon = icon.or(kind.icon());
+    // La × solo si no hay pie: con pie ya existe «Cerrar»/«Cancelar» y serían dos controles iguales.
+    let corner_close = footer.is_none();
     let previous = a11y::active_element();
     let handle = window_event_listener(ev::keydown, move |e| {
         let container = dialog_ref
@@ -37,7 +47,17 @@ pub fn Dialog(
             .get()
             .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok())
         {
-            a11y::focus_initial(&el);
+            // #363: en un diálogo destructivo el foco empieza en «Cancelar».
+            let preferred = kind
+                .initial_focus()
+                .and_then(|selector| el.query_selector(selector).ok().flatten())
+                .and_then(|target| target.dyn_into::<web_sys::HtmlElement>().ok());
+            match preferred {
+                Some(target) => {
+                    let _ = target.focus();
+                }
+                None => a11y::focus_initial(&el),
+            }
         }
     });
     on_cleanup(move || {
@@ -55,7 +75,7 @@ pub fn Dialog(
             }
         >
             <div
-                class="dialog"
+                class=kind.class()
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby=title_id.clone()
@@ -63,12 +83,36 @@ pub fn Dialog(
                 node_ref=dialog_ref
                 style=style
             >
-                <header>
-                    <h2 id=title_id.clone()>{move || title.get()}</h2>
-                    {subtitle.map(|s| s())}
+                <header class:with-icon=head_icon.is_some()>
+                    {head_icon
+                        .map(|name| {
+                            view! {
+                                <span class="dialog-head-icon" aria-hidden="true">
+                                    <Icon name=name />
+                                </span>
+                            }
+                        })}
+                    <div class="dialog-head-text">
+                        <h2 id=title_id.clone()>{move || title.get()}</h2>
+                        {subtitle.map(|s| s())}
+                    </div>
                 </header>
                 <div class="body">{children()}</div>
                 {footer.map(|f| view! { <footer>{f()}</footer> })}
+                // Al final del DOM para no robar el foco inicial; se ve en la esquina.
+                {corner_close
+                    .then(|| {
+                        view! {
+                            <button
+                                class="dialog-x"
+                                type="button"
+                                aria-label=move || t("common.close")
+                                on:click=move |_| on_close.run(())
+                            >
+                                <Icon name="close" />
+                            </button>
+                        }
+                    })}
             </div>
         </div>
     }
@@ -171,7 +215,7 @@ pub fn Wizard(
         })
     };
     view! {
-        <WizardShell title=title on_close=close steps=steps_view footer=footer>
+        <WizardShell title=title on_close=close steps=steps_view footer=footer danger=next_danger>
             {children()}
         </WizardShell>
     }
@@ -184,6 +228,9 @@ fn WizardShell<S, F, FV>(
     #[prop(into)] on_close: Callback<()>,
     steps: S,
     footer: F,
+    /// #363: acento de peligro cuando el paso confirma una acción destructiva.
+    #[prop(optional, into)]
+    danger: Signal<bool>,
     children: Children,
 ) -> impl IntoView
 where
@@ -222,7 +269,8 @@ where
             }
         >
             <div
-                class="dialog"
+                class="dialog wizard-dialog"
+                class:dialog-danger=move || danger.get()
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby=title_id.clone()

@@ -768,7 +768,9 @@ impl Handler<Commit> for CommitHandler {
                 "No hay cambios en staged para hacer commit",
             );
         }
-        self.wt.commit(&p.repo, &message.to_string(), p.amend).await
+        self.wt
+            .commit(&p.repo, &message.to_string(), p.amend, p.no_verify)
+            .await
     }
 }
 
@@ -956,6 +958,7 @@ impl Handler<VcStashes> for StashesQueryHandler {
                 message: s.message,
                 branch: s.branch,
                 date: s.date,
+                base: s.base,
             })
             .collect())
     }
@@ -1531,6 +1534,7 @@ mod tests {
             summary: summary.into(),
             body: body.into(),
             amend,
+            no_verify: false,
         }
     }
 
@@ -2202,6 +2206,35 @@ mod tests {
             *wt.commits.lock().unwrap(),
             vec![("feat: x\n\ndetalle".to_string(), false)]
         );
+    }
+
+    #[test]
+    fn i362_saltar_hooks_llega_al_puerto() {
+        let wt = Arc::new(FakeWorkingTree::new());
+        wt.current.lock().unwrap().files =
+            vec![file("a", FileState::Modified, FileState::Unmodified)];
+        let mut msg = commit("feat: x", "", false);
+        msg.no_verify = true;
+        run(&CommitHandler::new(wt.clone()), msg).unwrap();
+        assert!(
+            wt.calls
+                .lock()
+                .unwrap()
+                .contains(&"commit-no-verify:".to_string())
+        );
+        run(
+            &CommitHandler::new(wt.clone()),
+            commit("feat: y", "", false),
+        )
+        .unwrap();
+        let skips = wt
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| c.starts_with("commit-no-verify"))
+            .count();
+        assert_eq!(skips, 1, "sin la casilla no se salta ningún hook");
     }
 
     #[test]
@@ -3029,6 +3062,7 @@ mod tests {
             message: "wip".into(),
             branch: Some("main".into()),
             date: "2026-12-01T10:00:00+01:00".into(),
+            base: None,
         });
         run(
             &StashPopHandler::new(stashes.clone()),
@@ -3100,6 +3134,7 @@ mod tests {
             message: "wip".into(),
             branch: Some("main".into()),
             date: "2026-12-01T10:00:00+01:00".into(),
+            base: Some("base1".into()),
         });
         let out = run(
             &StashesQueryHandler::new(fake),
@@ -3110,6 +3145,11 @@ mod tests {
         assert_eq!(out[0].index, 2);
         assert_eq!(out[0].message, "wip");
         assert_eq!(out[0].branch.as_deref(), Some("main"));
+        assert_eq!(
+            out[0].base.as_deref(),
+            Some("base1"),
+            "#364: base para el grafo"
+        );
     }
 
     #[test]
@@ -3125,6 +3165,7 @@ mod tests {
                 message: format!("wip {index}"),
                 branch: Some("main".into()),
                 date: "2026-12-01T10:00:00+01:00".into(),
+                base: None,
             });
         }
         assert_eq!(
@@ -3212,6 +3253,7 @@ mod tests {
             message: "wip".into(),
             branch: Some("main".into()),
             date: "2026-12-01T10:00:00+01:00".into(),
+            base: None,
         });
         let e = run(
             &StashDropHandler::new(fake.clone()),
@@ -3237,6 +3279,7 @@ mod tests {
             message: "wip".into(),
             branch: Some("main".into()),
             date: "2026-12-01T10:00:00+01:00".into(),
+            base: None,
         });
         let out = run(
             &StashApplyHandler::new(fake),

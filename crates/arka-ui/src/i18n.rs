@@ -1618,11 +1618,6 @@ pub const DICT: &[Entry] = &[
         "Resolve all with AI"
     ),
     entry!(
-        "changes.summary",
-        "Resumen (obligatorio)",
-        "Summary (required)"
-    ),
-    entry!(
         "changes.summary_placeholder",
         "Resumen del commit",
         "Commit summary"
@@ -1631,11 +1626,6 @@ pub const DICT: &[Entry] = &[
         "changes.summary_hint",
         "Recomendado: 72 caracteres como máximo",
         "Recommended: 72 characters max"
-    ),
-    entry!(
-        "changes.body_placeholder",
-        "Descripción (opcional): qué cambia y por qué",
-        "Description (optional): what changes and why"
     ),
     entry!(
         "changes.body_label",
@@ -1651,6 +1641,36 @@ pub const DICT: &[Entry] = &[
     entry!("changes.commit", "Commit", "Commit"),
     entry!("changes.commit_count", "Commit ({n})", "Commit ({n})"),
     entry!("changes.amend", "Corregir último", "Amend last"),
+    entry!(
+        "changes.summary_short",
+        "Resumen del commit",
+        "Commit summary"
+    ),
+    entry!(
+        "changes.body_short",
+        "Descripción (opcional)",
+        "Description (optional)"
+    ),
+    entry!("changes.files_one", "{n} archivo", "{n} file"),
+    entry!("changes.files_many", "{n} archivos", "{n} files"),
+    entry!(
+        "changes.push_after",
+        "Publicar tras el commit",
+        "Push after commit"
+    ),
+    entry!(
+        "changes.push_after_hint",
+        "Publica la rama al terminar el commit, como el botón «Publicar» (no tras corregir el último)",
+        "Push the branch after committing, like the Push button (not after amending)"
+    ),
+    entry!("changes.skip_hooks", "Saltar hooks", "Skip hooks"),
+    entry!(
+        "changes.skip_hooks_hint",
+        "No ejecuta los hooks pre-commit y commit-msg (git commit --no-verify)",
+        "Don't run the pre-commit and commit-msg hooks (git commit --no-verify)"
+    ),
+    entry!("changed_files.changed_one", "{n} cambio", "{n} change"),
+    entry!("changed_files.changed_many", "{n} cambios", "{n} changes"),
     entry!(
         "changes.amend_hint",
         "Corregir el último commit (git commit --amend)",
@@ -3664,6 +3684,12 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("commit_graph.remote_only", "↓ en remoto", "↓ on remote"),
     entry!("diff_view.loading", "Cargando diff…", "Loading diff…"),
+    entry!("file_stage.back", "Historial", "History"),
+    entry!("file_stage.mode", "Presentación del diff", "Diff layout"),
+    entry!("file_stage.unified", "Unificado", "Unified"),
+    entry!("file_stage.split", "Dividido", "Split"),
+    entry!("file_stage.previous", "Archivo anterior", "Previous file"),
+    entry!("file_stage.next", "Archivo siguiente", "Next file"),
     entry!(
         "diff_view.select_file",
         "Selecciona un archivo para ver sus cambios",
@@ -6788,6 +6814,96 @@ pub const DICT: &[Entry] = &[
         "Available drives"
     ),
     entry!("stashes.title", "Stashes", "Stashes"),
+    entry!("stashes.reveal", "Ver en el historial", "Show in history"),
+    entry!(
+        "shortcuts.add_repository",
+        "Añadir repositorio",
+        "Add repository"
+    ),
+    entry!(
+        "add_repo.recents",
+        "Recientes sin abrir",
+        "Recent, not open"
+    ),
+    entry!(
+        "palette.show_in_graph",
+        "Mostrar solo estos en el grafo · {n} commits",
+        "Show only these in the graph · {n} commits"
+    ),
+    entry!("palette.section_filter", "Filtro", "Filter"),
+    entry!(
+        "palette.commits_found_one",
+        "{n} commit en el historial",
+        "{n} commit in history"
+    ),
+    entry!(
+        "palette.commits_found_many",
+        "{n} commits en el historial",
+        "{n} commits in history"
+    ),
+    entry!(
+        "palette.chip_remove",
+        "Quitar filtro {label}",
+        "Remove filter {label}"
+    ),
+    entry!(
+        "palette.chip_edit",
+        "Editar filtro {label}",
+        "Edit filter {label}"
+    ),
+    entry!(
+        "palette.chips_hint",
+        "autor: · ruta: · rama: · hash: · mensaje: filtran commits",
+        "author: · path: · branch: · hash: · msg: filter commits"
+    ),
+    entry!(
+        "palette.searching",
+        "Buscando commits…",
+        "Searching commits…"
+    ),
+    entry!(
+        "app.add_repository",
+        "Añadir repositorio (abrir, clonar o crear)",
+        "Add repository (open, clone or create)"
+    ),
+    entry!(
+        "tab_status.attention",
+        "Conflictos u operación a medias",
+        "Conflicts or operation in progress"
+    ),
+    entry!(
+        "tab_status.behind_one",
+        "{n} commit para traer",
+        "{n} commit to pull"
+    ),
+    entry!(
+        "tab_status.behind_many",
+        "{n} commits para traer",
+        "{n} commits to pull"
+    ),
+    entry!(
+        "tab_status.ahead_one",
+        "{n} commit por publicar",
+        "{n} commit to push"
+    ),
+    entry!(
+        "tab_status.ahead_many",
+        "{n} commits por publicar",
+        "{n} commits to push"
+    ),
+    entry!(
+        "tab_status.dirty",
+        "Cambios sin commit",
+        "Uncommitted changes"
+    ),
+    entry!(
+        "tab_status.clean",
+        "Limpio y al día",
+        "Clean and up to date"
+    ),
+    entry!("stash_bar.apply", "Aplicar", "Apply"),
+    entry!("stash_bar.pop", "Aplicar y borrar", "Pop"),
+    entry!("stash_bar.drop", "Borrar", "Drop"),
     entry!("stashes.create", "Crear stash", "Create stash"),
     entry!("stashes.save_title", "Guardar en stash", "Save to stash"),
     entry!("stashes.save", "Guardar cambios", "Save changes"),
@@ -8241,13 +8357,9 @@ pub const DICT: &[Entry] = &[
         "No hay cambios pendientes",
         "No pending changes"
     ),
-    entry!(
-        "changed_files.bulk_aria",
-        "Acciones sobre todos los archivos",
-        "Actions on all files"
-    ),
     entry!("changed_files.prepare_all", "Preparar todo", "Stage all"),
     entry!("changed_files.unstage_all", "Quitar todo", "Unstage all"),
+    entry!("changed_files.discard_all", "Descartar todo", "Discard all"),
     entry!(
         "changed_files.actions_aria",
         "Acciones para {path}",

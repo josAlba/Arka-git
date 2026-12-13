@@ -18,17 +18,18 @@ use arka_contract::{Commit, GenerateCommitMessage, HooksDto, StatusDto, VcHooks}
 use leptos::html::Input;
 use leptos::prelude::*;
 
+use crate::action_tone::Tone;
 use crate::commit_form::{
-    CommitState, ai_hint, commit_block, commit_label, is_submit_shortcut, summary_counter,
+    CommitState, ai_hint, commit_block, commit_label, is_submit_shortcut, push_after_commit,
+    summary_counter,
 };
 use crate::components::model_switcher::ModelSwitcher;
-use crate::components::ui::Toggle;
 use crate::format::commit_form_hooks;
-use crate::i18n::{t, tf};
+use crate::i18n::{t, tf, tp};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::screens::changes_view::IdentityChip;
-use crate::store::{RepoView, Store};
+use crate::store::{RepoCommand, RepoView, Store};
 use crate::util::{spawn, use_async};
 
 /// Id de la pista del botón Commit. Solo hay un formulario montado a la vez (Cambios e
@@ -91,6 +92,9 @@ pub fn CommitForm(
     let body = RwSignal::new(String::new());
     let summary_ref = NodeRef::<Input>::new();
     let amend = RwSignal::new(false);
+    // #362: opciones del pie. «Push tras commit» se recuerda por pestaña mientras dure la sesión.
+    let push_after = store.push_after_commit(&tab);
+    let skip_hooks = RwSignal::new(false);
     let busy = RwSignal::new(false);
     let ai_running = RwSignal::new(false);
     let ai_raw = RwSignal::new(String::new());
@@ -166,6 +170,7 @@ pub fn CommitForm(
 
     // F-29.2: «Reintentar» del panel del hook repite el commit con el formulario actual.
     let retry_commit = StoredValue::new(None::<Callback<()>>);
+    let tab_for_push = StoredValue::new(tab.clone());
     let commit = move || {
         if block().is_some() || busy.get_untracked() {
             return;
@@ -176,8 +181,11 @@ pub fn CommitForm(
             summary: summary.get_untracked(),
             body: body.get_untracked(),
             amend: amend.get_untracked(),
+            no_verify: skip_hooks.get_untracked(),
         };
         let was_amend = msg.amend;
+        let push = push_after_commit(push_after.get_untracked(), was_amend);
+        let tab = tab_for_push.get_value();
         let text = msg.summary.clone();
         spawn(async move {
             match call(msg).await {
@@ -194,7 +202,12 @@ pub fn CommitForm(
                     summary.try_set(String::new());
                     body.try_set(String::new());
                     amend.try_set(false);
+                    skip_hooks.try_set(false);
                     on_committed.run(());
+                    // #362: mismas reglas que el botón «Publicar» de la barra.
+                    if push {
+                        store.send_repo_command(&tab, RepoCommand::Push);
+                    }
                 }
                 Err(e) => {
                     store.report_retry(&e, &t("changes.commit_failed"), retry_commit.get_value())
@@ -213,100 +226,126 @@ pub fn CommitForm(
 
     view! {
         <section class=format!("commit-box commit-form {class}") aria-label=move || t("changes.commit")>
-            <div class="commit-form-head">
-                <IdentityChip repo=path.get_value() />
-                <span class="grow"></span>
-                <span title=move || t("changes.amend_hint")>
-                    <Toggle checked=amend on_change=move |v| amend.set(v) label=move || t("changes.amend") />
-                </span>
-            </div>
             <CommitHooksNotice repo=path.get_value() tab=tab.clone() />
-            <div class="row commit-form-summary">
-                <input
-                    node_ref=summary_ref
-                    class="input"
-                    placeholder=move || if ai_running.get() { t("changes.ai_writing") } else { t("changes.summary") }
-                    prop:value=move || summary.get()
-                    on:input=move |e| summary.set(event_target_value(&e))
-                    on:keydown=on_key
-                    aria-label=move || t("changes.summary_placeholder")
-                />
-                {move || {
-                    let counter = summary.with(|s| summary_counter(s));
-                    view! {
-                        <span
-                            class=if counter.over { "counter over" } else { "counter" }
-                            title=move || t("changes.summary_hint")
-                        >
-                            {counter.text}
-                        </span>
-                    }
-                }}
-            </div>
-            <textarea
-                class="textarea"
-                rows="3"
-                placeholder=move || t("changes.body_placeholder")
-                prop:value=move || if ai_running.get() { ai_raw.get() } else { body.get() }
-                prop:readOnly=move || ai_running.get()
-                on:input=move |e| body.set(event_target_value(&e))
-                on:keydown=on_key
-                aria-label=move || t("changes.body_label")
-            ></textarea>
-            <div class="row commit-form-actions">
-                {move || {
-                    if ai_running.get() {
-                        view! {
-                            <button
-                                class="btn"
-                                type="button"
-                                on:click=move |_| {
-                                    if let Some(c) = cancel_ai.get_value() {
-                                        c.cancel();
+            // #362: tarjeta compacta (resumen, descripción y pie) como en los clientes de escritorio.
+            <div class="commit-card">
+                <div class="commit-form-summary">
+                    <input
+                        node_ref=summary_ref
+                        class="commit-card-summary"
+                        placeholder=move || if ai_running.get() { t("changes.ai_writing") } else { t("changes.summary_short") }
+                        prop:value=move || summary.get()
+                        on:input=move |e| summary.set(event_target_value(&e))
+                        on:keydown=on_key
+                        aria-label=move || t("changes.summary_placeholder")
+                    />
+                    {move || {
+                        if ai_running.get() {
+                            view! {
+                                <button
+                                    class="btn sm commit-card-ai"
+                                    type="button"
+                                    title=move || t("common.stop")
+                                    on:click=move |_| {
+                                        if let Some(c) = cancel_ai.get_value() {
+                                            c.cancel();
+                                        }
                                     }
-                                }
-                            >
-                                <span class="spinner"></span>
-                                <span class="commit-form-ai-label">{move || t("common.stop")}</span>
-                            </button>
+                                >
+                                    <span class="spinner"></span>
+                                    <span class="sr-only">{move || t("common.stop")}</span>
+                                </button>
+                            }
+                                .into_any()
+                        } else {
+                            let (enabled, hint) = ai_hint(staged_len());
+                            view! {
+                                <button
+                                    class="btn ai sm commit-card-ai"
+                                    type="button"
+                                    on:click=move |_| generate()
+                                    disabled=!enabled
+                                    title=hint
+                                >
+                                    <Icon name="sparkle" tone=Tone::Ai />
+                                    <span class="sr-only commit-form-ai-label">{move || t("changes.generate_ai")}</span>
+                                </button>
+                            }
+                                .into_any()
                         }
-                            .into_any()
-                    } else {
-                        let (enabled, hint) = ai_hint(staged_len());
-                        view! {
-                            <button
-                                class="btn ai"
-                                type="button"
-                                on:click=move |_| generate()
-                                disabled=!enabled
-                                title=hint
-                            >
-                                <span class="icon">
-                                    <Icon name="sparkle" />
-                                </span>
-                                <span class="commit-form-ai-label">{move || t("changes.generate_ai")}</span>
-                            </button>
-                        }
-                            .into_any()
-                    }
-                }}
-                <ModelSwitcher compact=true disabled=Signal::derive(move || ai_running.get()) />
-                <div class="grow"></div>
-                <button
-                    class="btn primary commit-form-submit"
-                    type="button"
-                    disabled=move || block().is_some() || busy.get()
-                    aria-describedby=move || block().is_some().then_some(HINT_ID)
-                    title="Ctrl/Cmd + Enter"
-                    on:click=move |_| commit()
-                >
-                    <Show when=move || busy.get()>
-                        <span class="spinner"></span>
-                    </Show>
-                    <span class="commit-form-submit-label">
-                        {move || commit_label(staged_len(), amend.get(), branch().as_deref())}
+                    }}
+                </div>
+                <textarea
+                    class="commit-card-body"
+                    rows="3"
+                    placeholder=move || t("changes.body_short")
+                    prop:value=move || if ai_running.get() { ai_raw.get() } else { body.get() }
+                    prop:readOnly=move || ai_running.get()
+                    on:input=move |e| body.set(event_target_value(&e))
+                    on:keydown=on_key
+                    aria-label=move || t("changes.body_label")
+                ></textarea>
+                <div class="commit-card-foot">
+                    <span class="mono commit-card-meta">
+                        {move || tp("changes.files_one", "changes.files_many", staged_len())}
                     </span>
-                </button>
+                    {move || {
+                        let counter = summary.with(|s| summary_counter(s));
+                        view! {
+                            <span
+                                class=if counter.over { "mono counter over" } else { "mono counter" }
+                                title=move || t("changes.summary_hint")
+                            >
+                                {counter.text}
+                            </span>
+                        }
+                    }}
+                    <ModelSwitcher compact=true disabled=Signal::derive(move || ai_running.get()) />
+                    <span class="grow"></span>
+                    <button
+                        class="btn primary commit-form-submit commit-card-submit"
+                        type="button"
+                        disabled=move || block().is_some() || busy.get()
+                        aria-describedby=move || block().is_some().then_some(HINT_ID)
+                        title=move || format!("{} (Ctrl/Cmd + Enter)", commit_label(staged_len(), amend.get(), branch().as_deref()))
+                        on:click=move |_| commit()
+                    >
+                        {move || {
+                            if busy.get() {
+                                view! { <span class="spinner"></span> }.into_any()
+                            } else {
+                                view! { <Icon name="arrow-up" /> }.into_any()
+                            }
+                        }}
+                        <span class="sr-only commit-form-submit-label">
+                            {move || commit_label(staged_len(), amend.get(), branch().as_deref())}
+                        </span>
+                    </button>
+                </div>
+            </div>
+            <div class="commit-card-options">
+                <label class="check-option" title=move || t("changes.amend_hint")>
+                    <input type="checkbox" prop:checked=move || amend.get() on:change=move |e| amend.set(event_target_checked(&e)) />
+                    {move || t("changes.amend")}
+                </label>
+                <label class="check-option" title=move || t("changes.push_after_hint")>
+                    <input
+                        type="checkbox"
+                        prop:checked=move || push_after.get()
+                        on:change=move |e| push_after.set(event_target_checked(&e))
+                    />
+                    {move || t("changes.push_after")}
+                </label>
+                <label class="check-option" title=move || t("changes.skip_hooks_hint")>
+                    <input
+                        type="checkbox"
+                        prop:checked=move || skip_hooks.get()
+                        on:change=move |e| skip_hooks.set(event_target_checked(&e))
+                    />
+                    {move || t("changes.skip_hooks")}
+                </label>
+                <span class="grow"></span>
+                <IdentityChip repo=path.get_value() />
             </div>
             <span id=HINT_ID class="muted commit-form-hint" aria-live="polite">
                 {move || if busy.get() { None } else { block().map(|b| b.hint()) }}

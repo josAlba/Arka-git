@@ -36,7 +36,8 @@ async function openCommitDiff(page: Page, patch: string): Promise<void> {
   await graph.focus();
   await graph.press('ArrowDown');
   await page.locator('aside.detail [role="treeitem"]', { hasText: 'a11y.rs' }).first().click();
-  await expect(page.locator('.commit-diff-modal')).toBeVisible();
+  // #365: el diff se abre en el área central, sobre el grafo.
+  await expect(page.locator('.file-stage')).toBeVisible();
 }
 
 const viewer = (page: Page) => page.locator('.blob-viewer');
@@ -62,7 +63,7 @@ test.describe('F-37 E2E · Visor de imágenes y binarios en el diff', () => {
     await expect(viewer(page).locator('.blob-meta').nth(1)).toContainText('PNG · 64 × 32 · 134 B');
     await expect(viewer(page).locator('.blob-meta').nth(1)).toContainText('5d6e7f8');
     // Sin «Sin cambios de texto»: el visor sustituye al aviso.
-    await expect(page.locator('.commit-diff-modal')).not.toContainText('Sin cambios de texto');
+    await expect(page.locator('.file-stage')).not.toContainText('Sin cambios de texto');
 
     const sides = await calls(page, 'vc.blob');
     expect(sides.map((c) => (c.payload.side as { kind: string }).kind)).toEqual(['rev', 'rev']);
@@ -103,7 +104,7 @@ test.describe('F-37 E2E · Visor de imágenes y binarios en el diff', () => {
     // Solo se pide el lado nuevo: el anterior no existe según el parche.
     await expect.poll(async () => (await calls(page, 'vc.blob')).length).toBe(1);
     // El diff de texto del SVG sigue debajo.
-    await expect(page.locator('.commit-diff-modal .diff')).toContainText('<svg');
+    await expect(page.locator('.file-stage .diff')).toContainText('<svg');
   });
 
   test('una imagen demasiado grande avisa y se abre en el visor del sistema', async ({ page }) => {

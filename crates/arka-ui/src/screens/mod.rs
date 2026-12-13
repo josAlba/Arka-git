@@ -1,4 +1,5 @@
 pub mod activity_view;
+pub mod add_repo;
 pub mod assistant;
 pub mod bisect;
 pub mod changes_view;

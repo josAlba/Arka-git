@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use arka_contract::{
     EdgeKind, GraphAuthorModeDto, GraphColumnsDto, GraphEdgeDto, GraphRowDto, RefKind, RefLabelDto,
-    RefLocation, SignatureDto,
+    RefLocation, SignatureDto, StashDto,
 };
 use leptos::html::Div;
 use leptos::prelude::*;
@@ -11,10 +11,12 @@ use wasm_bindgen::prelude::Closure;
 
 use super::signature::SignatureBadge;
 use super::ui::Avatar;
+use crate::action_tone::Tone;
 use crate::branch_drop::{DragRef, DropTarget, drop_options};
 use crate::branch_reveal::{restore_saved_scroll, should_reveal_selection};
 use crate::format::{basename, head_anchor, lane_color, wip_connector_end, worktree_color};
 use crate::graph_scale::{avatar_size, lane_x, lanes_width, node_size, scale_factor};
+use crate::graph_stashes::stash_ref;
 use crate::gravatar::{
     avatar_cache_key, graph_node_avatar_size, graph_node_avatar_visible, gravatar_url,
 };
@@ -261,8 +263,15 @@ pub fn CommitGraph(
     /// #269: la columna «Rama / Tag» se pinta como chips al inicio del mensaje.
     #[prop(optional, into)]
     refs_inline: Option<Signal<bool>>,
+    /// #364: stashes por commit base; se pintan como etiqueta al principio del mensaje.
+    #[prop(optional, into)]
+    stashes: Option<Signal<HashMap<String, Vec<StashDto>>>>,
+    /// #364: clic en la etiqueta de un stash (commit del stash).
+    #[prop(optional, into)]
+    on_stash: Option<Callback<String>>,
 ) -> impl IntoView {
     let refs_inline = refs_inline.unwrap_or_else(|| Signal::derive(|| false));
+    let stashes = stashes.unwrap_or_else(|| Signal::derive(HashMap::new));
     let signatures = signatures.unwrap_or_else(|| Signal::derive(HashMap::new));
     let ref_drag = RwSignal::new(None::<RefDrag>);
     // Tras soltar, el navegador emite un `click` que no debe abrir el commit de origen.
@@ -1006,6 +1015,7 @@ pub fn CommitGraph(
                             let hash_sel = r.hash.clone();
                             let hash_aria = r.hash.clone();
                             let hash_sig = r.hash.clone();
+                            let hash_stash = r.hash.clone();
                             let hash_ctx = r.hash.clone();
                             let row_id = format!("graph-row-{}", r.hash);
                             let remote_only = r.remote_only;
@@ -1294,6 +1304,35 @@ pub fn CommitGraph(
                                         })
                                     }}
                                     <span class="summary ellipsis">
+                                        // #364: stashes creados sobre este commit.
+                                        {move || {
+                                            stashes.with(|m| m.get(&hash_stash).cloned()).map(|list| {
+                                                list.into_iter()
+                                                    .map(|stash| {
+                                                        let commit = stash.commit.clone();
+                                                        let label = stash_ref(&stash);
+                                                        let title = format!("{label} · {}", stash.message);
+                                                        view! {
+                                                            <button
+                                                                type="button"
+                                                                class="graph-stash-chip"
+                                                                title=title.clone()
+                                                                aria-label=title
+                                                                on:click=move |e: web_sys::MouseEvent| {
+                                                                    e.stop_propagation();
+                                                                    if let Some(cb) = on_stash {
+                                                                        cb.run(commit.clone());
+                                                                    }
+                                                                }
+                                                            >
+                                                                <Icon name="stash-save" tone=Tone::Stash />
+                                                                <span class="mono">{label}</span>
+                                                            </button>
+                                                        }
+                                                    })
+                                                    .collect_view()
+                                            })
+                                        }}
                                         {
                                             let sig_hash = hash_sig;
                                             move || {

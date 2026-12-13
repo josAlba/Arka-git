@@ -13,12 +13,14 @@ use arka_contract::{
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
+use crate::action_tone::tone_for_command;
 use crate::commands::{self, CommandContext, CommandId, CommandSpec, CommandTarget};
 use crate::components::kbd::Kbd;
 use crate::format::basename;
 use crate::i18n::{t, tf, tp, ts};
 use crate::icons::Icon;
 use crate::ipc::call;
+use crate::palette_query::{self, Chip};
 use crate::shortcuts;
 use crate::store::{Active, RepoCommand, RepoView, Store, ToastKind};
 use crate::util::{apply_theme, spawn};
@@ -49,13 +51,13 @@ fn icon_for(id: CommandId) -> &'static str {
         CommandId::ToggleTerminal => "computer",
         CommandId::ToggleAudit => "list",
         CommandId::ToggleAssistant => "sparkle",
-        CommandId::Fetch => "refresh",
-        CommandId::Pull => "arrow-down",
-        CommandId::Push => "arrow-up",
-        CommandId::Commit => "check",
-        CommandId::NewBranch => "branch",
-        CommandId::Stash => "stash",
-        CommandId::StashPop => "pop",
+        CommandId::Fetch => "fetch",
+        CommandId::Pull => "pull",
+        CommandId::Push => "push",
+        CommandId::Commit => "commit",
+        CommandId::NewBranch => "branch-plus",
+        CommandId::Stash => "stash-save",
+        CommandId::StashPop => "stash-pop",
         CommandId::NewTag => "tag",
         CommandId::NewWorktree => "layers",
         CommandId::Optimize => "sparkle",
@@ -65,6 +67,8 @@ fn icon_for(id: CommandId) -> &'static str {
         CommandId::RevealBranch => "branch",
         CommandId::RevealCommit => "commit",
         CommandId::OpenFile => "file",
+        CommandId::AddRepository => "plus",
+        CommandId::ShowInGraph => "filter",
     }
 }
 
@@ -155,6 +159,20 @@ fn execute_command(store: Store, spec: CommandSpec) {
                 store.request_create_worktree(&repo);
             }
         }
+        CommandId::ShowInGraph => {
+            if let (Some(repo), Some(CommandTarget::Filter(filter))) =
+                (require_repo(store, target), spec.target)
+            {
+                // El filtro es del worktree visible, como el de la barra del Historial.
+                let wt = active_worktree(store, &repo);
+                store.repo(&wt).filter.set(filter);
+                store.set_view(&repo, RepoView::Graph);
+            }
+        }
+        CommandId::AddRepository => {
+            store.add_repo_dir.set(None);
+            store.open_add_repo(crate::add_repo_flow::AddRepoStep::Menu);
+        }
         CommandId::RevealBranch | CommandId::RevealCommit | CommandId::OpenFile => {
             if let (Some(repo), Some(goal)) = (require_repo(store, target), spec.target) {
                 open_target(store, &repo, goal);
@@ -180,6 +198,8 @@ fn open_target(store: Store, repo: &str, goal: CommandTarget) {
             store.set_view(repo, RepoView::Graph);
             store.reveal_commit(&wt, hash);
         }
+        // #363: se aplica en `execute_command` (no abre un destino concreto).
+        CommandTarget::Filter(_) => {}
         CommandTarget::File { path, staged } => {
             store.set_view(repo, RepoView::Changes);
             store.request_changes_focus(&wt, path, staged);
@@ -261,6 +281,9 @@ pub fn CommandPalette() -> impl IntoView {
     let branch_items = RwSignal::new(Vec::<CommandSpec>::new());
     let commit_items = RwSignal::new(Vec::<CommandSpec>::new());
     let file_items = RwSignal::new(Vec::<CommandSpec>::new());
+    // #363: chips de filtro (`author:mei`…) y commits que cumplen su filtro.
+    let chips = RwSignal::new(Vec::<Chip>::new());
+    let chip_items = RwSignal::new(None::<Vec<CommandSpec>>);
     let input_ref = NodeRef::<leptos::html::Input>::new();
     let previous_focus: StoredValue<Option<web_sys::HtmlElement>> = StoredValue::new(None);
     let was_open = StoredValue::new(false);
@@ -278,6 +301,7 @@ pub fn CommandPalette() -> impl IntoView {
             previous_focus.set_value(previous);
             restore_focus.set_value(true);
             query.set(String::new());
+            chips.set(Vec::new());
             selected.set(0);
             let input = input_ref;
             set_timeout(
@@ -366,6 +390,63 @@ pub fn CommandPalette() -> impl IntoView {
         });
     });
 
+    // #363: filtro del historial que equivale a los chips (también al que se sigue escribiendo).
+    let chip_filter = Memo::new(move |_| {
+        if !matches!(store.active.get(), Active::Repo(_)) {
+            return None;
+        }
+        let (all, rest) = palette_query::all_chips(&chips.get(), &query.get());
+        palette_query::history_filter(&all, &rest)
+    });
+    let chip_generation = StoredValue::new(0u32);
+    Effect::new(move |_| {
+        let filter = chip_filter.get();
+        chip_generation.update_value(|g| *g = g.wrapping_add(1));
+        let current = chip_generation.get_value();
+        chip_items.set(None);
+        let (Some(filter), Active::Repo(repo)) = (filter, store.active.get_untracked()) else {
+            return;
+        };
+        // Breve espera para no lanzar una consulta por tecla.
+        set_timeout(
+            move || {
+                if chip_generation.try_get_value() != Some(current) {
+                    return;
+                }
+                let wt = active_worktree(store, &repo);
+                spawn(async move {
+                    let page = call(VcHistory {
+                        repo: wt,
+                        filter: filter.clone(),
+                        skip: 0,
+                        limit: PALETTE_COMMITS,
+                    })
+                    .await;
+                    if chip_generation.try_get_value() != Some(current) {
+                        return;
+                    }
+                    let rows = page.map(|p| p.rows).unwrap_or_default();
+                    let mut items: Vec<CommandSpec> = commands::commit_commands(&rows)
+                        .into_iter()
+                        .map(|spec| spec.with_repo(&repo))
+                        .collect();
+                    if !rows.is_empty() {
+                        items.push(
+                            commands::show_in_graph_command(
+                                filter,
+                                rows.len(),
+                                PALETTE_COMMITS as usize,
+                            )
+                            .with_repo(&repo),
+                        );
+                    }
+                    chip_items.try_set(Some(items));
+                });
+            },
+            Duration::from_millis(180),
+        );
+    });
+
     let commands = Memo::new(move |_| {
         let has_repo = matches!(store.active.get(), Active::Repo(_));
         let mut list = commands::available_commands(&CommandContext {
@@ -416,6 +497,15 @@ pub fn CommandPalette() -> impl IntoView {
     });
 
     let matches = Memo::new(move |_| {
+        if chip_filter.get().is_some() {
+            // Con chips la paleta lista los commits del filtro tal cual llegan del historial.
+            return chip_items
+                .get()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|spec| commands::CommandMatch { spec, score: 0 })
+                .collect();
+        }
         commands::rank_palette(&commands.get(), &query.get(), commands::DYNAMIC_LIMIT)
     });
 
@@ -563,6 +653,52 @@ pub fn CommandPalette() -> impl IntoView {
                             >
                                 <div class="cmdk-search">
                                     <span class="icon"><Icon name="search" /></span>
+                                    {move || {
+                                        chips
+                                            .get()
+                                            .into_iter()
+                                            .enumerate()
+                                            .map(|(i, chip)| {
+                                                let label = chip.label();
+                                                let edit_label = label.clone();
+                                                let remove_label = label.clone();
+                                                let token = format!("{}:{}", chip.kind.prefix(), chip.value);
+                                                view! {
+                                                    <span class="cmdk-chip">
+                                                        <button
+                                                            class="cmdk-chip-main"
+                                                            type="button"
+                                                            aria-label=move || tf("palette.chip_edit", &[("label", edit_label.clone())])
+                                                            on:click=move |_| {
+                                                                // Editable: vuelve al campo como texto.
+                                                                chips.update(|c| { c.remove(i); });
+                                                                query.update(|q| *q = format!("{token} {q}").trim_end().to_string());
+                                                                if let Some(el) = input_ref.get_untracked() {
+                                                                    let _ = el.focus();
+                                                                }
+                                                            }
+                                                        >
+                                                            <Icon name=chip.kind.icon() />
+                                                            <span>{label}</span>
+                                                        </button>
+                                                        <button
+                                                            class="cmdk-chip-remove"
+                                                            type="button"
+                                                            aria-label=move || tf("palette.chip_remove", &[("label", remove_label.clone())])
+                                                            on:click=move |_| {
+                                                                chips.update(|c| { c.remove(i); });
+                                                                if let Some(el) = input_ref.get_untracked() {
+                                                                    let _ = el.focus();
+                                                                }
+                                                            }
+                                                        >
+                                                            <Icon name="close" />
+                                                        </button>
+                                                    </span>
+                                                }
+                                            })
+                                            .collect_view()
+                                    }}
                                     <input
                                         node_ref=input_ref
                                         class="cmdk-input"
@@ -582,13 +718,43 @@ pub fn CommandPalette() -> impl IntoView {
                                         }
                                         prop:value=move || query.get()
                                         on:input=move |event| {
-                                            query.set(event_target_value(&event));
+                                            let value = event_target_value(&event);
+                                            let (absorbed, rest) = palette_query::absorb_chips(&value);
+                                            if absorbed.is_empty() {
+                                                query.set(value);
+                                            } else {
+                                                chips.update(|c| c.extend(absorbed));
+                                                query.set(rest);
+                                            }
                                             selected.set(0);
+                                        }
+                                        on:keydown=move |event: web_sys::KeyboardEvent| {
+                                            // Retroceso con el campo vacío quita el último chip.
+                                            if event.key() == "Backspace"
+                                                && query.get_untracked().is_empty()
+                                                && !chips.with_untracked(Vec::is_empty)
+                                            {
+                                                event.prevent_default();
+                                                chips.update(|c| { c.pop(); });
+                                            }
                                         }
                                     />
                                     <span class="cmdk-count" aria-live="polite">
                                         {move || {
-                                            tp("palette.results_one", "palette.results_many", count.get())
+                                            if chip_filter.get().is_some() {
+                                                match chip_items.get() {
+                                                    None => t("palette.searching"),
+                                                    Some(items) => {
+                                                        let n = items
+                                                            .iter()
+                                                            .filter(|s| s.id == CommandId::RevealCommit)
+                                                            .count();
+                                                        tp("palette.commits_found_one", "palette.commits_found_many", n)
+                                                    }
+                                                }
+                                            } else {
+                                                tp("palette.results_one", "palette.results_many", count.get())
+                                            }
                                         }}
                                     </span>
                                     <button
@@ -660,7 +826,7 @@ pub fn CommandPalette() -> impl IntoView {
                                                                 on:click=move |_| run(spec_click.clone())
                                                             >
                                                                 <span class="cmdk-icon">
-                                                                    <Icon name=icon_for(spec.id) />
+                                                                    <Icon name=icon_for(spec.id) tone=tone_for_command(spec.id) />
                                                                 </span>
                                                                 <span class="grow ellipsis">{spec.title.clone()}</span>
                                                                 {detail
@@ -697,6 +863,7 @@ pub fn CommandPalette() -> impl IntoView {
                                         <Kbd chord="Esc" />
                                         " " {move || t("palette.close_keys")}
                                     </span>
+                                    <span class="cmdk-footer-hint mono">{move || t("palette.chips_hint")}</span>
                                 </div>
                             </div>
                         </div>

@@ -207,9 +207,139 @@ pub fn diff_lines(old: &str, new: &str) -> Vec<DiffLine> {
     out
 }
 
+/// #365: fila de la vista dividida (antiguo a la izquierda, nuevo a la derecha).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SplitRow {
+    /// Cabecera de hunk o metadatos: ocupa las dos columnas.
+    Full(DiffLine),
+    /// Par de líneas; un lado vacío es una línea que solo existe en el otro.
+    Pair {
+        left: Option<DiffLine>,
+        right: Option<DiffLine>,
+    },
+}
+
+/// #365: reparte un diff unificado en dos columnas. Las borradas y añadidas consecutivas se
+/// emparejan en orden; el contexto aparece a los dos lados.
+pub fn split_rows(lines: &[DiffLine]) -> Vec<SplitRow> {
+    let mut rows = Vec::with_capacity(lines.len());
+    let (mut dels, mut adds): (Vec<DiffLine>, Vec<DiffLine>) = (Vec::new(), Vec::new());
+    let flush = |rows: &mut Vec<SplitRow>, dels: &mut Vec<DiffLine>, adds: &mut Vec<DiffLine>| {
+        let n = dels.len().max(adds.len());
+        let mut dels = dels.drain(..);
+        let mut adds = adds.drain(..);
+        for _ in 0..n {
+            rows.push(SplitRow::Pair {
+                left: dels.next(),
+                right: adds.next(),
+            });
+        }
+    };
+    for line in lines {
+        match line.kind {
+            DiffKind::Del => {
+                // Una borrada después de añadidas abre un bloque nuevo.
+                if !adds.is_empty() {
+                    flush(&mut rows, &mut dels, &mut adds);
+                }
+                dels.push(line.clone());
+            }
+            DiffKind::Add => adds.push(line.clone()),
+            DiffKind::Ctx => {
+                flush(&mut rows, &mut dels, &mut adds);
+                rows.push(SplitRow::Pair {
+                    left: Some(line.clone()),
+                    right: Some(line.clone()),
+                });
+            }
+            DiffKind::Hunk | DiffKind::Meta => {
+                flush(&mut rows, &mut dels, &mut adds);
+                rows.push(SplitRow::Full(line.clone()));
+            }
+        }
+    }
+    flush(&mut rows, &mut dels, &mut adds);
+    rows
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ln(kind: DiffKind, text: &str, old_no: Option<u32>, new_no: Option<u32>) -> DiffLine {
+        DiffLine::new(kind, text, old_no, new_no)
+    }
+
+    #[test]
+    fn i365_split_pairs_deletions_with_additions_in_order() {
+        let lines = vec![
+            ln(DiffKind::Hunk, "@@ -1,3 +1,3 @@", None, None),
+            ln(DiffKind::Ctx, "a", Some(1), Some(1)),
+            ln(DiffKind::Del, "b", Some(2), None),
+            ln(DiffKind::Del, "c", Some(3), None),
+            ln(DiffKind::Add, "B", None, Some(2)),
+            ln(DiffKind::Ctx, "d", Some(4), Some(3)),
+        ];
+        let rows = split_rows(&lines);
+        assert_eq!(rows.len(), 5);
+        assert_eq!(rows[0], SplitRow::Full(lines[0].clone()));
+        assert_eq!(
+            rows[1],
+            SplitRow::Pair {
+                left: Some(lines[1].clone()),
+                right: Some(lines[1].clone())
+            }
+        );
+        assert_eq!(
+            rows[2],
+            SplitRow::Pair {
+                left: Some(lines[2].clone()),
+                right: Some(lines[4].clone())
+            }
+        );
+        assert_eq!(
+            rows[3],
+            SplitRow::Pair {
+                left: Some(lines[3].clone()),
+                right: None
+            }
+        );
+        assert_eq!(
+            rows[4],
+            SplitRow::Pair {
+                left: Some(lines[5].clone()),
+                right: Some(lines[5].clone())
+            }
+        );
+    }
+
+    #[test]
+    fn i365_split_keeps_lone_additions_on_the_right() {
+        let lines = vec![
+            ln(DiffKind::Add, "x", None, Some(1)),
+            ln(DiffKind::Add, "y", None, Some(2)),
+        ];
+        let rows = split_rows(&lines);
+        assert_eq!(
+            rows,
+            vec![
+                SplitRow::Pair {
+                    left: None,
+                    right: Some(lines[0].clone())
+                },
+                SplitRow::Pair {
+                    left: None,
+                    right: Some(lines[1].clone())
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn i365_split_of_meta_lines_spans_both_columns() {
+        let lines = vec![ln(DiffKind::Meta, "diff --git a/x b/x", None, None)];
+        assert_eq!(split_rows(&lines), vec![SplitRow::Full(lines[0].clone())]);
+    }
 
     #[test]
     fn numera_lineas_anadidas_borradas_y_de_contexto() {

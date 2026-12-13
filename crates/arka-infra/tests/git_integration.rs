@@ -226,7 +226,7 @@ async fn staging_commit_historial_local_vs_remoto_y_ramas() {
 
     wt.stage(&repo, &["a b.txt".into()]).await.unwrap();
     let c1 = wt
-        .commit(&repo, "feat: primero\n\ncuerpo", false)
+        .commit(&repo, "feat: primero\n\ncuerpo", false, false)
         .await
         .expect("commit 1");
     assert_eq!(c1.hash.len(), 40);
@@ -250,7 +250,7 @@ async fn staging_commit_historial_local_vs_remoto_y_ramas() {
     write(&repo, "a b.txt", "adiós\n");
     wt.stage(&repo, &["a b.txt".into()]).await.unwrap();
     let c2 = wt
-        .commit(&repo, "fix: segundo", false)
+        .commit(&repo, "fix: segundo", false, false)
         .await
         .expect("commit 2");
 

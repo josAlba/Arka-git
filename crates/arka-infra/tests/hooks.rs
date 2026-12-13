@@ -97,8 +97,12 @@ impl Sandbox {
     }
 
     async fn commit(&self, message: &str) -> Result<String, DomainError> {
+        self.commit_with(message, false).await
+    }
+
+    async fn commit_with(&self, message: &str, no_verify: bool) -> Result<String, DomainError> {
         GitWorkingTree::new(self.git.clone())
-            .commit(&self.repo, message, false)
+            .commit(&self.repo, message, false, no_verify)
             .await
             .map(|h| h.hash)
     }
@@ -364,4 +368,16 @@ async fn f_29_push_y_checkout_que_fallan_por_un_hook_lo_identifican() {
         .await
         .unwrap_err();
     assert_eq!(e.hook.unwrap().exit_code, 2);
+}
+
+#[tokio::test]
+async fn i362_saltar_hooks_crea_el_commit_aunque_el_pre_commit_falle() {
+    let sb = Sandbox::new().await;
+    sb.hook("pre-commit", "exit 1", true);
+    sb.stage("a.txt").await;
+    let before = sb.head().await;
+    sb.commit_with("feat: a", true)
+        .await
+        .expect("--no-verify salta el hook");
+    assert_ne!(sb.head().await, before, "el commit se crea");
 }

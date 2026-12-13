@@ -5,22 +5,19 @@ use arka_contract::{
     Checkout, CommitDetailDto, Discard, ErrorDto, ExplainCommit, FilterChipDto, FilterKey,
     GRAPH_SCALE_MAX, GRAPH_SCALE_MIN, GetSettings, GraphAuthorModeDto, GraphColumnsDto,
     GraphRowDto, HistoryFilterDto, MergeStrategyDto, MergesFilter, RefKind, SettingsPatch,
-    SignatureDto, StatusDto, Unstage, UpdateSettings, VcAuthors, VcBranches, VcCommitDetail,
-    VcCommitFileDiff, VcCommitSignatures, VcHistory,
+    SignatureDto, StashDto, StatusDto, Unstage, UpdateSettings, VcAuthors, VcBranches,
+    VcCommitDetail, VcCommitFileDiff, VcCommitSignatures, VcHistory,
 };
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
-use crate::binary_diff::commit_sides;
 use crate::branch_checkout::{checkout_targets, discard_plan};
 use crate::branch_drop::{DragRef, DropOp, DropTarget, drop_options};
 use crate::components::archive_wizard::ArchiveWizard;
-use crate::components::blob_viewer::BlobSides;
 use crate::components::changed_files::{CommitFilesPanel, WipPanel};
 use crate::components::commit_graph::{CommitGraph, WipInfo};
 use crate::components::commit_notes::CommitNotes;
-use crate::components::diff_view::DiffView;
-use crate::components::external_tool::ExternalToolButton;
+use crate::components::file_stage_view::FileStage;
 use crate::components::graph_focus_modal::GraphFocusModal;
 use crate::components::improvements_panel::ImprovementsDialog;
 use crate::components::model_switcher::ModelSwitcher;
@@ -30,6 +27,7 @@ use crate::components::ui::{
 };
 use crate::file_tree::{commit_tree_files, wip_groups};
 use crate::format::{basename, page_max_width, signature_batches};
+use crate::graph_stashes::{graph_row_for, stash_by_commit, stash_markers};
 use crate::history_filters::{active_filter_count, active_filters_label};
 use crate::history_layout::{
     DRAWER_ESCAPE_IGNORE, DetailMode, Panels, drawer_escape_closes, history_layout,
@@ -39,7 +37,7 @@ use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::panels;
 use crate::screens::github::MarkdownBody;
-use crate::screens::stash_tags::StashCreateDialog;
+use crate::screens::stash_tags::{StashActionsBar, StashCreateDialog};
 use crate::screens::wizards::merge::MergeWizard;
 use crate::screens::wizards::patch_export::PatchExportWizard;
 use crate::screens::wizards::pick_revert::{CommitAction, CommitActionWizard};
@@ -367,13 +365,16 @@ fn CommitDetail(
     /// X de la cabecera: oculta el panel derecho del Historial.
     #[prop(into)]
     on_close: Callback<()>,
+    /// #365: archivo abierto en el visor central, su diff, el padre elegido y los archivos del
+    /// commit. Viven en `GraphView` porque el visor se pinta en el área central.
+    file: RwSignal<Option<String>>,
+    diff: RwSignal<Option<String>>,
+    parent: RwSignal<Option<String>>,
+    files: RwSignal<Vec<String>>,
 ) -> impl IntoView {
     let store = Store::get();
     let detail = RwSignal::new(None::<CommitDetailDto>);
     let loading = RwSignal::new(true);
-    let file = RwSignal::new(None::<String>);
-    let diff = RwSignal::new(None::<String>);
-    let parent = RwSignal::new(None::<String>);
     let repo = StoredValue::new(repo);
     let explanation = RwSignal::new(None::<String>);
     let explaining = RwSignal::new(false);
@@ -454,6 +455,9 @@ fn CommitDetail(
             }
             match result {
                 Ok(d) => {
+                    let mut paths: Vec<String> = d.files.iter().map(|f| f.path.clone()).collect();
+                    paths.sort();
+                    files.try_set(paths);
                     detail.try_set(Some(d));
                 }
                 Err(e) => store.report(&e, "Algo ha fallado"),
@@ -712,47 +716,6 @@ fn CommitDetail(
                     />
                 </section>
             </aside>
-            {move || {
-                file.get()
-                    .map(|path| {
-                        let title = path.clone();
-                        // F-39.6: el mismo diff en la herramienta externa.
-                        let tool_path = path.clone();
-                        view! {
-                            <Dialog
-                                title=title
-                                on_close=move |()| file.set(None)
-                                width=1100
-                                footer=Box::new(move || {
-                                    view! {
-                                        <ExternalToolButton
-                                            repo=repo.get_value()
-                                            path=tool_path.clone()
-                                            commit=Some(hash.get_untracked())
-                                            parent=parent.get_untracked()
-                                        />
-                                        <button class="btn primary" on:click=move |_| file.set(None)>
-                                            {move || t("common.close")}
-                                        </button>
-                                    }
-                                        .into_any()
-                                })
-                            >
-                                <div class="commit-diff-modal">
-                                    <DiffView
-                                        diff=diff
-                                        loading=Signal::derive(move || diff.with(Option::is_none))
-                                        repo=repo.get_value()
-                                        blobs=Signal::derive(move || {
-                                            let (old, new) = commit_sides(&hash.get(), parent.get().as_deref());
-                                            Some(BlobSides { repo: repo.get_value(), old, new })
-                                        })
-                                    />
-                                </div>
-                            </Dialog>
-                        }
-                    })
-            }}
         }
         .into_any()
     }
@@ -766,6 +729,9 @@ pub fn GraphView(
     request_repo: String,
     #[prop(into)] status: Signal<Option<StatusDto>>,
     #[prop(into)] on_changed: Callback<()>,
+    /// #364: stashes del repositorio; se dibujan sobre su commit base.
+    #[prop(optional, into)]
+    stashes: Signal<Vec<StashDto>>,
 ) -> impl IntoView {
     let store = Store::get();
     let state = store.repo(&repo);
@@ -813,6 +779,12 @@ pub fn GraphView(
         save_columns.run(next);
     };
     let rows = RwSignal::new(Vec::<GraphRowDto>::new());
+    // #364: etiquetas de stash por commit base, solo para los commits cargados.
+    let stash_marks = Memo::new(move |_| {
+        stashes.with(|list| {
+            rows.with(|rows| stash_markers(list, rows.iter().map(|r| r.hash.as_str())))
+        })
+    });
     let chips = RwSignal::new(Vec::<FilterChipDto>::new());
     let has_more = RwSignal::new(false);
     let loading = RwSignal::new(true);
@@ -961,6 +933,17 @@ pub fn GraphView(
     let wip_active = Memo::new(move |_| {
         has_wip() && (wip_selected.get() || state.selected.with(Option::is_none))
     });
+    // #365: visor de archivo en el área central. Se cierra si el detalle del commit desaparece
+    // (panel cerrado o fila WIP elegida); el cambio de commit lo limpia el propio detalle.
+    let stage_file = RwSignal::new(None::<String>);
+    let stage_diff = RwSignal::new(None::<String>);
+    let stage_parent = RwSignal::new(None::<String>);
+    let stage_files = RwSignal::new(Vec::<String>::new());
+    Effect::new(move |_| {
+        if !panel_open.get() || wip_active.get() {
+            stage_file.set(None);
+        }
+    });
     // #156: revelar una rama sigue pidiendo páginas hasta encontrar su tip (ver más abajo);
     // si una página falla, se deja de buscar.
     let reveal_pages = StoredValue::new(None::<u32>);
@@ -1079,6 +1062,8 @@ pub fn GraphView(
             reveal_pages.set_value(None);
             return;
         };
+        // #364: un stash se encuentra cuando está cargada la fila de su base.
+        let hash = stashes.with(|list| graph_row_for(list, &hash));
         let found = rows.with(|r| r.iter().any(|row| row.hash == hash));
         let busy = loading.get() || loading_more.get_value();
         match reveal_step(found, busy, has_more.get(), pages) {
@@ -1109,6 +1094,15 @@ pub fn GraphView(
             style=move || format!("flex: 1; min-width: 0; align-items: stretch; gap: 0; --detail-w: {}px", store.detail_width.get())
         >
             <div class="graph-wrap">
+                // #365: el archivo se abre aquí, encima del grafo (que sigue montado debajo).
+                <FileStage
+                    repo=path.get_value()
+                    hash=Signal::derive(move || state.selected.get().unwrap_or_default())
+                    parent=stage_parent
+                    file=stage_file
+                    diff=stage_diff
+                    files=Signal::derive(move || stage_files.get())
+                />
                 <FilterBar
                     repo=repo.clone()
                     filter=state.filter
@@ -1421,7 +1415,8 @@ pub fn GraphView(
                             if wip_active.get() {
                                 None
                             } else {
-                                state.selected.get()
+                                // #364: un stash seleccionado resalta la fila de su base.
+                                state.selected.get().map(|h| stashes.with(|list| graph_row_for(list, &h)))
                             }
                         })
                         on_select=move |h: String| {
@@ -1431,6 +1426,12 @@ pub fn GraphView(
                         on_open=move |h: String| {
                             wip_selected.set(false);
                             store.select_commit(&path.get_value(), Some(h));
+                            panel_open.set(true);
+                        }
+                        stashes=stash_marks
+                        on_stash=move |commit: String| {
+                            wip_selected.set(false);
+                            store.select_commit(&path.get_value(), Some(commit));
                             panel_open.set(true);
                         }
                         on_context=move |(h, x, y)| {
@@ -2108,11 +2109,27 @@ pub fn GraphView(
                         .selected
                         .get()
                         .map(|hash| {
+                            // #364: un stash seleccionado lleva su barra de acciones encima.
+                            let stash_bar = stashes.with(|list| stash_by_commit(list, &hash).cloned()).map(|stash| {
+                                view! {
+                                    <StashActionsBar
+                                        repo=path.get_value()
+                                        stash=stash
+                                        stashes=stashes
+                                        on_changed=on_changed
+                                    />
+                                }
+                            });
                             view! {
+                                {stash_bar}
                                 <CommitDetail
                                     repo=path.get_value()
                                     hash=Signal::derive(move || hash.clone())
                                     on_close=close_panel
+                                    file=stage_file
+                                    diff=stage_diff
+                                    parent=stage_parent
+                                    files=stage_files
                                 />
                             }
                                 .into_any()
