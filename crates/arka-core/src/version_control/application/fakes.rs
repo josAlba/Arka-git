@@ -337,16 +337,19 @@ impl FakeTags {
 
 #[async_trait]
 impl TagGateway for FakeTags {
+    async fn published_names(&self, _repo: &str) -> AppResult<Vec<String>> {
+        Ok(self
+            .entries
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|t| t.published)
+            .map(|t| t.name.clone())
+            .collect())
+    }
     async fn list(&self, _repo: &str) -> AppResult<Vec<TagEntry>> {
         self.calls.lock().unwrap().push("list".into());
         Ok(self.entries.lock().unwrap().clone())
-    }
-    async fn refresh_published(&self, _repo: &str) -> AppResult<()> {
-        if let Some(e) = &self.error {
-            return Err(e.clone());
-        }
-        self.calls.lock().unwrap().push("refresh-published".into());
-        Ok(())
     }
     async fn create(
         &self,

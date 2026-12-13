@@ -14,8 +14,6 @@ pub const PULL_REQUEST_COMMITS_MAX_CHARS: usize = 8_000;
 pub const ATTACHMENT_MAX_CHARS: usize = 20_000;
 /// Mínimo por archivo aunque haya muchos.
 const MIN_FILE_BUDGET: usize = 400;
-/// Sitio reservado por archivo para `\n[… N lines omitted]` y el separador.
-const TRUNCATION_MARKER_RESERVE: usize = 40;
 const DIFF_HEADER: &str = "diff --git ";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,17 +40,10 @@ pub struct Attachment {
 }
 
 /// Bloque exacto que se enviará para un adjunto (condensado y con presupuesto).
-/// F-21.30: nunca cae al contenido original si se omitieron archivos (sensibles, lockfiles o
-/// binarios); en su lugar indica qué archivos se omitieron.
 pub fn attachment_block(a: &Attachment) -> String {
     let condensed = condense_diff(&a.content, ATTACHMENT_MAX_CHARS);
-    let body = if condensed.text.is_empty() && condensed.omitted_files.is_empty() {
-        a.content.as_str()
-    } else {
-        condensed.text.as_str()
-    };
     let omitted = omitted_note(&condensed.omitted_files);
-    format!("### {}\n\n{body}{omitted}", a.label)
+    format!("### {}\n\n{}{omitted}", a.label, condensed.text)
 }
 
 /// Estimación estable para avisar antes de enviar: ~4 caracteres por token.
@@ -145,6 +136,8 @@ fn truncate_file(text: &str, budget: usize) -> String {
     if text.chars().count() <= budget {
         return text.to_string();
     }
+    // Reserva fija para «\n[… N lines omitted]»: el resultado nunca supera el presupuesto.
+    let room = budget.saturating_sub(26).max(1);
     let lines: Vec<&str> = text.split('\n').collect();
     let mut size = 0;
     let kept: Vec<&str> = lines
@@ -152,23 +145,26 @@ fn truncate_file(text: &str, budget: usize) -> String {
         .copied()
         .take_while(|l| {
             let len = l.chars().count() + 1;
-            let fits = size + len <= budget;
+            let fits = size + len <= room;
             if fits {
                 size += len;
             }
             fits
         })
         .collect();
-    format!(
+    let mut out = format!(
         "{}\n[… {} lines omitted]",
         kept.join("\n"),
         lines.len() - kept.len()
-    )
+    );
+    while out.chars().count() > budget {
+        out.pop();
+    }
+    out
 }
 
 /// Reduce el diff a `max_chars` repartido entre archivos, marcando lo omitido.
-/// Excluye secretos, lockfiles y binarios (se listan en `omitted_files`), igual que los
-/// archivos que ya no caben: el texto resultante nunca supera `max_chars`.
+/// Excluye secretos, lockfiles y binarios (se listan en `omitted_files`).
 pub fn condense_diff(diff: &str, max_chars: usize) -> CondensedDiff {
     let mut omitted_files = Vec::new();
     let mut kept = Vec::new();
@@ -179,25 +175,24 @@ pub fn condense_diff(diff: &str, max_chars: usize) -> CondensedDiff {
             kept.push(f);
         }
     }
-    // Como mucho caben `max_chars / MIN_FILE_BUDGET` archivos; cada uno reserva sitio para el marcador.
-    let slots = kept.len().min(max_chars / MIN_FILE_BUDGET).max(1);
-    let budget = (max_chars / slots).saturating_sub(TRUNCATION_MARKER_RESERVE);
-    let mut pieces: Vec<String> = Vec::new();
-    let mut used = 0;
-    for f in kept {
-        // Un archivo del que no cabe ni la primera línea (la cabecera) no aporta nada.
-        let first_line = f.text.split('\n').next().unwrap_or("").chars().count();
-        let piece = truncate_file(f.text, budget);
-        let len = piece.chars().count() + usize::from(!pieces.is_empty());
-        if first_line < budget && used + len <= max_chars {
-            used += len;
-            pieces.push(piece);
-        } else {
-            omitted_files.push(f.path);
+    let total = kept.len();
+    let mut text = String::new();
+    for (index, f) in kept.iter().enumerate() {
+        let used = text.chars().count();
+        let separator = usize::from(used > 0);
+        let remaining = max_chars.saturating_sub(used + separator);
+        let fair = (remaining / (total - index)).min(MIN_FILE_BUDGET);
+        if fair < 64 {
+            omitted_files.push(f.path.clone());
+            continue;
         }
+        if separator == 1 {
+            text.push('\n');
+        }
+        text.push_str(&truncate_file(f.text, fair));
     }
     CondensedDiff {
-        text: pieces.join("\n"),
+        text,
         omitted_files,
     }
 }
@@ -633,6 +628,26 @@ mod tests {
     }
 
     #[test]
+    fn f_12_2_336_presupuesto_global_incluye_separadores_y_marcas() {
+        let paths: Vec<_> = (0..200).map(|i| format!("src/{i}.rs")).collect();
+        let input = paths
+            .iter()
+            .map(|p| diff(p, 100))
+            .collect::<Vec<_>>()
+            .join("\n");
+        for limit in [0, 1, 200, 400, 24_000] {
+            let result = condense_diff(&input, limit);
+            assert!(result.text.chars().count() <= limit, "{limit}");
+            for path in &paths {
+                assert_ne!(
+                    result.omitted_files.contains(path),
+                    result.text.contains(&format!(" b/{path}\n"))
+                );
+            }
+        }
+    }
+
+    #[test]
     fn f_12_2_nunca_trunca_en_silencio_marca_las_lineas_omitidas() {
         let p =
             PromptBuilder::commit_message(&diff("big.ts", 5000), Language::Es, true, Some(2000));
@@ -647,37 +662,6 @@ mod tests {
                 .unwrap()
                 > 4000
         );
-    }
-
-    #[test]
-    fn f_12_2_condense_diff_nunca_supera_el_presupuesto_con_muchos_archivos() {
-        for (files, lines, max) in [
-            (200, 40, 24_000),
-            (60, 5, 1_000),
-            (3, 500, 2_000),
-            (1, 10, 50),
-        ] {
-            let d: Vec<String> = (0..files)
-                .map(|i| diff(&format!("src/f{i}.rs"), lines))
-                .collect();
-            let c = condense_diff(&d.join("\n"), max);
-            assert!(
-                c.text.chars().count() <= max,
-                "{files} archivos: {} > {max}",
-                c.text.chars().count()
-            );
-            let shown = c.text.matches("diff --git ").count();
-            assert_eq!(
-                shown + c.omitted_files.len(),
-                files,
-                "nada se pierde en silencio"
-            );
-        }
-        let d: Vec<String> = (0..200)
-            .map(|i| diff(&format!("src/f{i}.rs"), 40))
-            .collect();
-        let c = condense_diff(&d.join("\n"), 24_000);
-        assert!(!c.omitted_files.is_empty() && c.text.contains("src/f0.rs"));
     }
 
     #[test]
@@ -947,6 +931,20 @@ mod tests {
     }
 
     #[test]
+    fn f_12_7_adjunto_omite_env_incluso_si_es_el_unico_archivo() {
+        let sensitive = "diff --git a/.env b/.env\n@@ -0,0 +1 @@\n+PASSWORD=solo-prueba";
+        for safe in ["", "\ndiff --git a/main.rs b/main.rs\n+fn main() {}"] {
+            let block = attachment_block(&Attachment {
+                label: "Staged".into(),
+                content: format!("{sensitive}{safe}"),
+            });
+            assert!(!block.contains("solo-prueba"));
+            assert!(block.contains("Omitted files: .env"));
+            assert!(block.contains(safe));
+        }
+    }
+
+    #[test]
     fn f_12_7_el_bloque_de_adjunto_es_reutilizable_para_la_vista_previa() {
         let a = Attachment {
             label: "Cambios staged".into(),
@@ -959,34 +957,6 @@ mod tests {
         assert_eq!(estimate_tokens(1), 1);
         assert_eq!(estimate_tokens(4), 1);
         assert_eq!(estimate_tokens(5), 2);
-    }
-
-    #[test]
-    fn f_21_30_un_adjunto_solo_con_archivos_sensibles_no_expone_su_contenido() {
-        let a = Attachment {
-            label: "Cambios staged".into(),
-            content: "diff --git a/.env b/.env\n--- a/.env\n+++ b/.env\n@@ -0,0 +1 @@\n+DB_PASSWORD=supersecreto\n".into(),
-        };
-        let block = attachment_block(&a);
-        assert!(block.starts_with("### Cambios staged\n\n"));
-        assert!(!block.contains("supersecreto"));
-        assert!(!block.contains("DB_PASSWORD"));
-        assert!(block.contains("Omitted files: .env"));
-    }
-
-    #[test]
-    fn f_21_30_el_adjunto_indica_los_archivos_sensibles_omitidos() {
-        let content = format!(
-            "{}\ndiff --git a/id_rsa b/id_rsa\n+clave\n",
-            diff("a.ts", 2)
-        );
-        let block = attachment_block(&Attachment {
-            label: "Cambios".into(),
-            content,
-        });
-        assert!(block.contains("+línea 1"));
-        assert!(!block.contains("+clave"));
-        assert!(block.contains("Omitted files: id_rsa"));
     }
 
     #[test]

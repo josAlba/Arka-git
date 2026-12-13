@@ -774,7 +774,12 @@ impl Handler<Commit> for CommitHandler {
 
 /// Una referencia de git no vacía que no se pueda confundir con una opción.
 fn safe_ref<'a>(raw: &'a str, message: &str) -> AppResult<&'a str> {
-    super::integration::reference(raw, "vc.invalid-ref", message)
+    let r = raw.trim();
+    if r.is_empty() || r.starts_with('-') {
+        fail("vc.invalid-ref", message)
+    } else {
+        Ok(r)
+    }
 }
 
 /// F-05: cambiar de rama o commit.
@@ -1066,10 +1071,6 @@ impl TagsQueryHandler {
 #[async_trait]
 impl Handler<VcTags> for TagsQueryHandler {
     async fn handle(&self, p: VcTags, _ctx: &Ctx) -> AppResult<Vec<TagInfoDto>> {
-        // #326: la red solo bajo demanda; abrir el repo lista los tags locales al instante.
-        if p.remote {
-            self.tags.refresh_published(&p.repo).await?;
-        }
         Ok(self
             .tags
             .list(&p.repo)
@@ -1084,6 +1085,19 @@ impl Handler<VcTags> for TagsQueryHandler {
                 published: t.published,
             })
             .collect())
+    }
+}
+
+pub struct PublishedTagsQueryHandler(pub Arc<dyn TagGateway>);
+
+#[async_trait]
+impl Handler<arka_contract::VcPublishedTags> for PublishedTagsQueryHandler {
+    async fn handle(
+        &self,
+        p: arka_contract::VcPublishedTags,
+        _ctx: &Ctx,
+    ) -> AppResult<Vec<String>> {
+        self.0.published_names(&p.repo).await
     }
 }
 
@@ -2630,45 +2644,36 @@ mod tests {
             repo: "/r".into(),
             reference: r.into(),
         };
-        assert_eq!(run(&h, co("--force")).unwrap_err().code, "vc.invalid-ref");
-        assert!(run(&h, co(" ")).is_err());
-        assert!(run(&h, co(" main ")).is_ok());
-        assert_eq!(b.calls(), ["checkout:main"]);
-    }
-
-    /// Opciones de git camufladas tras espacios en blanco (#322).
-    const OPCIONES_CAMUFLADAS: [&str; 3] = [" -f", "\t--force", "\n--hard"];
-
-    #[test]
-    fn f_05_322_las_refs_con_espacios_delante_no_cuelan_opciones_de_git() {
-        let b = Arc::new(FakeBranches::default());
-        let tags = Arc::new(FakeTags::default());
-        for bad in OPCIONES_CAMUFLADAS {
-            let checkout = Checkout {
-                repo: "/r".into(),
-                reference: bad.into(),
-            };
-            let e = run(&CheckoutHandler::new(b.clone()), checkout).unwrap_err();
-            assert_eq!(e.code, "vc.invalid-ref", "checkout {bad:?}");
-            let create = CreateBranch {
+        for option in ["--force", " -f", "\t--force", "\n--hard"] {
+            assert_eq!(run(&h, co(option)).unwrap_err().code, "vc.invalid-ref");
+            let branch = CreateBranch {
                 repo: "/r".into(),
                 name: "ok".into(),
-                from: bad.into(),
+                from: option.into(),
                 checkout: false,
             };
-            let e = run(&CreateBranchHandler::new(b.clone()), create).unwrap_err();
-            assert_eq!(e.code, "vc.invalid-ref", "create-branch {bad:?}");
+            assert_eq!(
+                run(&CreateBranchHandler::new(b.clone()), branch)
+                    .unwrap_err()
+                    .code,
+                "vc.invalid-ref"
+            );
             let tag = CreateTag {
                 repo: "/r".into(),
                 name: "v1".into(),
-                target: bad.into(),
+                target: option.into(),
                 message: None,
             };
-            let e = run(&CreateTagHandler::new(tags.clone()), tag).unwrap_err();
-            assert_eq!(e.code, "vc.invalid-ref", "create-tag {bad:?}");
+            assert_eq!(
+                run(&CreateTagHandler::new(Arc::new(FakeTags::default())), tag)
+                    .unwrap_err()
+                    .code,
+                "vc.invalid-ref"
+            );
         }
-        assert!(b.calls().is_empty());
-        assert!(tags.calls().is_empty());
+        assert!(run(&h, co(" ")).is_err());
+        assert!(run(&h, co(" main ")).is_ok());
+        assert_eq!(b.calls(), ["checkout:main"]);
     }
 
     // ── F-08 Remotos ──
@@ -3265,32 +3270,10 @@ mod tests {
             .lock()
             .unwrap()
             .extend([tag("v1", false, true), tag("v2", true, false)]);
-        let out = run(
-            &TagsQueryHandler::new(fake.clone()),
-            VcTags {
-                repo: "/r".into(),
-                remote: false,
-            },
-        )
-        .unwrap();
+        let out = run(&TagsQueryHandler::new(fake), VcTags { repo: "/r".into() }).unwrap();
         assert_eq!(out.len(), 2);
         assert!(!out[0].annotated && out[0].published);
         assert!(out[1].annotated && out[1].message.is_some());
-        assert_eq!(fake.calls(), ["list"], "sin red al listar");
-    }
-
-    #[test]
-    fn f_10_consulta_el_remoto_solo_bajo_demanda() {
-        let fake = Arc::new(FakeTags::default());
-        run(
-            &TagsQueryHandler::new(fake.clone()),
-            VcTags {
-                repo: "/r".into(),
-                remote: true,
-            },
-        )
-        .unwrap();
-        assert_eq!(fake.calls(), ["refresh-published", "list"]);
     }
 
     #[test]

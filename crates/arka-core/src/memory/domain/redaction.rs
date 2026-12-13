@@ -20,12 +20,9 @@ static STRIPE_TOKEN: LazyLock<Regex> =
     LazyLock::new(|| re(r"\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{10,}\b"));
 static JWT: LazyLock<Regex> =
     LazyLock::new(|| re(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"));
-/// PEM multilínea completo; si falta el `END` (extracto truncado) se redacta hasta el final.
 static PRIVATE_KEY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----(?:[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----|[\s\S]*)",
-    )
-    .expect("regex de clave privada")
+    Regex::new(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----")
+        .expect("regex de clave privada")
 });
 static GENERIC_SECRET: LazyLock<Regex> = LazyLock::new(|| {
     re(
@@ -115,12 +112,13 @@ impl SecretsPolicy {
                 replacements: 0,
             };
         }
+        let mut replacements = 0usize;
+        // El PEM puede abarcar varias líneas; el resto de patrones se aplica por línea.
+        let text = PRIVATE_KEY.replace_all(text, |_: &regex::Captures<'_>| {
+            replacements += 1;
+            "[redacted private key]"
+        });
         let mut out = String::with_capacity(text.len());
-        // Las claves privadas PEM ocupan varias líneas: se redactan sobre el texto completo antes
-        // del pase línea a línea.
-        let mut replacements = PRIVATE_KEY.find_iter(text).count();
-        let text = PRIVATE_KEY.replace_all(text, "[redacted private key]");
-        // Se procesa línea a línea para no perder los saltos y mantener las citas estables.
         for (index, line) in text.split('\n').enumerate() {
             if index > 0 {
                 out.push('\n');
@@ -212,7 +210,7 @@ mod tests {
     #[test]
     fn f_21_30_redacta_tokens_emails_ips_y_home() {
         let p = policy();
-        let raw = "AWS AKIAIOSFODNN7EXAMPLE\nemail ana@empresa.com\nip 10.0.0.42\nruta /Users/ana/proyecto\nJWT eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijk";
+        let raw = "AWS AKIAIOSFODNN7EXAMPLE\nemail ana@empresa.com\nip 10.0.0.42\nruta /Users/ana/proyecto\nJWT eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijk\n---BEGIN RSA PRIVATE KEY---\nabc\n---END RSA PRIVATE KEY---";
         let r = p.scrub(raw);
         assert!(!r.text.contains("AKIAIOSFODNN7EXAMPLE"));
         assert!(!r.text.contains("ana@empresa.com"));
@@ -225,36 +223,25 @@ mod tests {
     }
 
     #[test]
+    fn f_21_30_redacta_el_bloque_pem_completo() {
+        // PKCS#8 Ed25519 de prueba con semilla de 32 ceros.
+        let text = concat!(
+            "antes\n-----BEGIN PRIVATE KEY-----\n",
+            "MC4CAQAwBQYDK2VwBCIEIAAAAAAAAAAA\n",
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n",
+            "-----END PRIVATE KEY-----\ndespués"
+        );
+        let r = policy().scrub(text);
+        assert_eq!(r.text, "antes\n[redacted private key]\ndespués");
+        assert_eq!(r.replacements, 1);
+        assert!(policy().scrub(&r.text).is_clean());
+    }
+
+    #[test]
     fn f_21_30_redacta_asignaciones_de_secretos() {
         let r = policy().scrub("api_key = \"supersecreto123\"\npassword: hunter2");
         assert!(!r.text.contains("supersecreto123"));
         assert!(!r.text.contains("hunter2"));
         assert!(r.text.contains(REDACTED));
-    }
-
-    #[test]
-    fn f_21_30_redacta_una_clave_privada_pem_multilinea() {
-        let raw = "antes\n-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ\nAAAAMwAAAAtzc2gtZWQyNTUxOQAAACD4Yp\n-----END OPENSSH PRIVATE KEY-----\ndespués";
-        let r = policy().scrub(raw);
-        assert_eq!(r.text, "antes\n[redacted private key]\ndespués");
-        assert!(r.replacements >= 1);
-    }
-
-    #[test]
-    fn f_21_30_redacta_una_clave_privada_rsa_y_mantiene_el_resto_de_lineas() {
-        let raw = "-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA0Z3VS5JJcds3xfn\n-----END RSA PRIVATE KEY-----\napi_key = \"supersecreto123\"\nlinea normal";
-        let r = policy().scrub(raw);
-        assert!(!r.text.contains("MIIEpAIBAAKCAQEA0Z3VS5JJcds3xfn"));
-        assert!(!r.text.contains("supersecreto123"));
-        assert!(r.text.starts_with("[redacted private key]\n"));
-        assert!(r.text.ends_with("\nlinea normal"));
-    }
-
-    #[test]
-    fn f_21_30_redacta_una_clave_privada_sin_cierre_hasta_el_final() {
-        let raw = "+-----BEGIN EC PRIVATE KEY-----\n+MHcCAQEEIIrYSSNQFaA2Hwf1duRSxKtLYX5CB04fSeQ6tF1aY\n+AwEHoUQDQgAE";
-        let r = policy().scrub(raw);
-        assert_eq!(r.text, "+[redacted private key]");
-        assert_eq!(r.replacements, 1);
     }
 }

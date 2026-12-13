@@ -80,13 +80,34 @@ fn base_name(path: &str) -> String {
     }
 }
 
-/// Nombre de carpeta válido en los tres sistemas operativos: un único componente (sin
-/// separadores ni unidad) que no sea `.` ni `..`, para no salir de la carpeta base (#323).
+/// Nombre de carpeta válido en los tres sistemas operativos.
 fn is_valid_dir_name(name: &str) -> bool {
-    !matches!(name, "" | "." | "..")
+    !name.is_empty()
         && !name.chars().any(|c| {
             matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || (c as u32) <= 0x1f
         })
+}
+
+/// F-01.2/F-23.3: nombre de una carpeta nueva, sin rutas ni componentes que escapen del padre.
+fn safe_dir_name(name: &str) -> AppResult<&str> {
+    let name = name.trim();
+    let path = std::path::Path::new(name);
+    if !is_valid_dir_name(name)
+        || name == "."
+        || name == ".."
+        || name.starts_with(['/', '\\'])
+        || path.is_absolute()
+        || path.components().count() != 1
+        || path.components().any(|c| {
+            matches!(
+                c,
+                std::path::Component::ParentDir | std::path::Component::RootDir
+            )
+        })
+    {
+        return invalid_dir_name();
+    }
+    Ok(name)
 }
 
 fn invalid_dir_name<T>() -> AppResult<T> {
@@ -100,21 +121,21 @@ async fn remember(
     path: &str,
 ) -> AppResult<RecentRepositoryDto> {
     let at = clock.now().to_rfc3339_opts(SecondsFormat::Millis, true);
-    let found = store
-        .modify(|doc| {
-            let recents = RecentRepositories::from_snapshot(std::mem::take(doc)).touch(
-                path,
-                &base_name(path),
-                &at,
-            );
-            *doc = recents.to_snapshot();
-            Ok(recents.find(path).cloned())
-        })
+    let path_key = path.to_string();
+    let name = base_name(path);
+    let recents = store
+        .update(Box::new(move |items: &mut Vec<RecentRepository>| {
+            *items = RecentRepositories::from_snapshot(items.clone())
+                .touch(&path_key, &name, &at)
+                .to_snapshot();
+            Ok(())
+        }))
         .await?;
-    let entry = found.unwrap_or(RecentRepository {
+    let recents = RecentRepositories::from_snapshot(recents);
+    let entry = recents.find(path).cloned().unwrap_or(RecentRepository {
         path: path.to_string(),
         name: base_name(path),
-        last_opened_at: at,
+        last_opened_at: clock.now().to_rfc3339_opts(SecondsFormat::Millis, true),
         favorite: false,
     });
     Ok(entry.into())
@@ -263,10 +284,10 @@ impl InitRepositoryHandler {
 #[async_trait]
 impl Handler<InitRepository> for InitRepositoryHandler {
     async fn handle(&self, p: InitRepository, _ctx: &Ctx) -> AppResult<PathDto> {
-        let name = p.name.trim();
-        if !is_valid_dir_name(name) {
-            return invalid_dir_name();
-        }
+        let name = match safe_dir_name(&p.name) {
+            Ok(name) => name,
+            Err(e) => return Err(e),
+        };
         let branch = BranchName::new(&p.initial_branch)?;
         let path = self.factory.join_path(&p.parent_dir, name);
         if self
@@ -323,9 +344,10 @@ impl Handler<CloneRepository> for CloneRepositoryHandler {
             "" => url.suggested_directory_name(),
             d => d.to_string(),
         };
-        if !is_valid_dir_name(&dir) {
-            return invalid_dir_name();
-        }
+        let dir = match safe_dir_name(&dir) {
+            Ok(dir) => dir.to_string(),
+            Err(e) => return Err(e),
+        };
         let branch = match p.branch.as_deref().filter(|b| !b.is_empty()) {
             Some(b) => Some(BranchName::new(b)?.value().to_string()),
             None => None,
@@ -374,14 +396,16 @@ impl ToggleFavoriteHandler {
 #[async_trait]
 impl Handler<ToggleFavorite> for ToggleFavoriteHandler {
     async fn handle(&self, p: ToggleFavorite, _ctx: &Ctx) -> AppResult<()> {
+        let path = p.path.clone();
         self.store
-            .modify(|doc| {
-                *doc = RecentRepositories::from_snapshot(std::mem::take(doc))
-                    .toggle_favorite(&p.path)
+            .update(Box::new(move |items: &mut Vec<RecentRepository>| {
+                *items = RecentRepositories::from_snapshot(items.clone())
+                    .toggle_favorite(&path)
                     .to_snapshot();
                 Ok(())
-            })
-            .await
+            }))
+            .await?;
+        Ok(())
     }
 }
 
@@ -884,10 +908,13 @@ mod tests {
             ..clone_msg(url, "b")
         };
         assert_eq!(run(&h, bad_depth).unwrap_err().code, "clone.invalid-depth");
-        assert_eq!(
-            run(&h, clone_msg(url, "a/b")).unwrap_err().code,
-            "workspace.invalid-name"
-        );
+        for name in [".", "..", " ../ ", "a/b", "/absolute", "a/../b", r"C:\dir"] {
+            assert_eq!(
+                run(&h, clone_msg(url, name)).unwrap_err().code,
+                "workspace.invalid-name",
+                "{name:?}"
+            );
+        }
         assert!(f.calls().is_empty());
         let good = CloneRepository {
             branch: Some(" dev ".into()),
@@ -908,26 +935,6 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(e.code, "git.auth-failed");
-    }
-
-    #[test]
-    fn f_01_4_323_clonar_no_escribe_fuera_de_la_carpeta_base() {
-        let f = Arc::new(FakeFactory::default());
-        let s = store();
-        let h = CloneRepositoryHandler::new(f.clone(), s.clone(), clock());
-        let url = "https://github.com/a/b.git";
-        for bad in [
-            ".", "..", " .. ", "/etc", "C:\\x", "../x", "a/../b", "..\\x",
-        ] {
-            assert_eq!(
-                run(&h, clone_msg(url, bad)).unwrap_err().code,
-                "workspace.invalid-name",
-                "{bad:?}"
-            );
-        }
-        assert!(f.calls().is_empty());
-        assert!(f.clones.lock().unwrap().is_empty());
-        assert!(block_on(s.load()).unwrap().is_empty());
     }
 
     #[test]

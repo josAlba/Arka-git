@@ -288,21 +288,28 @@ impl SaveRuleHandler {
 #[async_trait]
 impl Handler<SaveRule> for SaveRuleHandler {
     async fn handle(&self, p: SaveRule, _ctx: &Ctx) -> AppResult<()> {
-        mutate(self.store.as_ref(), |profiles| {
-            if profiles.get(&p.rule.profile_id).is_none() {
-                return unknown_profile();
-            }
-            let pattern = p.rule.pattern.trim();
-            if pattern.is_empty() {
-                return fail("identity.empty-pattern", "Escribe un patrón");
-            }
-            let next = profiles.add_rule(ProfileRuleDto {
-                pattern: pattern.to_string(),
-                ..p.rule.clone()
-            });
-            Ok((next, ()))
-        })
-        .await
+        let rule = p.rule.clone();
+        let profile_id = rule.profile_id.clone();
+        let pattern = rule.pattern.trim().to_string();
+        self.store
+            .update(Box::new(move |snapshot: &mut ProfilesSnapshot| {
+                let profiles = IdentityProfiles::from_snapshot(snapshot.clone());
+                if profiles.get(&profile_id).is_none() {
+                    return unknown_profile();
+                }
+                if pattern.is_empty() {
+                    return fail("identity.empty-pattern", "Escribe un patrón");
+                }
+                *snapshot = profiles
+                    .add_rule(ProfileRuleDto {
+                        pattern: pattern.clone(),
+                        ..rule.clone()
+                    })
+                    .to_snapshot();
+                Ok(())
+            }))
+            .await?;
+        Ok(())
     }
 }
 

@@ -1838,12 +1838,14 @@ message!(StashDrop, "vc.stashDrop", Command, ());
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VcTags {
     pub repo: String,
-    /// `true` consulta el remoto (red) para saber qué tags están publicados; `false` (por
-    /// defecto) lista solo el estado local y lo último que se supo del remoto.
-    #[serde(default)]
-    pub remote: bool,
 }
 message!(VcTags, "vc.tags", Query, Vec<TagInfoDto>);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcPublishedTags {
+    pub repo: String,
+}
+message!(VcPublishedTags, "vc.publishedTags", Query, Vec<String>);
 
 /// Crea un tag ligero (`message: None`) o anotado sobre `target`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -8161,6 +8163,7 @@ mod tests {
             StashApply::TYPE,
             StashDrop::TYPE,
             VcTags::TYPE,
+            VcPublishedTags::TYPE,
             CreateTag::TYPE,
             DeleteTag::TYPE,
             PushTags::TYPE,

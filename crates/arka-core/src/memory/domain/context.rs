@@ -59,8 +59,18 @@ pub fn effective_budget(request: &ContextRequest) -> u64 {
 /// El perfil de cliente solo cambia el presupuesto; si el presupuesto coincide, la caché se reutiliza.
 /// HEAD, `dirty` y las rutas cambiadas afectan a la selección y a los extractos, así que la invalidan.
 pub fn cache_key(input: &ContextInput) -> String {
+    let mut changed: Vec<&str> = input
+        .snapshot
+        .nodes
+        .iter()
+        .filter(|n| n.attrs.get("changed").is_some_and(|v| v == "true"))
+        .map(|n| n.path.as_str())
+        .chain(input.changed_paths.iter().map(String::as_str))
+        .collect();
+    changed.sort_unstable();
+    changed.dedup();
     format!(
-        "{}|{}|{}|{:?}|{:?}|{}|{}|head:{}|dirty:{}|changed:{}:{:016x}",
+        "{}|{}|{}|{:?}|{:?}|{}|{}|{}|{}|{}",
         input.snapshot.rev,
         input.request.repo,
         effective_budget(&input.request),
@@ -68,24 +78,10 @@ pub fn cache_key(input: &ContextInput) -> String {
         input.request.scope,
         input.request.task.trim(),
         input.request.symbol.as_deref().unwrap_or(""),
+        input.dirty as u8,
         input.head_rev.as_deref().unwrap_or(""),
-        input.dirty,
-        input.changed_paths.len(),
-        paths_fingerprint(&input.changed_paths)
+        changed.join(",")
     )
-}
-
-/// Huella FNV-1a estable del conjunto ordenado de rutas.
-fn paths_fingerprint(paths: &BTreeSet<String>) -> u64 {
-    let mut hash = 0xcbf2_9ce4_8422_2325u64;
-    for byte in paths
-        .iter()
-        .flat_map(|p| p.bytes().chain(std::iter::once(0)))
-    {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-    }
-    hash
 }
 
 fn query_terms(task: &str) -> Vec<String> {
@@ -687,6 +683,26 @@ mod tests {
     }
 
     #[test]
+    fn f_21_24_336_cache_distingue_dirty_y_head() {
+        let mut i = input(8_000);
+        let clean = cache_key(&i);
+        i.dirty = true;
+        assert_ne!(cache_key(&i), clean);
+        let dirty = cache_key(&i);
+        i.head_rev = Some("def".into());
+        assert_ne!(cache_key(&i), dirty);
+    }
+
+    #[test]
+    fn f_21_24_336_selecciona_el_simbolo_explicito_una_vez() {
+        let mut i = input(8_000);
+        i.request.symbol = Some("parse_config".into());
+        let nodes = select_nodes(&i);
+        assert_eq!(nodes[0].id, "f:parse");
+        assert_eq!(nodes.iter().filter(|n| n.id == "f:parse").count(), 1);
+    }
+
+    #[test]
     fn f_21_24_compila_bundle_con_citas_y_hechos_negativos() {
         let out = compile(input(8_000));
         assert_eq!(out.bundle.indexed_rev.as_deref(), Some("abc"));
@@ -735,39 +751,15 @@ mod tests {
     }
 
     #[test]
-    fn f_21_24_la_clave_de_cache_cambia_con_el_estado_git() {
+    fn f_21_24_336_cache_distingue_rutas_cambiadas_fuera_del_alcance_de_diff() {
         let base = cache_key(&input(8_000));
-        let mut dirty = input(8_000);
-        dirty.dirty = true;
-        assert_ne!(base, cache_key(&dirty), "dirty invalida");
-        let mut head = input(8_000);
-        head.head_rev = Some("def".into());
-        assert_ne!(base, cache_key(&head), "HEAD invalida");
         let mut changed = input(8_000);
         changed.changed_paths.insert("src/config.rs".into());
         let mut other = input(8_000);
         other.changed_paths.insert("src/other.rs".into());
-        assert_ne!(base, cache_key(&changed), "rutas cambiadas invalidan");
+        assert_ne!(base, cache_key(&changed));
         assert_ne!(cache_key(&changed), cache_key(&other));
         assert_eq!(base, cache_key(&input(8_000)), "determinista");
-    }
-
-    #[test]
-    fn f_21_24_un_simbolo_explicito_se_selecciona_una_sola_vez() {
-        let mut i = input(8_000);
-        i.request.symbol = Some("f:parse".into());
-        let ids: Vec<&str> = select_nodes(&i).iter().map(|n| n.id.as_str()).collect();
-        let unique: BTreeSet<&str> = ids.iter().copied().collect();
-        assert_eq!(ids.len(), unique.len(), "{ids:?}");
-        assert_eq!(ids.first(), Some(&"f:parse"));
-        let out = compile(i);
-        let names: Vec<&str> = out
-            .bundle
-            .fragments
-            .iter()
-            .map(|f| f.symbol_id.as_str())
-            .collect();
-        assert_eq!(names.iter().filter(|id| **id == "f:parse").count(), 1);
     }
 
     #[test]

@@ -3859,6 +3859,16 @@ pub const DICT: &[Entry] = &[
         "No remote configured: only the local tag can be deleted."
     ),
     entry!("tags.publish_title", "Publicar tags", "Publish tags"),
+    entry!(
+        "tags.check_remote",
+        "Consultar tags publicados",
+        "Check published tags"
+    ),
+    entry!(
+        "tags.unchecked",
+        "Publicación sin consultar",
+        "Publication status unchecked"
+    ),
     entry!("tags.published", "Tags publicados", "Tags published"),
     entry!(
         "tags.published_count_one",
@@ -3898,21 +3908,6 @@ pub const DICT: &[Entry] = &[
         " tags to the remote with "
     ),
     entry!("tags.publish", "Publicar", "Publish"),
-    entry!(
-        "tags.check_remote",
-        "Comprobar tags publicados",
-        "Check published tags"
-    ),
-    entry!(
-        "tags.check_remote_hint",
-        "Consulta el remoto para saber qué tags están publicados",
-        "Ask the remote which tags are published"
-    ),
-    entry!(
-        "tags.check_remote_failed",
-        "No se pudo consultar el remoto",
-        "Could not reach the remote"
-    ),
     entry!(
         "tags.publish_all",
         "Publicar todos los tags",
@@ -13980,16 +13975,17 @@ mod reactive {
         translate(language().get(), key).to_string()
     }
 
-    /// Texto estático del idioma activo (para props `&'static str`).
-    ///
-    /// #334: se suscribe a la señal del idioma si se lee dentro de un efecto/vista
-    /// (`move || ts("…")`); fuera de un contexto reactivo no avisa ni suscribe.
+    /// Texto estático del idioma activo (para props `&'static str`). Se suscribe al idioma:
+    /// cambiarlo repinta los textos sin remontar la pantalla.
     pub fn ts(key: &'static str) -> &'static str {
-        let language = self::language();
-        if leptos::reactive::graph::Observer::get().is_some() {
-            language.track();
+        // Los valores del diccionario y la propia clave son `&'static str`.
+        match entry(key) {
+            Some(entry) => match language().get() {
+                Language::En => entry.en,
+                Language::Es => entry.es,
+            },
+            None => key,
         }
-        translate_static(language.get_untracked(), key)
     }
 
     /// Traduce e interpola con el idioma activo.
