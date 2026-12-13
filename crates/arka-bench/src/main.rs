@@ -142,14 +142,21 @@ impl Bench<'_> {
         let arka = time_async(w, n, f).await;
         let git = (!baseline.is_empty())
             .then(|| time_sync(w, n, || run_baseline(&self.repo, &baseline, env)));
-        self.push(scenario, describe(&baseline), arka, git);
+        self.push(scenario, describe(&baseline), Some(arka), git);
     }
 
-    fn push(&mut self, scenario: &str, baseline_cmd: String, arka: Summary, git: Option<Summary>) {
+    fn push(
+        &mut self,
+        scenario: &str,
+        baseline_cmd: String,
+        arka: Option<Summary>,
+        git: Option<Summary>,
+    ) {
         eprintln!(
             "  {:<40} Arka {:>10}   git {:>10}",
             scenario,
-            arka_bench::format_ms(arka.median_ms),
+            arka.as_ref()
+                .map_or("—".to_string(), |a| arka_bench::format_ms(a.median_ms)),
             git.as_ref()
                 .map_or("—".to_string(), |g| arka_bench::format_ms(g.median_ms))
         );
@@ -345,8 +352,8 @@ async fn bench_repo(opts: &Options, repo: &str) -> (Vec<ScenarioResult>, serde_j
     b.push(
         &format!("Ref.: `git log` {n} commits de una vez"),
         describe(&at_once),
-        once,
         None,
+        Some(once),
     );
 
     // Referencia informativa: la misma 1.ª página partiendo solo de HEAD. Con tags antiguos,
@@ -366,8 +373,8 @@ async fn bench_repo(opts: &Options, repo: &str) -> (Vec<ScenarioResult>, serde_j
     b.push(
         "Ref.: `git log --topo-order` 100 filas solo desde HEAD",
         describe(&head_only),
-        head,
         None,
+        Some(head),
     );
 
     // Referencia informativa: el grafo ASCII del propio git para las mismas 100 filas.
@@ -389,8 +396,8 @@ async fn bench_repo(opts: &Options, repo: &str) -> (Vec<ScenarioResult>, serde_j
     b.push(
         "Ref.: `git log --graph` 100 filas",
         describe(&git_graph),
-        graph,
         None,
+        Some(graph),
     );
 
     // 4. Status del árbol de trabajo (todos los no rastreados, como la vista Cambios).
@@ -427,7 +434,8 @@ async fn bench_repo(opts: &Options, repo: &str) -> (Vec<ScenarioResult>, serde_j
             "2000",
             "--no-merges",
             "--format=%x1e%H",
-            "--shortstat",
+            "--name-only",
+            "--no-renames",
             "HEAD",
         ],
     );
@@ -520,10 +528,14 @@ async fn bench_repo(opts: &Options, repo: &str) -> (Vec<ScenarioResult>, serde_j
 }
 
 /// Espera a que termine la indexación en segundo plano y devuelve el mensaje final.
+///
+/// Se espera a que el hilo suelte el job (`busy`), no solo a `running == false`: el progreso ya
+/// pasa a «idle» al publicar la instantánea, antes de cerrar la ejecución, y un `start` en ese
+/// hueco se ignoraría.
 async fn wait_index(indexer: &MemoryIndexer, repo: &str) -> String {
     loop {
-        if let Some(p) = indexer.progress(repo)
-            && !p.running
+        if !indexer.busy(repo)
+            && let Some(p) = indexer.progress(repo)
         {
             assert_ne!(p.phase, "error", "indexación fallida: {:?}", p.message);
             return p.message.unwrap_or_default();
@@ -544,7 +556,12 @@ async fn bench_memory(b: &mut Bench<'_>, runner: &GitRunner) {
         .next()
         .map(str::to_string);
     for _ in 0..runs {
-        let data = tempfile::tempdir().expect("tempdir");
+        // El índice de un repo grande ocupa GB: va junto a los clones y no en /tmp (tmpfs).
+        let parent = Path::new(&repo).parent().unwrap_or(Path::new("."));
+        let data = tempfile::Builder::new()
+            .prefix(".arka-bench-memoria-")
+            .tempdir_in(parent)
+            .expect("tempdir");
         let store = SqliteMemoryStore::new(data.path(), home.clone()).expect("sqlite");
         let indexer = MemoryIndexer::new(
             Arc::new(BlockingMemoryStore::new(Arc::new(store))),
@@ -581,15 +598,20 @@ async fn bench_memory(b: &mut Bench<'_>, runner: &GitRunner) {
         b.push(
             &format!("Memoria: indexación completa ({message})"),
             none(),
-            sum,
+            Some(sum),
             None,
         );
     }
     if let Some(sum) = s(&noop) {
-        b.push("Memoria: incremental sin cambios", none(), sum, None);
+        b.push("Memoria: incremental sin cambios", none(), Some(sum), None);
     }
     if let Some(sum) = s(&one) {
-        b.push("Memoria: incremental, 1 archivo editado", none(), sum, None);
+        b.push(
+            "Memoria: incremental, 1 archivo editado",
+            none(),
+            Some(sum),
+            None,
+        );
     }
 }
 

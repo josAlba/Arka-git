@@ -48,13 +48,15 @@ impl Summary {
 }
 
 /// Resultado de un escenario: Arka y, si existe, la línea base de git CLI.
+///
+/// Las filas de referencia (`Ref.: …`) solo miden git y no tienen valor de Arka.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ScenarioResult {
     pub repo: String,
     pub scenario: String,
     /// Comandos de git de la línea base (vacío si no hay equivalente honesto).
     pub baseline_cmd: String,
-    pub arka: Summary,
+    pub arka: Option<Summary>,
     pub git: Option<Summary>,
 }
 
@@ -77,21 +79,23 @@ pub fn markdown_table(results: &[ScenarioResult]) -> String {
         "| Repositorio | Operación | Arka (mediana) | Arka (p95) | git CLI (mediana) | Arka / git |\n\
          |---|---|---:|---:|---:|---:|\n",
     );
+    let dash = || "—".to_string();
     for r in results {
-        let (git, ratio) = match &r.git {
-            Some(g) if g.median_ms > 0.0 => (
-                format_ms(g.median_ms),
-                format!("{:.2}×", r.arka.median_ms / g.median_ms),
-            ),
-            _ => ("—".to_string(), "—".to_string()),
+        let ratio = match (&r.arka, &r.git) {
+            (Some(a), Some(g)) if g.median_ms > 0.0 => {
+                format!("{:.2}×", a.median_ms / g.median_ms)
+            }
+            _ => dash(),
         };
         out.push_str(&format!(
             "| {} | {} | {} | {} | {} | {} |\n",
             r.repo,
             r.scenario,
-            format_ms(r.arka.median_ms),
-            format_ms(r.arka.p95_ms),
-            git,
+            r.arka
+                .as_ref()
+                .map_or_else(dash, |a| format_ms(a.median_ms)),
+            r.arka.as_ref().map_or_else(dash, |a| format_ms(a.p95_ms)),
+            r.git.as_ref().map_or_else(dash, |g| format_ms(g.median_ms)),
             ratio
         ));
     }
@@ -99,16 +103,16 @@ pub fn markdown_table(results: &[ScenarioResult]) -> String {
 }
 
 /// Elige el commit con más archivos cambiados a partir de
-/// `git log --format=%x1e%H --shortstat` (se ignoran los commits sin estadística).
+/// `git log --format=%x1e%H --name-only --no-renames`.
+///
+/// Se usa `--name-only` (solo árboles) y no `--shortstat`: en un clon sin blobs las
+/// estadísticas obligarían a descargar los blobs de cada commit.
 pub fn pick_biggest_commit(log: &str) -> Option<(String, u32)> {
     log.split('\x1e')
         .filter_map(|chunk| {
             let mut lines = chunk.lines().map(str::trim).filter(|l| !l.is_empty());
             let hash = lines.next()?.to_string();
-            let files = lines.find_map(|l| {
-                let (n, rest) = l.split_once(' ')?;
-                rest.starts_with("file").then(|| n.parse::<u32>().ok())?
-            })?;
+            let files = u32::try_from(lines.count()).ok().filter(|n| *n > 0)?;
             Some((hash, files))
         })
         .fold(None, |best: Option<(String, u32)>, cur| match best {
@@ -229,7 +233,7 @@ mod tests {
     }
 
     #[test]
-    fn markdown_table_shows_ratio_against_git_and_dash_without_baseline() {
+    fn markdown_table_shows_ratio_against_git_and_dashes_for_missing_sides() {
         let arka = Summary::from_samples(&ms(&[20])).unwrap();
         let git = Summary::from_samples(&ms(&[10])).unwrap();
         let rows = vec![
@@ -237,29 +241,37 @@ mod tests {
                 repo: "git".into(),
                 scenario: "status".into(),
                 baseline_cmd: "git status".into(),
-                arka: arka.clone(),
-                git: Some(git),
+                arka: Some(arka.clone()),
+                git: Some(git.clone()),
             },
             ScenarioResult {
                 repo: "git".into(),
                 scenario: "memoria".into(),
                 baseline_cmd: String::new(),
-                arka,
+                arka: Some(arka),
                 git: None,
+            },
+            ScenarioResult {
+                repo: "git".into(),
+                scenario: "Ref.: git log".into(),
+                baseline_cmd: "git log".into(),
+                arka: None,
+                git: Some(git),
             },
         ];
         let table = markdown_table(&rows);
         assert!(table.contains("| git | status | 20.0 ms | 20.0 ms | 10.0 ms | 2.00× |"));
         assert!(table.contains("| git | memoria | 20.0 ms | 20.0 ms | — | — |"));
+        assert!(table.contains("| git | Ref.: git log | — | — | 10.0 ms | — |"));
     }
 
     #[test]
-    fn pick_biggest_commit_reads_shortstat_output() {
-        let log = "\x1eaaa\n\n 3 files changed, 10 insertions(+)\n\
-                   \x1ebbb\n\n 1 file changed, 1 deletion(-)\n\
+    fn pick_biggest_commit_counts_name_only_paths() {
+        let log = "\x1eaaa\n\nsrc/a.rs\nsrc/b.rs\n\
+                   \x1ebbb\n\nREADME.md\n\
                    \x1eccc\n\
-                   \x1eddd\n\n 120 files changed, 5 insertions(+), 2 deletions(-)\n";
-        assert_eq!(pick_biggest_commit(log), Some(("ddd".to_string(), 120)));
+                   \x1eddd\n\nx\ny\nz\n";
+        assert_eq!(pick_biggest_commit(log), Some(("ddd".to_string(), 3)));
         assert_eq!(pick_biggest_commit(""), None);
     }
 
