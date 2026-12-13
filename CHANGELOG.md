@@ -19,6 +19,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   (#365).
 - **Paleta con chips de filtro** (autor, ruta, rama, hash, mensaje) y «Mostrar en el grafo» (#363).
 - Al crear un commit: casillas «Corregir último commit», «Publicar tras el commit» y «Saltar hooks» (#362).
+- **Ramas locales en árbol por prefijo** (#382): carpetas plegables (`claude/…`, `feature/…`) con contador y un punto
+  del mismo color que la rama en el grafo.
 
 ### Cambiado
 
@@ -26,6 +28,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   diálogos con variantes (#363) e Inicio como píldora.
 - **Grafo con codos de radio fijo y carriles compactos** (#374): un cambio de carril ya no cruza el grafo en
   diagonal, los merges se dibujan como anillo y las ramas reutilizan carriles libres.
+- La barra lateral se pliega con una ✕ en su cabecera, en lugar del botón redondo del borde (#382).
+- Dependencias: rusqlite 0.44, notify 9, walkdir 3, nix 0.32 y sha2 0.11 (#380), y `actions/cache` v6 (#379).
+
+### Corregido
+
+- **Grafo con muchas ramas** (#381): la columna del grafo ya no crece sin límite ni descuadra la tabla; lo que no
+  cabe se desplaza en horizontal (trackpad, Shift + rueda o deslizador) y la columna sigue al commit seleccionado.
 
 ## [0.18.0] - 2026-12-13
 
