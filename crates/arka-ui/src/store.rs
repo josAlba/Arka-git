@@ -137,6 +137,8 @@ struct RepoArc {
     worktree: ArcRwSignal<Option<String>>,
     /// Color estable del worktree activo (F-16.6); `None` mientras carga.
     worktree_color: ArcRwSignal<Option<u8>>,
+    /// #382: color de carril de cada rama local en el grafo (para su punto en la barra lateral).
+    branch_colors: ArcRwSignal<HashMap<String, u32>>,
     /// F-20.3: aviso para que la vista de commit recargue su identidad tras auto-aplicar una regla.
     identity_tick: ArcRwSignal<u32>,
     /// F-18: pestañas de terminal del repositorio (sobreviven al cambio de vista).
@@ -202,6 +204,7 @@ impl RepoArc {
             status_tick: ArcRwSignal::new(0),
             worktree: ArcRwSignal::new(None),
             worktree_color: ArcRwSignal::new(None),
+            branch_colors: ArcRwSignal::new(HashMap::new()),
             identity_tick: ArcRwSignal::new(0),
             terminals: ArcRwSignal::new(Vec::new()),
             terminal_panel_open: ArcRwSignal::new(false),
@@ -368,6 +371,7 @@ pub struct RepoState {
     pub status_tick: RwSignal<u32>,
     pub worktree: RwSignal<Option<String>>,
     pub worktree_color: RwSignal<Option<u8>>,
+    pub branch_colors: RwSignal<HashMap<String, u32>>,
 }
 
 /// F-19.7: último snapshot de una tarjeta + estado de la consulta.
@@ -687,6 +691,7 @@ impl Store {
             status_tick: RwSignal::from(r.status_tick),
             worktree: RwSignal::from(r.worktree),
             worktree_color: RwSignal::from(r.worktree_color),
+            branch_colors: RwSignal::from(r.branch_colors),
         }
     }
 

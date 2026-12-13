@@ -16,7 +16,10 @@ use crate::branch_drop::{DragRef, DropTarget, drop_options};
 use crate::branch_reveal::{restore_saved_scroll, should_reveal_selection};
 use crate::format::{basename, head_anchor, lane_color, wip_connector_end, worktree_color};
 use crate::graph_geometry::{edge_path, is_ring_node};
-use crate::graph_scale::{avatar_size, lane_x, lanes_width, node_size, scale_factor};
+use crate::graph_scale::{
+    avatar_size, clamp_pan, column_width, lane_in_view, lane_x, lanes_width, max_pan, node_size,
+    pan_to_show, scale_factor, wheel_pan,
+};
 use crate::graph_selection::{ClickMode, MultiEvent};
 use crate::graph_stashes::stash_ref;
 use crate::gravatar::{
@@ -44,7 +47,7 @@ pub struct WipInfo {
 /// con el grafo oculto no se reserva nada.
 fn graph_column_width(show_graph: bool, auto_width: f64, extra: u32) -> f64 {
     if show_graph {
-        auto_width + f64::from(extra)
+        column_width(auto_width, extra)
     } else {
         0.0
     }
@@ -381,6 +384,26 @@ pub fn CommitGraph(
             columns.graph_width,
         )
     });
+    // #381: con muchas ramas la columna no crece: se recorta y se desplaza por dentro.
+    let pan = RwSignal::new(0.0f64);
+    let pan_offset =
+        Memo::new(move |_| clamp_pan(pan.get(), auto_graph_width.get(), graph_width.get()));
+    let overflow = Memo::new(move |_| max_pan(auto_graph_width.get(), graph_width.get()) > 0.0);
+    // La columna sigue al commit seleccionado (solo al cambiar la selección o los anchos).
+    Effect::new(move |_| {
+        let (width, content, s) = (graph_width.get(), auto_graph_width.get(), scale.get());
+        let lane = selected.with(|sel| {
+            sel.as_ref()
+                .and_then(|h| rows.with(|r| r.iter().find(|r| &r.hash == h).map(|r| r.lane)))
+        });
+        if let Some(lane) = lane {
+            let current = pan.get_untracked();
+            let next = pan_to_show(current, x(lane, s), content, width);
+            if next != current {
+                pan.set(next);
+            }
+        }
+    });
     // #173: columna «Rama / Tag» a la izquierda del grafo (como en los clientes de escritorio).
     let refs_width = Memo::new(move |_| {
         columns.with(|c| {
@@ -635,12 +658,33 @@ pub fn CommitGraph(
         )
     });
 
+    let on_wheel = move |e: web_sys::WheelEvent| {
+        if !overflow.get_untracked() {
+            return;
+        }
+        let Some(el) = scroller.get_untracked() else {
+            return;
+        };
+        let left = el.get_bounding_client_rect().left() + refs_width.get_untracked();
+        let at = f64::from(e.client_x()) - left;
+        if at < 0.0 || at > graph_width.get_untracked() {
+            return;
+        }
+        if let Some(delta) = wheel_pan(e.delta_x(), e.delta_y(), e.shift_key()) {
+            pan.set(clamp_pan(
+                pan_offset.get_untracked() + delta,
+                auto_graph_width.get_untracked(),
+                graph_width.get_untracked(),
+            ));
+        }
+    };
     let svg = move || {
         if !columns.with(|c| c.show_graph) {
             return ().into_any();
         }
         let (first, last) = range.get();
         let gw = graph_width.get();
+        let shift = pan_offset.get();
         let s = scale.get();
         let stroke_w = format!("{:.2}", 2.0 * s.max(0.75));
         rows.with(|rows| {
@@ -752,7 +796,7 @@ pub fn CommitGraph(
                             view! {
                                 <line
                                     class="graph-ref-connector"
-                                    x1="0"
+                                    x1=shift
                                     y1=cy
                                     x2=x(r.lane, s)
                                     y2=cy
@@ -788,11 +832,13 @@ pub fn CommitGraph(
                     style=format!("position: absolute; top: {}px; left: {}px; pointer-events: none; z-index: 1", first as f64 * ROW, refs_width.get())
                     aria-hidden="true"
                 >
-                    {connectors}
-                    {wip_line}
-                    {edges}
-                    {ring}
-                    {nodes}
+                    <g transform=format!("translate({} 0)", -shift)>
+                        {connectors}
+                        {wip_line}
+                        {edges}
+                        {ring}
+                        {nodes}
+                    </g>
                 </svg>
             }
             .into_any()
@@ -878,6 +924,24 @@ pub fn CommitGraph(
                             >
                                 <Icon name="branch" />
                             </span>
+                        })}
+                        {move || overflow.get().then(|| view! {
+                            <input
+                                type="range"
+                                class="graph-pan"
+                                min="0"
+                                max=move || {
+                                    max_pan(auto_graph_width.get(), graph_width.get()).to_string()
+                                }
+                                prop:value=move || pan_offset.get().to_string()
+                                aria-label=move || t("graph.pan_aria")
+                                title=move || t("graph.pan_hint")
+                                on:input=move |e| {
+                                    if let Ok(v) = event_target_value(&e).parse::<f64>() {
+                                        pan.set(v);
+                                    }
+                                }
+                            />
                         })}
                         <ColumnResizer
                             value=graph_value
@@ -980,6 +1044,7 @@ pub fn CommitGraph(
                 <span class="graph-wip-lane" style=move || format!("width: {}px", graph_width.get())>
                     {show_graph.then(|| view! {
                         <svg width=move || graph_width.get() height=ROW aria-hidden="true">
+                            <g transform=move || format!("translate({} 0)", -pan_offset.get())>
                             <path
                                 d=format!("M{cx} {} L{cx} {ROW}", ROW / 2.0 + node_size(7.0, s, ROW))
                                 stroke=stroke.clone()
@@ -996,6 +1061,7 @@ pub fn CommitGraph(
                                 stroke-width="2"
                                 stroke-dasharray="3 2"
                             />
+                            </g>
                         </svg>
                     })}
                 </span>
@@ -1048,6 +1114,7 @@ pub fn CommitGraph(
                 class="graph-scroll"
                 node_ref=scroller
                 on:scroll=on_scroll
+                on:wheel=on_wheel
                 tabindex="0"
                 on:keydown=on_key
                 role="listbox"
@@ -1128,7 +1195,12 @@ pub fn CommitGraph(
                                 let half = f64::from(avatar_size) / 2.0;
                                 let avatar_top = ROW / 2.0 - half;
                                 let url = gravatar_url(&avatar_email, avatar_size)?;
-                                let avatar_left = x(avatar_lane, s) - half + refs_width.get();
+                                let shift = pan_offset.get();
+                                if !lane_in_view(x(avatar_lane, s), shift, graph_width.get()) {
+                                    return None;
+                                }
+                                let avatar_left =
+                                    x(avatar_lane, s) - shift - half + refs_width.get();
                                 let cache_key = avatar_key.clone();
                                 let opacity = if remote_only { "opacity: 0.55;" } else { "" };
                                 Some(
