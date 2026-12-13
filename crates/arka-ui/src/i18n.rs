@@ -3158,6 +3158,16 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("graph.column_graph", "Grafo", "Graph"),
     entry!("graph.column_message", "Mensaje", "Message"),
+    entry!(
+        "graph.pan_aria",
+        "Desplazar el grafo en horizontal",
+        "Scroll the graph horizontally"
+    ),
+    entry!(
+        "graph.pan_hint",
+        "Hay más ramas: desliza aquí, usa el trackpad o Shift + rueda",
+        "More branches: drag here, use the trackpad or Shift + wheel"
+    ),
     entry!("graph.column_author", "Autor", "Author"),
     entry!("graph.column_date", "Fecha", "Date"),
     entry!("graph.column_hash", "Hash", "Hash"),
