@@ -10,6 +10,7 @@ use leptos::attr::any_attribute::IntoAnyAttribute;
 use leptos::prelude::*;
 use leptos::tachys::html::attribute::custom::custom_attribute;
 
+use crate::action_tone::Tone;
 use crate::components::commit_form::CommitForm;
 use crate::components::ui::{CommandPreview, Dialog, PanelClose};
 use crate::file_tree::{ChangeStatus, FileTree, TreeFile, TreeRow, wip_groups};
@@ -686,17 +687,17 @@ pub fn WipPanel(
 
     view! {
         <aside class="detail wip-panel" aria-label=move || t("changed_files.pending_aria")>
+            // #362: cabecera de una línea: título, recuento y rama; el resumen va a lectores.
             <section class="wip-head">
-                <div class="row">
-                    <span class="wip-head-icon" aria-hidden="true"><Icon name="pencil" /></span>
-                    <div class="col" style="gap: 2px">
-                        <strong>{move || t("changed_files.pending_title")}</strong>
-                        <span class="muted text-sm">
-                            <Icon name="branch" /> " " {branch}
-                        </span>
-                    </div>
+                <div class="row wip-head-row">
+                    <strong class="wip-head-title">{move || t("changed_files.pending_title")}</strong>
+                    <span class="muted wip-head-count" aria-live="polite">
+                        {move || tp("changed_files.changed_one", "changed_files.changed_many", total())}
+                    </span>
                     <span class="grow"></span>
-                    <span class="badge" aria-live="polite">{total}</span>
+                    <span class="muted text-sm wip-head-branch ellipsis">
+                        <Icon name="branch" tone=Tone::Branch /> " " {branch}
+                    </span>
                     {on_close.map(|on_close| {
                         view! {
                             <PanelClose
@@ -706,7 +707,7 @@ pub fn WipPanel(
                         }
                     })}
                 </div>
-                <p class="muted wip-summary">{summary}</p>
+                <p class="sr-only wip-summary">{summary}</p>
             </section>
             <div class="wip-tools">
                 <FilesToolbar
@@ -726,41 +727,7 @@ pub fn WipPanel(
                     collapsed=collapsed[0]
                     also=collapsed[1..].to_vec()
                 />
-                <Show when=move || !groups.with(|groups| groups.is_empty())>
-                    <div class="wip-bulk" role="group" aria-label=move || t("changed_files.bulk_aria")>
-                        <button
-                            class="btn ghost sm"
-                            type="button"
-                            disabled=move || busy.get()
-                            on:click=move |_| {
-                                let paths = groups.with(|groups| {
-                                    groups
-                                        .unstaged
-                                        .iter()
-                                        .chain(groups.untracked.iter())
-                                        .map(|file| file.path.clone())
-                                        .collect::<Vec<_>>()
-                                });
-                                stage.run(paths);
-                            }
-                        >
-                            {move || t("changed_files.prepare_all")}
-                        </button>
-                        <button
-                            class="btn ghost sm"
-                            type="button"
-                            disabled=move || busy.get()
-                            on:click=move |_| {
-                                let paths = groups.with(|groups| {
-                                    groups.staged.iter().map(|file| file.path.clone()).collect::<Vec<_>>()
-                                });
-                                unstage.run(paths);
-                            }
-                        >
-                            {move || t("changed_files.unstage_all")}
-                        </button>
-                    </div>
-                </Show>
+
             </div>
             // C2: los archivos tienen scroll propio; el formulario de commit no los tapa.
             <div class="wip-files">
@@ -1039,30 +1006,32 @@ fn WipSection(
                     <strong>{move || section.title()}</strong>
                     <span class="badge">{move || count()}</span>
                 </button>
+                // #362: acciones de texto con color (preparar = verde, descartar = rojo).
+                <span class="wip-section-rule" aria-hidden="true"></span>
                 <div class="wip-section-actions">
-                    <Show when=move || !staged && !conflicted>
+                    <Show when=move || !staged && !conflicted && count() != 0>
                         <button
-                            class="btn ghost sm"
-                            type="button"
-                            on:click=move |_| on_discard.run(all_paths())
-                        >
-                            {move || t("changed_files.discard")}
-                        </button>
-                        <button
-                            class="btn ghost sm"
+                            class="link-action ok"
                             type="button"
                             on:click=move |_| on_stage.run(all_paths())
                         >
-                            {move || t("changed_files.stage_action")}
+                            {move || t("changed_files.prepare_all")}
+                        </button>
+                        <button
+                            class="link-action danger"
+                            type="button"
+                            on:click=move |_| on_discard.run(all_paths())
+                        >
+                            {move || t("changed_files.discard_all")}
                         </button>
                     </Show>
-                    <Show when=move || staged>
+                    <Show when=move || staged && count() != 0>
                         <button
-                            class="btn ghost sm"
+                            class="link-action ok"
                             type="button"
                             on:click=move |_| on_unstage.run(all_paths())
                         >
-                            {move || t("common.remove")}
+                            {move || t("changed_files.unstage_all")}
                         </button>
                     </Show>
                 </div>

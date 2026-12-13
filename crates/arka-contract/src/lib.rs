@@ -1579,6 +1579,9 @@ pub struct Commit {
     pub summary: String,
     pub body: String,
     pub amend: bool,
+    /// #362: «Saltar hooks» (`git commit --no-verify`).
+    #[serde(default)]
+    pub no_verify: bool,
 }
 message!(Commit, "vc.commit.create", Command, HashDto);
 

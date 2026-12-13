@@ -159,6 +159,8 @@ struct RepoArc {
     create_tag_tick: ArcRwSignal<u32>,
     create_worktree_tick: ArcRwSignal<u32>,
     commit_focus_tick: ArcRwSignal<u32>,
+    /// #362: casilla «Push tras commit» del formulario de commit.
+    push_after_commit: ArcRwSignal<bool>,
     /// F-02.5 (#173): petición de abrir el grafo inmersivo (atajo `G` o paleta).
     graph_focus_tick: ArcRwSignal<u32>,
     /// Última petición ya atendida por el Historial.
@@ -211,6 +213,7 @@ impl RepoArc {
             create_tag_tick: ArcRwSignal::new(0),
             create_worktree_tick: ArcRwSignal::new(0),
             commit_focus_tick: ArcRwSignal::new(0),
+            push_after_commit: ArcRwSignal::new(false),
             graph_focus_tick: ArcRwSignal::new(0),
             graph_focus_seen: ArcRwSignal::new(0),
             changes_focus: ArcRwSignal::new(None),
@@ -1159,6 +1162,11 @@ impl Store {
     /// Enfoca el formulario de commit de la vista Cambios.
     pub fn commit_focus_tick(&self, repo: &str) -> RwSignal<u32> {
         RwSignal::from(self.arc(repo).commit_focus_tick)
+    }
+
+    /// #362: «Push tras commit» de la pestaña (compartido por Cambios y el panel WIP).
+    pub fn push_after_commit(&self, repo: &str) -> RwSignal<bool> {
+        RwSignal::from(self.arc(repo).push_after_commit)
     }
 
     pub fn request_commit_focus(&self, repo: &str) {

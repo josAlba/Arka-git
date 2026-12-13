@@ -609,10 +609,19 @@ impl WorkingTreeGateway for GitWorkingTree {
         Ok(())
     }
 
-    async fn commit(&self, repo: &str, message: &str, amend: bool) -> AppResult<HashDto> {
+    async fn commit(
+        &self,
+        repo: &str,
+        message: &str,
+        amend: bool,
+        no_verify: bool,
+    ) -> AppResult<HashDto> {
         let mut args = git_args!["commit", "-F", "-"];
         if amend {
             args.push("--amend".into());
+        }
+        if no_verify {
+            args.push("--no-verify".into());
         }
         let opts = GitOptions {
             input: Some(message.to_string()),

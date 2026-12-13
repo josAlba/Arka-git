@@ -18325,3 +18325,207 @@ button.sig-badge:focus-visible {
   min-width: 0;
   margin-top: 4px;
 }
+
+/* ───────── #362: panel derecho limpio (cabecera, secciones y tarjeta de commit) ───────── */
+.wip-panel .wip-head {
+  padding: 10px 16px;
+  gap: 0;
+}
+.wip-head-row {
+  gap: var(--space-2);
+  min-width: 0;
+}
+.wip-head-title {
+  font-size: var(--font-md);
+  white-space: nowrap;
+}
+.wip-head-count {
+  font-size: var(--font-sm);
+  white-space: nowrap;
+}
+.wip-head-branch {
+  min-width: 0;
+}
+.wip-panel .wip-section {
+  border-bottom: 0;
+}
+.wip-section-head {
+  background: none;
+  padding: 6px 12px 2px;
+}
+.wip-section-toggle strong {
+  font-family: var(--mono);
+  font-size: var(--font-xs);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-1);
+}
+.wip-section-toggle .badge {
+  background: none;
+  color: var(--fg-2);
+  padding: 0;
+}
+.wip-section-rule {
+  flex: 1;
+  height: 1px;
+  min-width: 12px;
+  background: var(--border);
+}
+.wip-section-actions {
+  flex-wrap: nowrap;
+  gap: var(--space-3);
+}
+.link-action {
+  border: 0;
+  padding: 2px 0;
+  background: none;
+  font: inherit;
+  font-size: var(--font-sm);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: opacity var(--dur-1) var(--ease-out);
+}
+.link-action.ok {
+  color: var(--tone-branch-to);
+}
+.link-action.danger {
+  color: var(--danger);
+}
+.link-action:hover {
+  text-decoration: underline;
+}
+.link-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+/* Botón +/− de cada fila: discreto hasta pasar el ratón o enfocar la fila. */
+.wip-panel .file-tree-action {
+  opacity: 0.35;
+  transition: opacity var(--dur-1) var(--ease-out);
+}
+.wip-panel .file-tree-row:hover .file-tree-action,
+.wip-panel .file-tree-row:focus-within .file-tree-action,
+.wip-panel .file-tree-action:focus-visible {
+  opacity: 1;
+}
+
+.wip-panel .wip-commit {
+  box-shadow: none;
+  border-top: 0;
+  padding: 8px 12px 12px;
+  background: transparent;
+}
+.commit-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-2);
+  transition: border-color var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out);
+}
+.commit-card:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.commit-card .commit-form-summary {
+  padding: 8px 8px 0 12px;
+}
+.commit-card-summary,
+.commit-card-body {
+  width: 100%;
+  border: 0;
+  background: none;
+  color: var(--fg-0);
+  font: inherit;
+  outline: none;
+}
+.commit-card-summary {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--font-md);
+  font-weight: 600;
+  padding: 4px 0;
+}
+.commit-card-body {
+  resize: vertical;
+  min-height: 56px;
+  padding: 4px 12px;
+  font-size: var(--font-base);
+}
+.commit-card-summary::placeholder,
+.commit-card-body::placeholder {
+  color: var(--fg-2);
+}
+.btn.commit-card-ai {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  font-size: var(--font-lg);
+}
+.btn.commit-card-ai:hover:not(:disabled) {
+  background: var(--bg-3);
+}
+.btn.commit-card-ai:disabled .icon.tone svg {
+  stroke: currentColor;
+}
+.commit-card-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 4px 8px 8px 12px;
+  min-width: 0;
+}
+.commit-card-meta,
+.commit-card-foot .counter {
+  font-size: var(--font-xs);
+  color: var(--fg-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.commit-card-foot .counter.over {
+  color: var(--warn);
+}
+.btn.commit-card-submit {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: var(--font-lg);
+}
+.btn.commit-card-submit:disabled {
+  background: var(--bg-3);
+  color: var(--fg-2);
+}
+.commit-card-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  padding-top: var(--space-2);
+}
+.check-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-sm);
+  color: var(--fg-1);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.check-option input {
+  accent-color: var(--accent);
+  margin: 0;
+}
+.check-option:hover {
+  color: var(--fg-0);
+}

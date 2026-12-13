@@ -267,14 +267,34 @@ Escenario: Calcular niveles de intensidad
   co-autores, plantilla Conventional Commits (tipo/scope selector). Botón **"✨ Generar con IA"**.
 - **F-04.5** Validación: no se puede commitear sin staged (salvo amend) ni con resumen vacío.
   El botón Commit deshabilitado muestra debajo el motivo (conflictos, nada preparado o resumen vacío).
-- **F-04.6** Un único formulario (`CommitForm`, #277) en la vista Cambios y al pie del panel WIP del Historial:
-  identidad y *amend* en la cabecera, aviso de hooks (F-29.4), resumen con contador «n/72», descripción,
-  «Generar con IA» y botón Commit con la acción y la rama («Commit (3) · main»).
+- **F-04.6** Un único formulario (`CommitForm`, #277) en la vista Cambios y al pie del panel WIP del Historial.
+  Desde #362 es una tarjeta compacta: aviso de hooks (F-29.4), resumen con el botón ✦ de IA dentro del campo,
+  descripción opcional, pie con «n archivos», contador «n/72», modelo y un botón circular de commit (su nombre
+  accesible y su `title` dicen la acción y la rama: «Commit (3) · main»). Debajo, las casillas **Corregir último**
+  (*amend*), **Publicar tras el commit** y **Saltar hooks**, y la identidad.
+- **F-04.7** (#362) **Saltar hooks** añade `--no-verify` al commit (el contrato `Commit` lleva `no_verify`, por
+  defecto `false`) y se desmarca tras cada commit. **Publicar tras el commit** se recuerda por pestaña durante la sesión
+  y publica con las mismas reglas que el botón «Publicar» de la barra. Tras un *amend* no publica solo, porque
+  subirlo exigiría forzar el push, que tiene su propio wizard.
+- **F-04.8** (#362) Panel WIP limpio: cabecera de una línea («Cambios pendientes · n cambios» y la rama), secciones
+  con el título en versalitas, una línea fina y acciones de texto a la derecha (**Preparar todo** en verde,
+  **Descartar todo** en rojo, **Quitar todo**), y los botones +/− de cada fila atenuados hasta pasar el ratón.
 ```gherkin
 Escenario: Commit con resumen vacío
   Dado que tengo archivos en staged
   Y el resumen está vacío
   Entonces el botón "Commit" está deshabilitado y se indica "Escribe un resumen"
+
+Escenario: Saltar hooks
+  Dado un hook pre-commit que falla
+  Y marco "Saltar hooks"
+  Cuando hago commit
+  Entonces el commit se crea sin ejecutar el hook
+
+Escenario: Push tras commit
+  Dado marcada la casilla "Publicar tras el commit"
+  Cuando hago commit (sin corregir el último)
+  Entonces se publica la rama con las mismas reglas que el botón "Publicar"
 ```
 
 ## F-05 · Ramas — P0

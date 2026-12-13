@@ -138,6 +138,9 @@ Ajustes: General (Apariencia · Herramientas · Comportamiento · Privacidad) ·
   el texto pasa a solo lectores de pantalla: queda el icono, el nombre accesible sigue siendo «Generar con IA»
   y el `title` explica la acción o por qué está deshabilitado. El botón Commit deshabilitado enlaza con
   `aria-describedby` la pista que explica el motivo.
+- **Tarjeta de commit (#362)**: resumen, descripción y pie dentro de una tarjeta con `--radius-lg` que resalta
+  el borde al enfocar. El ✦ de IA (`btn ai`, tono `ai`) va dentro del campo de resumen. El botón de commit es
+  circular, con su rótulo para lectores y en el `title`. Las opciones son casillas nativas con `accent-color`.
 
 
 ### Cabecera y estado (#276, #278)

@@ -137,7 +137,14 @@ pub trait WorkingTreeGateway: Send + Sync {
     async fn stage(&self, repo: &str, paths: &[String]) -> AppResult<()>;
     async fn unstage(&self, repo: &str, paths: &[String]) -> AppResult<()>;
     async fn discard(&self, repo: &str, paths: &[String]) -> AppResult<()>;
-    async fn commit(&self, repo: &str, message: &str, amend: bool) -> AppResult<HashDto>;
+    /// `no_verify` (#362) salta los hooks `pre-commit` y `commit-msg`.
+    async fn commit(
+        &self,
+        repo: &str,
+        message: &str,
+        amend: bool,
+        no_verify: bool,
+    ) -> AppResult<HashDto>;
     async fn stash(
         &self,
         repo: &str,

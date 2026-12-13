@@ -1618,11 +1618,6 @@ pub const DICT: &[Entry] = &[
         "Resolve all with AI"
     ),
     entry!(
-        "changes.summary",
-        "Resumen (obligatorio)",
-        "Summary (required)"
-    ),
-    entry!(
         "changes.summary_placeholder",
         "Resumen del commit",
         "Commit summary"
@@ -1631,11 +1626,6 @@ pub const DICT: &[Entry] = &[
         "changes.summary_hint",
         "Recomendado: 72 caracteres como máximo",
         "Recommended: 72 characters max"
-    ),
-    entry!(
-        "changes.body_placeholder",
-        "Descripción (opcional): qué cambia y por qué",
-        "Description (optional): what changes and why"
     ),
     entry!(
         "changes.body_label",
@@ -1651,6 +1641,36 @@ pub const DICT: &[Entry] = &[
     entry!("changes.commit", "Commit", "Commit"),
     entry!("changes.commit_count", "Commit ({n})", "Commit ({n})"),
     entry!("changes.amend", "Corregir último", "Amend last"),
+    entry!(
+        "changes.summary_short",
+        "Resumen del commit",
+        "Commit summary"
+    ),
+    entry!(
+        "changes.body_short",
+        "Descripción (opcional)",
+        "Description (optional)"
+    ),
+    entry!("changes.files_one", "{n} archivo", "{n} file"),
+    entry!("changes.files_many", "{n} archivos", "{n} files"),
+    entry!(
+        "changes.push_after",
+        "Publicar tras el commit",
+        "Push after commit"
+    ),
+    entry!(
+        "changes.push_after_hint",
+        "Publica la rama al terminar el commit, como el botón «Publicar» (no tras corregir el último)",
+        "Push the branch after committing, like the Push button (not after amending)"
+    ),
+    entry!("changes.skip_hooks", "Saltar hooks", "Skip hooks"),
+    entry!(
+        "changes.skip_hooks_hint",
+        "No ejecuta los hooks pre-commit y commit-msg (git commit --no-verify)",
+        "Don't run the pre-commit and commit-msg hooks (git commit --no-verify)"
+    ),
+    entry!("changed_files.changed_one", "{n} cambio", "{n} change"),
+    entry!("changed_files.changed_many", "{n} cambios", "{n} changes"),
     entry!(
         "changes.amend_hint",
         "Corregir el último commit (git commit --amend)",
@@ -8247,13 +8267,9 @@ pub const DICT: &[Entry] = &[
         "No hay cambios pendientes",
         "No pending changes"
     ),
-    entry!(
-        "changed_files.bulk_aria",
-        "Acciones sobre todos los archivos",
-        "Actions on all files"
-    ),
     entry!("changed_files.prepare_all", "Preparar todo", "Stage all"),
     entry!("changed_files.unstage_all", "Quitar todo", "Unstage all"),
+    entry!("changed_files.discard_all", "Descartar todo", "Discard all"),
     entry!(
         "changed_files.actions_aria",
         "Acciones para {path}",

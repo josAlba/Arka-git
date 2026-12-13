@@ -848,6 +848,7 @@ fn el_bus_despacha_mensajes_json_de_extremo_a_extremo() {
             summary: "x".into(),
             body: String::new(),
             amend: false,
+            no_verify: false,
         },
         &ctx,
     ))

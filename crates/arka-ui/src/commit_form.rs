@@ -94,6 +94,12 @@ pub fn ai_hint(staged: usize) -> (bool, String) {
     }
 }
 
+/// #362: «Push tras commit». Un *amend* reescribe un commit que puede estar publicado: subirlo
+/// exigiría forzar el push, que tiene su propio wizard. Por eso tras un *amend* no se publica solo.
+pub fn push_after_commit(push_after: bool, amend: bool) -> bool {
+    push_after && !amend
+}
+
 /// `Ctrl/Cmd + Enter` confirma el commit desde el resumen o la descripción.
 pub fn is_submit_shortcut(key: &str, meta: bool, ctrl: bool) -> bool {
     key == "Enter" && (meta || ctrl)
@@ -102,6 +108,17 @@ pub fn is_submit_shortcut(key: &str, meta: bool, ctrl: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn i362_push_after_commit_only_when_checked() {
+        assert!(push_after_commit(true, false));
+        assert!(!push_after_commit(false, false));
+    }
+
+    #[test]
+    fn i362_no_automatic_push_after_amend() {
+        assert!(!push_after_commit(true, true));
+    }
 
     fn state(staged: usize, conflicts: usize, amend: bool, summary: &str) -> CommitState<'_> {
         CommitState {
