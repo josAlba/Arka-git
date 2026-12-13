@@ -317,14 +317,45 @@ fn git_alive_in(dirs: &[PathBuf]) -> bool {
         let is_git = name == "git" || name == "git.exe" || name.starts_with("git-");
         is_git
             && Some(p.pid()) != me
-            && p.cwd()
-                .is_some_and(|cwd| dirs.iter().any(|d| cwd.starts_with(d)))
+            && match p.cwd() {
+                Some(cwd) => {
+                    let cwd = comparable_path(cwd);
+                    dirs.iter().any(|d| path_within(&cwd, &comparable_path(d)))
+                }
+                // En Windows el cwd de otro proceso a menudo no es legible: ante la duda, vivo.
+                None => cfg!(windows),
+            }
     })
+}
+
+/// Ruta comparable entre plataformas: sin prefijo verbatim `\\?\`, con `/` y, en Windows,
+/// en minúsculas (el sistema de archivos no distingue mayúsculas).
+fn comparable_path(p: &Path) -> String {
+    let s = p.to_string_lossy();
+    let s = s.strip_prefix(r"\\?\").unwrap_or(&s).replace('\\', "/");
+    let s = s.trim_end_matches('/').to_string();
+    if cfg!(windows) { s.to_lowercase() } else { s }
+}
+
+fn path_within(cwd: &str, dir: &str) -> bool {
+    cwd == dir
+        || cwd
+            .strip_prefix(dir)
+            .is_some_and(|rest| rest.starts_with('/'))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn issue_329_compara_rutas_sin_prefijo_verbatim_ni_separadores() {
+        let cwd = comparable_path(Path::new(r"\\?\C:\repo\src"));
+        assert!(path_within(&cwd, &comparable_path(Path::new(r"C:\repo"))));
+        assert!(!path_within(&cwd, &comparable_path(Path::new(r"C:\re"))));
+        assert!(path_within("/a/b", "/a/b"));
+        assert!(!path_within("/a/bc", "/a/b"));
+    }
 
     #[test]
     fn f_17_1_los_argumentos_de_gc_van_en_array() {
