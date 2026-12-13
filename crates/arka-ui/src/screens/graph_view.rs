@@ -27,6 +27,10 @@ use crate::components::ui::{
 };
 use crate::file_tree::{commit_tree_files, wip_groups};
 use crate::format::{basename, page_max_width, signature_batches};
+use crate::graph_selection::{
+    MultiAction, MultiEvent, MultiSelection, Rewrite, cherry_pick_order, nth_on_branch,
+    revert_order,
+};
 use crate::graph_stashes::{graph_row_for, stash_by_commit, stash_markers};
 use crate::history_filters::{active_filter_count, active_filters_label};
 use crate::history_layout::{
@@ -37,12 +41,14 @@ use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
 use crate::panels;
 use crate::screens::github::MarkdownBody;
+use crate::screens::graph_multi::{MultiSelectionMenu, MultiSelectionPanel};
 use crate::screens::stash_tags::{StashActionsBar, StashCreateDialog};
 use crate::screens::wizards::merge::MergeWizard;
 use crate::screens::wizards::patch_export::PatchExportWizard;
 use crate::screens::wizards::pick_revert::{CommitAction, CommitActionWizard};
 use crate::screens::wizards::rebase::RebaseWizard;
 use crate::screens::wizards::reset::ResetWizard;
+use crate::screens::wizards::rewrite::RewriteWizard;
 use crate::store::{RepoView, Store, ToastKind};
 use crate::util::{copy_to_clipboard, format_date, spawn, use_async};
 
@@ -845,10 +851,11 @@ pub fn GraphView(
             }
         });
     };
-    let pick_commit = RwSignal::new(None::<String>);
+    // #367: cherry-pick y revert admiten el conjunto seleccionado (en orden de aplicación).
+    let pick_commit = RwSignal::new(None::<Vec<String>>);
     // F-36.1: «Exportar como parche…» (commit y rama local que apunta a él, si la hay).
     let export_commit = RwSignal::new(None::<(String, Option<String>)>);
-    let revert_commit = RwSignal::new(None::<String>);
+    let revert_commit = RwSignal::new(None::<Vec<String>>);
     let reset_commit = RwSignal::new(None::<String>);
     // F-35: wizard de bisect con este commit como «bueno».
     let bisect_good = RwSignal::new(None::<String>);
@@ -860,6 +867,13 @@ pub fn GraphView(
     let drop_menu = RwSignal::new(None::<(DragRef, DropTarget, f64, f64)>);
     let merge_job = RwSignal::new(None::<(String, String, MergeStrategyDto)>);
     let rebase_onto = RwSignal::new(None::<String>);
+    // #367: selección múltiple del grafo, su menú contextual y el wizard de squash/fixup/drop.
+    let multi = RwSignal::new(MultiSelection::default());
+    let multi_menu = RwSignal::new(None::<(f64, f64)>);
+    let rewrite_job = RwSignal::new(None::<(Rewrite, Vec<String>, Vec<GraphRowDto>)>);
+    // Tras reescribir: commits por encima del resultado y última carga antes de terminar; el
+    // resultado se selecciona con la primera carga completa posterior.
+    let pending_select = RwSignal::new(None::<(usize, u64)>);
     // #94: fila WIP y panel derecho plegable (se conserva el commit seleccionado).
     let wip_selected = RwSignal::new(false);
     // #173: visibilidad y ancho del panel derecho, compartidos y recordados entre sesiones.
@@ -947,6 +961,72 @@ pub fn GraphView(
     // #156: revelar una rama sigue pidiendo páginas hasta encontrar su tip (ver más abajo);
     // si una página falla, se deja de buscar.
     let reveal_pages = StoredValue::new(None::<u32>);
+
+    // #367: una selección hecha desde fuera (barra lateral, paleta…) sustituye a la múltiple.
+    Effect::new(move |_| {
+        let current = state.selected.get();
+        let mut next = multi.get_untracked();
+        next.sync(current.as_deref());
+        if next != multi.get_untracked() {
+            multi.set(next);
+        }
+    });
+    let multi_hashes = Memo::new(move |_| {
+        multi.with(|m| {
+            if m.is_multi() {
+                rows.with(|r| m.ordered(r))
+            } else {
+                Vec::new()
+            }
+        })
+    });
+    let multi_hashes = Signal::from(multi_hashes);
+    let on_multi = Callback::new(move |event: MultiEvent| {
+        wip_selected.set(false);
+        let mut next = multi.get_untracked();
+        let focus = rows.with_untracked(|r| next.apply(r, &event));
+        let many = next.is_multi();
+        multi.set(next);
+        if focus != state.selected.get_untracked() {
+            store.select_commit(&path.get_value(), focus);
+        }
+        if many {
+            panel_open.set(true);
+        }
+    });
+    let run_multi = Callback::new(move |action: MultiAction| {
+        multi_menu.set(None);
+        let snapshot = rows.get_untracked();
+        let hashes = multi.with_untracked(|m| m.ordered(&snapshot));
+        match action {
+            MultiAction::Rewrite(kind) => rewrite_job.set(Some((kind, hashes, snapshot))),
+            MultiAction::CherryPick => {
+                if let Ok(order) = cherry_pick_order(&snapshot, &hashes) {
+                    pick_commit.set(Some(order));
+                }
+            }
+            MultiAction::Revert => {
+                if let Ok(order) = revert_order(&snapshot, &hashes) {
+                    revert_commit.set(Some(order));
+                }
+            }
+        }
+    });
+    // #367: tras el squash, el commit resultante se selecciona cuando llega la recarga.
+    Effect::new(move |_| {
+        let Some((after, load_id)) = pending_select.get() else {
+            return;
+        };
+        rows.track();
+        if loading.get() || seq.get_value() <= load_id {
+            return;
+        }
+        pending_select.set(None);
+        if let Some(hash) = rows.with(|r| nth_on_branch(r, after)) {
+            store.select_commit(&path.get_value(), Some(hash));
+            panel_open.set(true);
+        }
+    });
 
     let load = move |skip: u32, replace: bool| {
         let id = seq.with_value(|n| n + 1);
@@ -1434,11 +1514,20 @@ pub fn GraphView(
                             store.select_commit(&path.get_value(), Some(commit));
                             panel_open.set(true);
                         }
-                        on_context=move |(h, x, y)| {
+                        on_context=move |(h, x, y): (String, f64, f64)| {
                             wip_selected.set(false);
                             wip_menu.set(None);
-                            ctx_menu.set(Some((h, x, y)));
+                            // #367: dentro de la selección múltiple, el menú es el del conjunto.
+                            if multi.with_untracked(|m| m.is_multi() && m.contains(&h)) {
+                                ctx_menu.set(None);
+                                multi_menu.set(Some((x, y)));
+                            } else {
+                                multi_menu.set(None);
+                                ctx_menu.set(Some((h, x, y)));
+                            }
                         }
+                        multi=multi_hashes
+                        on_multi=on_multi
                         on_ref_drop=move |drop: (DragRef, DropTarget, f64, f64)| {
                             ctx_menu.set(None);
                             drop_menu.set(Some(drop));
@@ -1491,6 +1580,48 @@ pub fn GraphView(
                             />
                         }
                     })
+                }}
+                <p class="sr-only multi-live" role="status" aria-live="polite">
+                    {move || {
+                        let n = multi_hashes.with(Vec::len);
+                        if n > 1 { tp("multi.count_one", "multi.count_many", n) } else { String::new() }
+                    }}
+                </p>
+                {move || {
+                    multi_menu
+                        .get()
+                        .map(|(x, y)| {
+                            view! {
+                                <MultiSelectionMenu
+                                    rows=rows
+                                    hashes=multi_hashes
+                                    x=x
+                                    y=y
+                                    on_action=run_multi
+                                    on_close=move |()| multi_menu.set(None)
+                                />
+                            }
+                        })
+                }}
+                {move || {
+                    rewrite_job
+                        .get()
+                        .map(|(action, hashes, snapshot)| {
+                            view! {
+                                <RewriteWizard
+                                    repo=path.get_value()
+                                    request_repo=base.get_value()
+                                    rows=snapshot
+                                    selected=hashes
+                                    action=action
+                                    on_close=move |()| rewrite_job.set(None)
+                                    on_done=move |after: usize| {
+                                        pending_select.set(Some((after, seq.get_value())));
+                                        on_changed.run(());
+                                    }
+                                />
+                            }
+                        })
                 }}
                 {move || {
                     ctx_menu
@@ -1595,7 +1726,7 @@ pub fn GraphView(
                                         class="ctx-item"
                                         role="menuitem"
                                         on:click=move |_| {
-                                            pick_commit.set(Some(pick_hash.clone()));
+                                            pick_commit.set(Some(vec![pick_hash.clone()]));
                                             ctx_menu.set(None);
                                         }
                                     >
@@ -1605,7 +1736,7 @@ pub fn GraphView(
                                         class="ctx-item"
                                         role="menuitem"
                                         on:click=move |_| {
-                                            revert_commit.set(Some(revert_hash.clone()));
+                                            revert_commit.set(Some(vec![revert_hash.clone()]));
                                             ctx_menu.set(None);
                                         }
                                     >
@@ -1965,11 +2096,11 @@ pub fn GraphView(
                 {move || {
                     pick_commit
                         .get()
-                        .map(|hash| {
+                        .map(|hashes| {
                             view! {
                                 <CommitActionWizard
                                     repo=path.get_value()
-                                    hashes=vec![hash]
+                                    hashes=hashes
                                     action=Signal::derive(|| CommitAction::CherryPick)
                                     on_close=move |()| pick_commit.set(None)
                                     on_done=on_changed
@@ -1980,11 +2111,11 @@ pub fn GraphView(
                 {move || {
                     revert_commit
                         .get()
-                        .map(|hash| {
+                        .map(|hashes| {
                             view! {
                                 <CommitActionWizard
                                     repo=path.get_value()
-                                    hashes=vec![hash]
+                                    hashes=hashes
                                     action=Signal::derive(|| CommitAction::Revert)
                                     on_close=move |()| revert_commit.set(None)
                                     on_done=on_changed
@@ -2101,6 +2232,18 @@ pub fn GraphView(
                                 on_changed=on_changed
                                 on_open_changes=open_changes
                                 on_close=close_panel
+                            />
+                        }
+                            .into_any();
+                    }
+                    // #367: con varios commits elegidos, el panel resume la selección.
+                    if multi_hashes.with(|h| h.len() > 1) {
+                        return view! {
+                            <MultiSelectionPanel
+                                rows=rows
+                                hashes=multi_hashes
+                                on_action=run_multi
+                                on_clear=move |()| on_multi.run(MultiEvent::Clear)
                             />
                         }
                             .into_any();

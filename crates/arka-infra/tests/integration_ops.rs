@@ -300,6 +300,112 @@ async fn f_06_rebase_reordena_drop_squash_reword_y_fixup() {
     assert_eq!(status.operation, None);
 }
 
+/// #367: el squash desde el grafo es un rebase sobre el padre del commit más antiguo (un hash,
+/// no una rama): el primero con el mensaje combinado (reword) y el resto fixup; los de encima
+/// se vuelven a aplicar.
+#[tokio::test]
+async fn i367_squash_desde_el_grafo_sobre_el_padre_con_reword_y_fixup() {
+    let sb = Sandbox::new().await;
+    sb.commit_file("base.txt", "base", "base").await;
+    sb.sh(&["switch", "-q", "-c", "feature"]).await;
+    sb.commit_file("a.txt", "A", "A").await;
+    sb.commit_file("b.txt", "B", "B").await;
+    sb.commit_file("c.txt", "C", "C").await;
+    sb.commit_file("d.txt", "D", "D").await;
+    let hashes: Vec<String> = sb
+        .sh(&["rev-list", "--reverse", "main..feature"])
+        .await
+        .lines()
+        .map(str::to_string)
+        .collect();
+    let base = sb
+        .sh(&["rev-parse", &format!("{}^", hashes[0])])
+        .await
+        .trim()
+        .to_string();
+
+    let integration = sb.integration();
+    let preview = integration
+        .rebase_preview(sb.root(), &base)
+        .await
+        .expect("preview");
+    assert_eq!(preview.len(), 4);
+
+    // A, B y C se combinan en uno con mensaje editado; D se vuelve a aplicar encima.
+    let plan = RebasePlan::new(vec![
+        RebaseStep::reword(hashes[0].clone(), "ABC combinados"),
+        RebaseStep::new(hashes[1].clone(), RebaseAction::Fixup),
+        RebaseStep::new(hashes[2].clone(), RebaseAction::Fixup),
+        RebaseStep::new(hashes[3].clone(), RebaseAction::Pick),
+    ])
+    .expect("plan");
+    let out = integration
+        .rebase(sb.root(), &base, &plan, None, None)
+        .await
+        .expect("rebase");
+    assert!(!out.in_progress, "{}", out.message);
+    assert_eq!(sb.branch().await, "feature");
+    assert_eq!(sb.subjects("main..HEAD").await, ["D", "ABC combinados"]);
+    for f in ["a.txt", "b.txt", "c.txt", "d.txt"] {
+        assert!(sb.file_exists(f), "falta {f}");
+    }
+    // Se puede deshacer: el reflog de la rama conserva la punta anterior.
+    let previous = sb.sh(&["rev-parse", "feature@{1}"]).await;
+    assert_eq!(previous.trim(), hashes[3]);
+}
+
+/// #367: el progreso del rebase anuncia cada paso aplicado (`rebase-step i/n <hash>`) para
+/// que el wizard marque el estado de cada commit; los drop no se anuncian.
+#[tokio::test]
+async fn i367_el_rebase_anuncia_cada_paso_en_el_progreso() {
+    let sb = Sandbox::new().await;
+    sb.commit_file("base.txt", "base", "base").await;
+    sb.sh(&["switch", "-q", "-c", "feature"]).await;
+    sb.commit_file("a.txt", "A", "A").await;
+    sb.commit_file("b.txt", "B", "B").await;
+    sb.commit_file("c.txt", "C", "C").await;
+    let hashes: Vec<String> = sb
+        .sh(&["rev-list", "--reverse", "main..feature"])
+        .await
+        .lines()
+        .map(str::to_string)
+        .collect();
+    let plan = RebasePlan::new(vec![
+        RebaseStep::new(hashes[0].clone(), RebaseAction::Pick),
+        RebaseStep::new(hashes[1].clone(), RebaseAction::Drop),
+        RebaseStep::new(hashes[2].clone(), RebaseAction::Fixup),
+    ])
+    .expect("plan");
+    let lines = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let sink = lines.clone();
+    let out = sb
+        .integration()
+        .rebase(
+            sb.root(),
+            "main",
+            &plan,
+            Some(std::sync::Arc::new(move |l| sink.lock().unwrap().push(l))),
+            None,
+        )
+        .await
+        .expect("rebase");
+    assert!(!out.in_progress, "{}", out.message);
+    let steps: Vec<String> = lines
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|l| l.starts_with("rebase-step "))
+        .cloned()
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            format!("rebase-step 1/3 {}", hashes[0]),
+            format!("rebase-step 3/3 {}", hashes[2]),
+        ]
+    );
+}
+
 #[tokio::test]
 async fn f_06_rebase_conflicto_continuar() {
     let sb = Sandbox::new().await;

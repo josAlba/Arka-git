@@ -207,6 +207,23 @@ sobre otra fila del Historial.
   (`graphColumns.graphScale`, 100 por defecto). Escala la separación entre carriles, los nodos, el anillo de
   selección y los avatares; la altura de fila no cambia y ningún nodo se sale de su fila.
 
+### F-02.8 Selección múltiple de commits (#367)
+- **Gestos:** `Shift+clic` selecciona el rango desde el ancla (el último commit elegido sin Shift) y
+  `Ctrl/Cmd+clic` suma o quita un commit suelto (`Shift` manda sobre `Ctrl/Cmd`). Con el teclado, `Shift+↑/↓`
+  amplía o reduce el rango moviendo el foco y `Esc` vuelve a un único commit (el del foco). Un clic normal, o
+  elegir un commit desde la barra lateral o la paleta, sustituye la selección.
+- **Aspecto y accesibilidad:** las filas elegidas se resaltan (`.multi-selected`) y llevan `aria-selected="true"`;
+  la lista es `aria-multiselectable`. Un contador vivo (`role="status"`) anuncia «N commits seleccionados».
+- **Panel derecho:** con dos o más commits muestra «N commits seleccionados», la lista y las acciones
+  (Squash…, Fixup…, Eliminar (drop)…, Cherry-pick del conjunto…, Revert del conjunto…). El clic derecho dentro de
+  la selección conserva la selección y abre un menú con las mismas acciones.
+- **Validación (pura, `graph_selection`):** squash y fixup piden al menos dos commits; squash, fixup y drop piden
+  commits **contiguos de la rama actual**, sin merges en la selección ni entre ella y HEAD, y sin el commit raíz;
+  drop no puede descartar todos los commits reescritos (para eso, reset). Cherry-pick rechaza merges y commits que
+  ya están en la rama actual; revert rechaza merges. Una acción no válida aparece deshabilitada con el motivo
+  visible (y como descripción accesible).
+- Las acciones abren su wizard (F-06); nada se ejecuta desde el menú.
+
 ### F-02.5 Grafo inmersivo estilo metro (#173)
 Vista de exploración en un modal, sin sustituir el Historial.
 - **Entrada:** botón «Expandir grafo» en el Historial, atajo `G` con el Historial visible y comando de la paleta
@@ -327,6 +344,32 @@ Escenario: Push tras commit
 - **Merge** (wizard): origen → destino → estrategia (ff, no-ff, squash) → previsualización (commits que entran, archivos en conflicto previstos con `git merge-tree`) → ejecutar.
 - **Rebase** (wizard) incluido **interactivo visual**: lista arrastrable de commits con acción pick/reword/squash/fixup/drop.
 - **Cherry-pick** (uno o varios commits), **revert**.
+- **Squash / fixup / drop desde el grafo** (#367, selección de F-02.8): genera el plan del rebase interactivo sobre
+  el padre del commit más antiguo y lo aplica con `vc.rebase` (squash = el más antiguo con el mensaje combinado,
+  reword, y el resto fixup; fixup conserva el mensaje del más antiguo; drop los elimina; los commits de encima se
+  vuelven a aplicar con pick). Se valida contra `vc.rebasePreview`: si el historial cambió, no se ejecuta.
+  - **Resumen** (regla 6): commits que se combinan o desaparecen, rama afectada, commits que se vuelven a aplicar,
+    aviso de **force push con lease** si alguno ya está publicado, mensaje combinado editable (squash), comando
+    equivalente `git rebase -i <base>` y «Podrás deshacerlo desde Reflog».
+  - **Progreso:** cada paso del plan con su estado (pendiente, en curso, hecho, conflicto, error). El rebase anuncia
+    `rebase-step i/n <hash>` en su progreso. «Cancelar» detiene el proceso y hace `rebase --abort`. Con un conflicto
+    el wizard enlaza con la resolución (F-07) y ofrece «Abortar rebase».
+  - Al terminar, el grafo se recarga y queda seleccionado el commit resultante.
+  - Cherry-pick y revert del conjunto reutilizan su wizard con los commits en orden de aplicación (cherry-pick del
+    más antiguo al más nuevo; revert del más nuevo al más antiguo).
+
+```gherkin
+Escenario: Squash de tres commits desde el grafo
+  Dado una rama con 3 commits contiguos sin publicar
+  Cuando los selecciono con Shift+clic y elijo "Squash…"
+  Entonces veo un resumen con los 3 commits que se combinan y el mensaje resultante editable
+  Cuando confirmo
+  Entonces veo el progreso y al terminar el grafo muestra 1 commit en su lugar
+
+Escenario: Selección no válida
+  Dado dos commits no contiguos seleccionados
+  Entonces "Squash…" está deshabilitado y explica que deben ser contiguos
+```
 - **Reset** (wizard): soft / mixed / hard explicado con diagrama de qué pasa con HEAD, índice y working tree.
   «Ver antes de hacer» (#279), con la query `vc.resetPreview` (`ResetPreviewDto`, no muta nada):
   - **Paso 1 · Destino y tipo**: bajo el campo, el destino resuelto (hash corto y asunto). Si la referencia no

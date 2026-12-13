@@ -13995,6 +13995,217 @@ pub const DICT: &[Entry] = &[
         "No se pudo comprobar la integridad",
         "Could not check integrity"
     ),
+    // ─────────── #367: selección múltiple del grafo ───────────
+    entry!(
+        "multi.count_one",
+        "1 commit seleccionado",
+        "1 commit selected"
+    ),
+    entry!(
+        "multi.count_many",
+        "{n} commits seleccionados",
+        "{n} commits selected"
+    ),
+    entry!(
+        "multi.panel_aria",
+        "Selección de commits",
+        "Commit selection"
+    ),
+    entry!(
+        "multi.actions_aria",
+        "Acciones sobre la selección",
+        "Selection actions"
+    ),
+    entry!("multi.clear", "Quitar selección", "Clear selection"),
+    entry!(
+        "multi.hint",
+        "Shift+clic amplía el rango, Ctrl/Cmd+clic suma o quita commits y Esc vuelve a uno.",
+        "Shift+click extends the range, Ctrl/Cmd+click adds or removes commits and Esc goes back to one."
+    ),
+    entry!("multi.action_squash", "Squash…", "Squash…"),
+    entry!("multi.action_fixup", "Fixup…", "Fixup…"),
+    entry!("multi.action_drop", "Eliminar (drop)…", "Drop…"),
+    entry!(
+        "multi.action_cherry_pick",
+        "Cherry-pick del conjunto…",
+        "Cherry-pick the set…"
+    ),
+    entry!(
+        "multi.action_revert",
+        "Revert del conjunto…",
+        "Revert the set…"
+    ),
+    entry!(
+        "multi.why_too_few",
+        "Elige al menos dos commits.",
+        "Pick at least two commits."
+    ),
+    entry!(
+        "multi.why_no_branch",
+        "Necesitas estar en una rama (HEAD separado).",
+        "You need to be on a branch (detached HEAD)."
+    ),
+    entry!(
+        "multi.why_not_on_branch",
+        "Todos los commits deben ser de la rama actual.",
+        "All commits must be on the current branch."
+    ),
+    entry!(
+        "multi.why_not_contiguous",
+        "Los commits deben ser contiguos.",
+        "The commits must be contiguous."
+    ),
+    entry!(
+        "multi.why_merge",
+        "No se puede con commits de fusión en la selección ni entre ella y HEAD.",
+        "Not possible with merges in the selection or between it and HEAD."
+    ),
+    entry!(
+        "multi.why_root",
+        "La selección incluye el primer commit del repositorio.",
+        "The selection includes the repository's first commit."
+    ),
+    entry!(
+        "multi.why_drops_everything",
+        "Se eliminarían todos los commits: usa un reset.",
+        "Every commit would be dropped: use a reset."
+    ),
+    entry!(
+        "multi.why_already_on_branch",
+        "Algún commit ya está en la rama actual.",
+        "Some commits are already on the current branch."
+    ),
+    entry!(
+        "multi.why_changed",
+        "El historial cambió desde que hiciste la selección. Recarga y vuelve a elegir.",
+        "History changed since you made the selection. Reload and pick again."
+    ),
+    entry!("multi.squash_title", "Squash de commits", "Squash commits"),
+    entry!("multi.fixup_title", "Fixup de commits", "Fixup commits"),
+    entry!("multi.drop_title", "Eliminar commits", "Drop commits"),
+    entry!("multi.step_summary", "Resumen", "Summary"),
+    entry!("multi.step_progress", "Progreso", "Progress"),
+    entry!(
+        "multi.squash_lead_one",
+        "Se combina 1 commit en uno:",
+        "1 commit is combined into one:"
+    ),
+    entry!(
+        "multi.squash_lead_many",
+        "Se combinan {n} commits en uno:",
+        "{n} commits are combined into one:"
+    ),
+    entry!(
+        "multi.fixup_lead_one",
+        "Se funde 1 commit en el más antiguo (se conserva su mensaje):",
+        "1 commit is folded into the oldest one (its message is kept):"
+    ),
+    entry!(
+        "multi.fixup_lead_many",
+        "Se funden {n} commits en el más antiguo (se conserva su mensaje):",
+        "{n} commits are folded into the oldest one (its message is kept):"
+    ),
+    entry!(
+        "multi.drop_lead_one",
+        "Desaparece 1 commit de la rama:",
+        "1 commit disappears from the branch:"
+    ),
+    entry!(
+        "multi.drop_lead_many",
+        "Desaparecen {n} commits de la rama:",
+        "{n} commits disappear from the branch:"
+    ),
+    entry!(
+        "multi.commits_aria",
+        "Commits afectados",
+        "Affected commits"
+    ),
+    entry!(
+        "multi.branch",
+        "Rama afectada: {branch}",
+        "Affected branch: {branch}"
+    ),
+    entry!(
+        "multi.after_one",
+        "1 commit posterior se vuelve a aplicar encima",
+        "1 later commit is reapplied on top"
+    ),
+    entry!(
+        "multi.after_many",
+        "{n} commits posteriores se vuelven a aplicar encima",
+        "{n} later commits are reapplied on top"
+    ),
+    entry!(
+        "multi.published_one",
+        "1 commit ya está publicado: después tendrás que forzar la publicación con lease.",
+        "1 commit is already published: you will need a force push with lease afterwards."
+    ),
+    entry!(
+        "multi.published_many",
+        "{n} commits ya están publicados: después tendrás que forzar la publicación con lease.",
+        "{n} commits are already published: you will need a force push with lease afterwards."
+    ),
+    entry!(
+        "multi.message",
+        "Mensaje del commit resultante",
+        "Resulting commit message"
+    ),
+    entry!(
+        "multi.reflog_hint",
+        "Podrás deshacerlo desde Reflog.",
+        "You can undo it from Reflog."
+    ),
+    entry!(
+        "multi.squash_run",
+        "Squash de {n} commits",
+        "Squash {n} commits"
+    ),
+    entry!(
+        "multi.fixup_run",
+        "Fixup de {n} commits",
+        "Fixup {n} commits"
+    ),
+    entry!("multi.drop_run_one", "Eliminar 1 commit", "Drop 1 commit"),
+    entry!(
+        "multi.drop_run_many",
+        "Eliminar {n} commits",
+        "Drop {n} commits"
+    ),
+    entry!("multi.progress_aria", "Pasos del rebase", "Rebase steps"),
+    entry!("multi.step_pending", "Pendiente", "Pending"),
+    entry!("multi.step_running", "En curso", "Running"),
+    entry!("multi.step_done", "Hecho", "Done"),
+    entry!("multi.step_conflict", "Conflicto", "Conflict"),
+    entry!("multi.step_failed", "Error", "Failed"),
+    entry!(
+        "multi.running",
+        "Reescribiendo la rama…",
+        "Rewriting the branch…"
+    ),
+    entry!(
+        "multi.cancel_run",
+        "Cancelar (rebase --abort)",
+        "Cancel (rebase --abort)"
+    ),
+    entry!(
+        "multi.cancelled",
+        "Cancelado: la rama vuelve a como estaba.",
+        "Cancelled: the branch is back as it was."
+    ),
+    entry!("multi.done", "Listo.", "Done."),
+    entry!(
+        "multi.conflict",
+        "El rebase se ha parado por un conflicto. Resuélvelo y continúa desde el aviso de operación en curso, o abórtalo.",
+        "The rebase stopped on a conflict. Resolve it and continue from the in-progress banner, or abort it."
+    ),
+    entry!("multi.resolve", "Resolver conflictos", "Resolve conflicts"),
+    entry!("multi.abort", "Abortar rebase", "Abort rebase"),
+    entry!("multi.aborted", "Rebase abortado", "Rebase aborted"),
+    entry!(
+        "multi.abort_failed",
+        "No se pudo abortar el rebase",
+        "Could not abort the rebase"
+    ),
 ];
 
 fn index() -> &'static HashMap<&'static str, &'static Entry> {

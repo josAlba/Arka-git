@@ -17,6 +17,7 @@ pub mod reflog_expire;
 pub mod remote;
 pub mod remove_all_worktrees;
 pub mod reset;
+pub mod rewrite;
 pub mod rules_editor;
 pub mod ssh_clone;
 pub mod ssh_connection;

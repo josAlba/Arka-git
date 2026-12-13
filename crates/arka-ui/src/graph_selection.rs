@@ -354,6 +354,89 @@ pub fn nth_on_branch(rows: &[GraphRowDto], n: usize) -> Option<String> {
     chain.get(n).map(|&i| rows[i].hash.clone())
 }
 
+/// Acción del menú de la selección múltiple.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MultiAction {
+    Rewrite(Rewrite),
+    CherryPick,
+    Revert,
+}
+
+/// Acciones del menú y panel de la selección, en orden, con el motivo si no se admite.
+pub fn availability(
+    rows: &[GraphRowDto],
+    selected: &[String],
+) -> Vec<(MultiAction, Option<Blocker>)> {
+    let rewrite = |action| rewrite_range(rows, selected, action).err();
+    vec![
+        (
+            MultiAction::Rewrite(Rewrite::Squash),
+            rewrite(Rewrite::Squash),
+        ),
+        (
+            MultiAction::Rewrite(Rewrite::Fixup),
+            rewrite(Rewrite::Fixup),
+        ),
+        (MultiAction::Rewrite(Rewrite::Drop), rewrite(Rewrite::Drop)),
+        (
+            MultiAction::CherryPick,
+            cherry_pick_order(rows, selected).err(),
+        ),
+        (MultiAction::Revert, revert_order(rows, selected).err()),
+    ]
+}
+
+/// Paso anunciado por el progreso del rebase: `rebase-step i/n <hash>` (i desde 1).
+pub fn parse_step(line: &str) -> Option<(usize, usize, String)> {
+    let rest = line.trim().strip_prefix("rebase-step ")?;
+    let (count, hash) = rest.split_once(' ')?;
+    let (i, n) = count.split_once('/')?;
+    let (i, n) = (i.parse::<usize>().ok()?, n.parse::<usize>().ok()?);
+    (i >= 1 && !hash.is_empty()).then(|| (i, n, hash.trim().to_string()))
+}
+
+/// Estado de un paso del rebase en el wizard de progreso.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StepState {
+    Pending,
+    Running,
+    Done,
+    Conflict,
+    Failed,
+}
+
+/// Cómo va (o acabó) la ejecución del rebase.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunEnd {
+    Running,
+    Done,
+    Conflict,
+    Failed,
+}
+
+/// Estado de cada uno de los `total` pasos sabiendo el último anunciado (`current`, desde 1).
+pub fn step_states(total: usize, current: Option<usize>, end: RunEnd) -> Vec<StepState> {
+    (0..total)
+        .map(|j| {
+            if end == RunEnd::Done {
+                return StepState::Done;
+            }
+            let Some(c) = current else {
+                return StepState::Pending;
+            };
+            match (j + 1).cmp(&c) {
+                std::cmp::Ordering::Less => StepState::Done,
+                std::cmp::Ordering::Greater => StepState::Pending,
+                std::cmp::Ordering::Equal => match end {
+                    RunEnd::Conflict => StepState::Conflict,
+                    RunEnd::Failed => StepState::Failed,
+                    _ => StepState::Running,
+                },
+            }
+        })
+        .collect()
+}
+
 fn dedup(selected: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::with_capacity(selected.len());
     for hash in selected {
@@ -818,5 +901,79 @@ mod tests {
         assert_eq!(nth_on_branch(&rows, 0).as_deref(), Some("e"));
         assert_eq!(nth_on_branch(&rows, 2).as_deref(), Some("c"));
         assert_eq!(nth_on_branch(&rows, 9), None);
+    }
+
+    #[test]
+    fn i367_disponibilidad_de_cada_accion_con_su_motivo() {
+        let rows = linear();
+        let ok = availability(&rows, &sel(&["d", "c"]));
+        assert_eq!(
+            ok,
+            vec![
+                (MultiAction::Rewrite(Rewrite::Squash), None),
+                (MultiAction::Rewrite(Rewrite::Fixup), None),
+                (MultiAction::Rewrite(Rewrite::Drop), None),
+                (MultiAction::CherryPick, Some(Blocker::AlreadyOnBranch)),
+                (MultiAction::Revert, None),
+            ]
+        );
+        // No contiguos: squash/fixup/drop deshabilitados con el motivo; revert sí se puede.
+        let gap = availability(&rows, &sel(&["e", "c"]));
+        assert_eq!(
+            gap[0],
+            (
+                MultiAction::Rewrite(Rewrite::Squash),
+                Some(Blocker::NotContiguous)
+            )
+        );
+        assert_eq!(
+            gap[2],
+            (
+                MultiAction::Rewrite(Rewrite::Drop),
+                Some(Blocker::NotContiguous)
+            )
+        );
+        assert_eq!(gap[4], (MultiAction::Revert, None));
+        // Un commit de otra rama: cherry-pick sí.
+        let other = availability(&rows, &sel(&["x"]));
+        assert_eq!(other[3], (MultiAction::CherryPick, None));
+        assert_eq!(
+            other[0],
+            (MultiAction::Rewrite(Rewrite::Squash), Some(Blocker::TooFew))
+        );
+    }
+
+    #[test]
+    fn i367_lee_los_pasos_del_progreso_del_rebase() {
+        assert_eq!(
+            parse_step("rebase-step 2/5 abc123"),
+            Some((2, 5, "abc123".to_string()))
+        );
+        assert_eq!(parse_step("[detached HEAD 1234567] A"), None);
+        assert_eq!(parse_step("rebase-step x/5 abc"), None);
+        assert_eq!(parse_step("rebase-step 0/5 abc"), None);
+    }
+
+    #[test]
+    fn i367_estado_de_cada_paso_del_rebase() {
+        use StepState::*;
+        assert_eq!(
+            step_states(3, None, RunEnd::Running),
+            [Pending, Pending, Pending]
+        );
+        assert_eq!(
+            step_states(3, Some(2), RunEnd::Running),
+            [Done, Running, Pending]
+        );
+        assert_eq!(
+            step_states(3, Some(2), RunEnd::Conflict),
+            [Done, Conflict, Pending]
+        );
+        assert_eq!(
+            step_states(3, Some(1), RunEnd::Failed),
+            [Failed, Pending, Pending]
+        );
+        assert_eq!(step_states(3, Some(1), RunEnd::Done), [Done, Done, Done]);
+        assert_eq!(step_states(2, Some(9), RunEnd::Running), [Done, Done]);
     }
 }

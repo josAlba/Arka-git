@@ -18942,3 +18942,85 @@ button.sig-badge:focus-visible {
     animation: none;
   }
 }
+
+/* #367: selección múltiple del grafo, su panel y el wizard de squash/fixup/drop. */
+.graph-row.multi-selected {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.multi-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.multi-panel-head h2 {
+  margin: 0;
+  font-size: 15px;
+}
+.multi-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 40vh;
+  overflow: auto;
+}
+.multi-list li,
+.rewrite-commits li {
+  padding: 3px 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.multi-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.multi-actions .btn,
+.multi-ctx-menu .ctx-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+}
+.multi-why {
+  font-weight: normal;
+  white-space: normal;
+}
+.rewrite-commits {
+  margin: 0 0 8px;
+  padding-left: 18px;
+}
+.rewrite-message {
+  min-height: 110px;
+  font-family: var(--mono, monospace);
+}
+.rewrite-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.rewrite-step {
+  display: grid;
+  grid-template-columns: 90px 60px 70px 1fr;
+  gap: 8px;
+  align-items: baseline;
+}
+.rewrite-step-state {
+  font-size: 12px;
+}
+.rewrite-step.running .rewrite-step-state {
+  color: var(--accent);
+}
+.rewrite-step.done .rewrite-step-state {
+  color: var(--ok, var(--accent));
+}
+.rewrite-step.conflict .rewrite-step-state {
+  color: var(--warn);
+}
+.rewrite-step.failed .rewrite-step-state {
+  color: var(--danger);
+}
