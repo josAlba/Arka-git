@@ -4,6 +4,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-13
+
 ### Añadido
 
 - **Benchmarks reproducibles** (`crates/arka-bench`, `scripts/bench.sh`): miden abrir repo, primera página y scroll
