@@ -173,7 +173,13 @@ fn AddRepoDialog(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
                                             >
                                                 <Icon name="branch" tone=Tone::Branch />
                                                 <span class="grow ellipsis">
-                                                    <strong>{basename(&repo.path).to_string()}</strong>
+                                                    <strong>
+                                                        {if repo.name.is_empty() {
+                                                            basename(&repo.path).to_string()
+                                                        } else {
+                                                            repo.name.clone()
+                                                        }}
+                                                    </strong>
                                                     <span class="muted mono add-repo-recent-path">" " {repo.path.clone()}</span>
                                                 </span>
                                                 <span class="muted add-repo-recent-when">{when}</span>
