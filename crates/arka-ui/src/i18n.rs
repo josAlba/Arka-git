@@ -13881,11 +13881,12 @@ mod reactive {
         translate(language().get(), key).to_string()
     }
 
-    /// Texto estático del idioma activo (para props `&'static str`).
+    /// Texto estático del idioma activo (para props `&'static str`). Se suscribe al idioma:
+    /// cambiarlo repinta los textos sin remontar la pantalla.
     pub fn ts(key: &'static str) -> &'static str {
         // Los valores del diccionario y la propia clave son `&'static str`.
         match entry(key) {
-            Some(entry) => match language().get_untracked() {
+            Some(entry) => match language().get() {
                 Language::En => entry.en,
                 Language::Es => entry.es,
             },
