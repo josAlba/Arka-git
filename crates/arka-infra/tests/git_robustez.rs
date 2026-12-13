@@ -123,10 +123,18 @@ async fn no_limpia_el_lock_si_hay_un_git_vivo_en_el_repo() {
 /// `git` falso que no termina por sí solo (simula un remoto o un hook colgados).
 #[cfg(unix)]
 fn slow_git(dir: &Path) -> String {
-    use std::os::unix::fs::PermissionsExt;
+    // Lo crea `install` en otro proceso: ningún `fork` paralelo hereda un descriptor de
+    // escritura sobre el ejecutable (`ETXTBSY`, ver #257).
     let path = dir.join("git-lento");
-    std::fs::write(&path, "#!/bin/sh\nexec sleep 30\n").unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let source = dir.join(".git-lento.src");
+    std::fs::write(&source, "#!/bin/sh\nexec sleep 30\n").unwrap();
+    let status = std::process::Command::new("install")
+        .args(["-m", "755"])
+        .arg(&source)
+        .arg(&path)
+        .status()
+        .expect("install");
+    assert!(status.success());
     path.to_string_lossy().into_owned()
 }
 

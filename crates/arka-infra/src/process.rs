@@ -397,11 +397,20 @@ mod tests {
 
     /// Script ejecutable de prueba (el código de producción nunca pasa por un shell).
     #[cfg(unix)]
+    ///
+    /// Como en #257: el ejecutable lo crea `install` en su propio proceso para que ningún
+    /// `fork` paralelo de la suite herede un descriptor de escritura (`ETXTBSY`).
     fn script(dir: &std::path::Path, name: &str, body: &str) -> String {
-        use std::os::unix::fs::PermissionsExt;
         let path = dir.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{body}")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let source = dir.join(format!(".{name}.src"));
+        std::fs::write(&source, format!("#!/bin/sh\n{body}")).unwrap();
+        let status = std::process::Command::new("install")
+            .args(["-m", "755"])
+            .arg(&source)
+            .arg(&path)
+            .status()
+            .expect("install");
+        assert!(status.success(), "install {}", path.display());
         path.to_string_lossy().into_owned()
     }
 
