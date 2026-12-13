@@ -108,6 +108,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "arka-bench"
+version = "0.17.0"
+dependencies = [
+ "arka-contract",
+ "arka-core",
+ "arka-infra",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "arka-contract"
 version = "0.17.0"
 dependencies = [

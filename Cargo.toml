@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/arka-contract", "crates/arka-core", "crates/arka-infra", "crates/arka-ui", "src-tauri"]
-default-members = ["crates/arka-contract", "crates/arka-core", "crates/arka-infra", "src-tauri"]
+members = ["crates/arka-contract", "crates/arka-core", "crates/arka-infra", "crates/arka-ui", "crates/arka-bench", "src-tauri"]
+default-members = ["crates/arka-contract", "crates/arka-core", "crates/arka-infra", "crates/arka-bench", "src-tauri"]
 
 
 [workspace.package]
