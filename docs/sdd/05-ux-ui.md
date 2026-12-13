@@ -60,6 +60,35 @@ Ajustes: General (Apariencia · Herramientas · Comportamiento · Privacidad) ·
   franja. Lo comprueba `crates/arka-ui/tests/side_stripes.rs`. Nada de glifos de texto como iconos («>_», «+»): se
   usan los iconos `terminal` y `plus`.
 
+- **Tonos de acción (#360)**: cada familia de acciones tiene un color propio que se pinta como un **degradado
+  suave en el trazo del icono** (nunca en el texto ni en el fondo del botón), igual en la barra del repositorio,
+  sus menús, la paleta de comandos y las secciones Stashes/Tags de la barra lateral. Los colores son tokens
+  `--tone-<clave>-from/-to` en los dos bloques de tema: pastel en oscuro y más saturados y oscuros en claro.
+  Cada extremo cumple **≥ 3:1** (WCAG 1.4.11) sobre `--bg-1` y `--bg-3` en ambos temas; lo comprueba
+  `action_tone.rs`. El componente `ToneDefs` declara una vez los `<linearGradient>` (`userSpaceOnUse` sobre la
+  caja 24×24, para que las líneas rectas no pierdan el trazo) y `Icon` recibe `tone=Tone::…`. Una acción
+  deshabilitada vuelve a `currentColor`. Las vistas, paneles y ajustes no llevan tono.
+
+  | Tono (`Tone`) | Acciones | Oscuro | Claro |
+  |---|---|---|---|
+  | `fetch` | Traer | cian | cian oscuro |
+  | `pull` | Actualizar | ámbar | ámbar tostado |
+  | `push` | Publicar / Push | índigo | índigo |
+  | `branch` | Rama, revelar rama | menta | verde azulado |
+  | `stash` | Stash, Pop, Aplicar | lavanda | violeta |
+  | `integrate` | Integrar: merge, rebase, parches; comparar | rosa | frambuesa |
+  | `undo` | Deshacer, reflog | pizarra | pizarra |
+  | `commit` | Commit, revelar commit | verde | verde |
+  | `tag` | Tags | melocotón | teja |
+  | `worktree` | Worktrees | lima | oliva |
+  | `ai` | Asistente | rosa → violeta | magenta → violeta |
+  | `danger` | Reset, borrar un stash | coral | rojo |
+
+- **Iconos (#360)**: Lucide (ISC) en `crates/arka-ui/src/icons/`, registrados en `icon_set.rs`. Las acciones de
+  git usan los iconos específicos: `fetch` (cloud-download), `pull` (arrow-down-to-line), `push`
+  (arrow-up-from-line), `branch-plus` (git-branch-plus), `merge` (git-merge), `stash-save` / `stash-pop`
+  (archive-arrow-down/up). En la barra, sus menús y la paleta el trazo baja a 1,75 px.
+
 - **Grafo inmersivo (F-02.5, #173)**: modal solo de grafo con metáfora de plano de metro; lo que no coincide
   con los filtros se atenúa (opacidad ~20 % y gris) en vez de desaparecer. Las animaciones respetan
   `prefers-reduced-motion`; la regla global solo quita transiciones y animaciones (no `transform`, que romperría

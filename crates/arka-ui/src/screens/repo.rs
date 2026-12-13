@@ -31,6 +31,7 @@ use super::wizards::patch_import::PatchImportWizard;
 use super::wizards::rebase::RebaseWizard;
 use super::wizards::reset::ResetWizard;
 use super::wizards::undo::UndoWizard;
+use crate::action_tone::Tone;
 use crate::autofetch::{self, Blockers};
 use crate::branch_checkout::can_switch_to;
 use crate::branch_row::branch_row_label;
@@ -1410,13 +1411,13 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
     };
     // F-08.1: un fetch automático en curso bloquea también fetch/pull/push manuales.
     let net_busy = move || busy.get().is_some() || fetch_state.with(|s| s.running);
-    let spinner_or = move |ops: &'static [RemoteOp], icon: &'static str| {
+    let spinner_or = move |ops: &'static [RemoteOp], icon: &'static str, tone: Tone| {
         move || {
             let auto = ops.contains(&RemoteOp::Fetch) && fetch_state.with(|s| s.running);
             if auto || busy.get().is_some_and(|b| ops.contains(&b)) {
                 view! { <span class="spinner"></span> }.into_any()
             } else {
-                view! { <Icon name=icon /> }.into_any()
+                view! { <Icon name=icon tone=tone /> }.into_any()
             }
         }
     };
@@ -1550,7 +1551,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     on:click=move |_| undo_open.set(true)
                     title=move || t("undo.hint")
                 >
-                    <span class="ico"><Icon name="undo" /></span>
+                    <span class="ico"><Icon name="undo" tone=Tone::Undo /></span>
                     {move || t("undo.button")}
                 </button>
                 <span class="sep"></span>
@@ -1562,7 +1563,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         on:click=move |_| remote_op(RemoteOp::Fetch)
                         title=move || t("repo.fetch_hint")
                     >
-                        <span class="ico">{spinner_or(&[RemoteOp::Fetch], "refresh")}</span>
+                        <span class="ico">{spinner_or(&[RemoteOp::Fetch], "fetch", Tone::Fetch)}</span>
                         {move || t("repo.fetch")}
                     </button>
                     <SplitTool
@@ -1605,7 +1606,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                             on:click=move |_| remote_op(RemoteOp::Pull)
                             title=move || tf("repo.pull_title", &[("kind", pull_kind.get().label().to_string())])
                         >
-                            <span class="ico">{spinner_or(&[RemoteOp::Pull], "arrow-down")}</span>
+                            <span class="ico">{spinner_or(&[RemoteOp::Pull], "pull", Tone::Pull)}</span>
                             {move || t("repo.pull")}
                             {move || {
                                 let n = status.data.with(|s| s.as_ref().map_or(0, |s| s.behind));
@@ -1619,7 +1620,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         on:click=move |_| remote_op(if st(|s| s.upstream.is_some()) { RemoteOp::Push } else { RemoteOp::Publish })
                         title=move || if st(|s| s.upstream.is_some()) { t("repo.push_hint") } else { t("repo.publish_hint") }
                     >
-                        <span class="ico">{spinner_or(&[RemoteOp::Push, RemoteOp::Publish], "arrow-up")}</span>
+                        <span class="ico">{spinner_or(&[RemoteOp::Push, RemoteOp::Publish], "push", Tone::Push)}</span>
                         {move || if st(|s| s.upstream.is_some()) { t("repo.push") } else { t("repo.publish") }}
                         {move || {
                             let n = status.data.with(|s| s.as_ref().map_or(0, |s| s.ahead));
@@ -1639,7 +1640,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         branch_from.set(Some(b));
                     }
                 >
-                    <span class="ico"><Icon name="branch" /></span>
+                    <span class="ico"><Icon name="branch-plus" tone=Tone::Branch /></span>
                     {move || t("common.branch")}
                 </button>
                 // #281: guardar y recuperar el stash, en un único botón dividido.
@@ -1662,7 +1663,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                                     stash_open.set(true);
                                 }
                             >
-                                <span class="check"><Icon name="stash" /></span>
+                                <span class="check"><Icon name="stash-save" tone=Tone::Stash /></span>
                                 {move || t("repo.stash_save")}
                             </button>
                             <button
@@ -1675,7 +1676,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                                     pop_open.set(true);
                                 }
                             >
-                                <span class="check"><Icon name="pop" /></span>
+                                <span class="check"><Icon name="stash-pop" tone=Tone::Stash /></span>
                                 {move || t("repo.stash_pop")}
                             </button>
                         }
@@ -1691,7 +1692,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         }
                         on:click=move |_| stash_open.set(true)
                     >
-                        <span class="ico"><Icon name="stash" /></span>
+                        <span class="ico"><Icon name="stash-save" tone=Tone::Stash /></span>
                         {move || t("repo.stash")}
                     </button>
                 </SplitTool>
@@ -1712,7 +1713,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                                     integrate_menu.set(false);
                                 }
                             >
-                                <span class="check"><Icon name="swap" /></span>
+                                <span class="check"><Icon name="merge" tone=Tone::Integrate /></span>
                                 {move || t("repo.merge")}
                             </button>
                             <button
@@ -1723,7 +1724,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                                     integrate_menu.set(false);
                                 }
                             >
-                                <span class="check"><Icon name="list" /></span>
+                                <span class="check"><Icon name="list" tone=Tone::Integrate /></span>
                                 {move || t("repo.rebase")}
                             </button>
                             <button
@@ -1735,7 +1736,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                                     integrate_menu.set(false);
                                 }
                             >
-                                <span class="check"><Icon name="refresh" /></span>
+                                <span class="check"><Icon name="rotate-ccw" tone=Tone::Danger /></span>
                                 {move || t("repo.reset")}
                             </button>
                             <button
@@ -1746,7 +1747,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                                     integrate_menu.set(false);
                                 }
                             >
-                                <span class="check"><Icon name="file-text" /></span>
+                                <span class="check"><Icon name="file-text" tone=Tone::Integrate /></span>
                                 {move || t("repo.import_patch")}
                             </button>
                         }
@@ -1761,7 +1762,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         on:click=move |_| integrate_menu.update(|o| *o = !*o)
                         title=move || t("repo.integrate_hint")
                     >
-                        <span class="ico"><Icon name="swap" /></span>
+                        <span class="ico"><Icon name="merge" tone=Tone::Integrate /></span>
                         {move || t("repo.integrate")}
                     </button>
                 </SplitTool>
@@ -1774,7 +1775,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         title=move || t("repo.assistant_hint")
                         aria-pressed=move || if assistant_open.get() { "true" } else { "false" }
                     >
-                        <span class="ico"><Icon name="sparkle" /></span>
+                        <span class="ico"><Icon name="sparkle" tone=Tone::Ai /></span>
                         <span class="sr-only">{move || t("repo.assistant")}</span>
                     </button>
                     <button

@@ -13,6 +13,7 @@ use arka_contract::{
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
+use crate::action_tone::tone_for_command;
 use crate::commands::{self, CommandContext, CommandId, CommandSpec, CommandTarget};
 use crate::components::kbd::Kbd;
 use crate::format::basename;
@@ -49,13 +50,13 @@ fn icon_for(id: CommandId) -> &'static str {
         CommandId::ToggleTerminal => "computer",
         CommandId::ToggleAudit => "list",
         CommandId::ToggleAssistant => "sparkle",
-        CommandId::Fetch => "refresh",
-        CommandId::Pull => "arrow-down",
-        CommandId::Push => "arrow-up",
-        CommandId::Commit => "check",
-        CommandId::NewBranch => "branch",
-        CommandId::Stash => "stash",
-        CommandId::StashPop => "pop",
+        CommandId::Fetch => "fetch",
+        CommandId::Pull => "pull",
+        CommandId::Push => "push",
+        CommandId::Commit => "commit",
+        CommandId::NewBranch => "branch-plus",
+        CommandId::Stash => "stash-save",
+        CommandId::StashPop => "stash-pop",
         CommandId::NewTag => "tag",
         CommandId::NewWorktree => "layers",
         CommandId::Optimize => "sparkle",
@@ -660,7 +661,7 @@ pub fn CommandPalette() -> impl IntoView {
                                                                 on:click=move |_| run(spec_click.clone())
                                                             >
                                                                 <span class="cmdk-icon">
-                                                                    <Icon name=icon_for(spec.id) />
+                                                                    <Icon name=icon_for(spec.id) tone=tone_for_command(spec.id) />
                                                                 </span>
                                                                 <span class="grow ellipsis">{spec.title.clone()}</span>
                                                                 {detail

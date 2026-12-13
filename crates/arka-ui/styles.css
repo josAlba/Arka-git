@@ -74,6 +74,31 @@
   --improve-evidence: #3fb950;
   --improve-add: #3fb950;
   --improve-del: #f7768e;
+  /* #360: tonos de acción (degradado suave del trazo del icono). Pastel sobre fondo oscuro. */
+  --tone-fetch-from: #9be7f2;
+  --tone-fetch-to: #4fb6d6;
+  --tone-pull-from: #f8d79a;
+  --tone-pull-to: #e3a25a;
+  --tone-push-from: #b4c3ff;
+  --tone-push-to: #7f8cf6;
+  --tone-branch-from: #93ecd0;
+  --tone-branch-to: #46b9a2;
+  --tone-stash-from: #d3c2ff;
+  --tone-stash-to: #a189f2;
+  --tone-integrate-from: #f8b4cf;
+  --tone-integrate-to: #e07aa3;
+  --tone-undo-from: #ccd3df;
+  --tone-undo-to: #8e9bb1;
+  --tone-commit-from: #b2eaa3;
+  --tone-commit-to: #62bd73;
+  --tone-tag-from: #ffcba6;
+  --tone-tag-to: #ee9461;
+  --tone-worktree-from: #e6e58f;
+  --tone-worktree-to: #b6c15a;
+  --tone-ai-from: #f3b4fb;
+  --tone-ai-to: #a98bfa;
+  --tone-danger-from: #ffa7b5;
+  --tone-danger-to: #f06f88;
   color-scheme: dark;
 }
 :root[data-theme='light'] {
@@ -122,6 +147,31 @@
   --improve-add: #116329;
   --improve-del: #b0213a;
   color-scheme: light;
+  /* #360: tonos de acción en tema claro: más saturados y oscuros para ≥ 3:1 sobre --bg-1 y --bg-3. */
+  --tone-fetch-from: #1189a8;
+  --tone-fetch-to: #0b6680;
+  --tone-pull-from: #b0680c;
+  --tone-pull-to: #8f4f06;
+  --tone-push-from: #5466e0;
+  --tone-push-to: #3a43b8;
+  --tone-branch-from: #128a76;
+  --tone-branch-to: #0b6a5d;
+  --tone-stash-from: #8458ee;
+  --tone-stash-to: #6236cc;
+  --tone-integrate-from: #cf3d76;
+  --tone-integrate-to: #a8285c;
+  --tone-undo-from: #64738a;
+  --tone-undo-to: #4a5669;
+  --tone-commit-from: #2c8a42;
+  --tone-commit-to: #1b6b31;
+  --tone-tag-from: #c75a1e;
+  --tone-tag-to: #9e4412;
+  --tone-worktree-from: #6b8314;
+  --tone-worktree-to: #52660c;
+  --tone-ai-from: #b02ac2;
+  --tone-ai-to: #6d3be0;
+  --tone-danger-from: #d23753;
+  --tone-danger-to: #a40e26;
 }
 * {
   box-sizing: border-box;
@@ -681,6 +731,61 @@ select {
   width: 100%;
   height: 100%;
   display: block;
+}
+/* #360: tono de acción. El trazo usa el degradado de `ToneDefs` (colores por tema en :root). */
+.tone-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.icon.tone-fetch svg {
+  stroke: url(#tone-grad-fetch) var(--tone-fetch-to);
+}
+.icon.tone-pull svg {
+  stroke: url(#tone-grad-pull) var(--tone-pull-to);
+}
+.icon.tone-push svg {
+  stroke: url(#tone-grad-push) var(--tone-push-to);
+}
+.icon.tone-branch svg {
+  stroke: url(#tone-grad-branch) var(--tone-branch-to);
+}
+.icon.tone-stash svg {
+  stroke: url(#tone-grad-stash) var(--tone-stash-to);
+}
+.icon.tone-integrate svg {
+  stroke: url(#tone-grad-integrate) var(--tone-integrate-to);
+}
+.icon.tone-undo svg {
+  stroke: url(#tone-grad-undo) var(--tone-undo-to);
+}
+.icon.tone-commit svg {
+  stroke: url(#tone-grad-commit) var(--tone-commit-to);
+}
+.icon.tone-tag svg {
+  stroke: url(#tone-grad-tag) var(--tone-tag-to);
+}
+.icon.tone-worktree svg {
+  stroke: url(#tone-grad-worktree) var(--tone-worktree-to);
+}
+.icon.tone-ai svg {
+  stroke: url(#tone-grad-ai) var(--tone-ai-to);
+}
+.icon.tone-danger svg {
+  stroke: url(#tone-grad-danger) var(--tone-danger-to);
+}
+/* Deshabilitada: sin color, como el resto de la barra. */
+.tool:disabled .icon.tone svg,
+.tool-menu-item:disabled .icon.tone svg {
+  stroke: currentColor;
+}
+/* Iconos más finos y precisos a tamaño de barra (Lucide se dibuja a 2 px). */
+.toolbar .icon svg,
+.tool-menu .icon svg,
+.cmdk .icon svg {
+  stroke-width: 1.75;
 }
 .dot {
   display: inline-block;

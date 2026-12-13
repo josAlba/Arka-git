@@ -1,90 +1,39 @@
 use leptos::prelude::*;
 
+use crate::action_tone::Tone;
+use crate::icon_set;
+
 /// Render an icon by name. Each icon is a Lucide SVG (stroke=currentColor,
-/// fill=none) placed inline. The SVG lives in crates/arka-ui/src/icons/.
+/// fill=none) placed inline; the table lives in `icon_set.rs`.
+/// #360: con `tone` el trazo se pinta con el degradado de esa acción.
 #[component]
-pub fn Icon(name: &'static str) -> impl IntoView {
-    let svg: &str = match name {
-        "folder" => include_str!("icons/folder.svg"),
-        "download" => include_str!("icons/download.svg"),
-        "sparkle" => include_str!("icons/sparkle.svg"),
-        "play" => include_str!("icons/play.svg"),
-        "pause" => include_str!("icons/pause.svg"),
-        "rotate-ccw" => include_str!("icons/rotate-ccw.svg"),
-        "star" => include_str!("icons/star.svg"),
-        "card" => include_str!("icons/card.svg"),
-        "menu" => include_str!("icons/menu.svg"),
-        "computer" => include_str!("icons/computer.svg"),
-        "cloud" => include_str!("icons/cloud.svg"),
-        "gear" => include_str!("icons/gear.svg"),
-        "key" => include_str!("icons/key.svg"),
-        "list" => include_str!("icons/list.svg"),
-        "file" => include_str!("icons/file.svg"),
-        "target" => include_str!("icons/target.svg"),
-        "user" => include_str!("icons/user.svg"),
-        "rocket" => include_str!("icons/rocket.svg"),
-        "swap" => include_str!("icons/swap.svg"),
-        "note" => include_str!("icons/note.svg"),
-        "chart" => include_str!("icons/chart.svg"),
-        "health" => include_str!("icons/health.svg"),
-        "branch" => include_str!("icons/branch.svg"),
-        "check" => include_str!("icons/check.svg"),
-        "close" => include_str!("icons/close.svg"),
-        "refresh" => include_str!("icons/refresh.svg"),
-        "arrow-up" => include_str!("icons/arrow-up.svg"),
-        "arrow-down" => include_str!("icons/arrow-down.svg"),
-        "bell" => include_str!("icons/bell.svg"),
-        "chevron-down" => include_str!("icons/chevron-down.svg"),
-        "chevron-left" => include_str!("icons/chevron-left.svg"),
-        "chevron-right" => include_str!("icons/chevron-right.svg"),
-        "lock" => include_str!("icons/lock.svg"),
-        "stash" => include_str!("icons/stash.svg"),
-        "pop" => include_str!("icons/pop.svg"),
-        "tag" => include_str!("icons/tag.svg"),
-        "eye" => include_str!("icons/eye.svg"),
-        "filter" => include_str!("icons/filter.svg"),
-        "warn" => include_str!("icons/warn.svg"),
-        "server" => include_str!("icons/server.svg"),
-        "search" => include_str!("icons/search.svg"),
-        "plus" => include_str!("icons/plus.svg"),
-        "pencil" => include_str!("icons/pencil.svg"),
-        "layers" => include_str!("icons/layers.svg"),
-        "lightbulb" => include_str!("icons/lightbulb.svg"),
-        "shield-check" => include_str!("icons/shield-check.svg"),
-        "shield-alert" => include_str!("icons/shield-alert.svg"),
-        "shield-x" => include_str!("icons/shield-x.svg"),
-        "clock" => include_str!("icons/clock.svg"),
-        "memory" => include_str!("icons/memory.svg"),
-        "pull-request" => include_str!("icons/pull-request.svg"),
-        "external" => include_str!("icons/external.svg"),
-        "expand" => include_str!("icons/expand.svg"),
-        "fullscreen" => include_str!("icons/fullscreen.svg"),
-        "fullscreen-exit" => include_str!("icons/fullscreen-exit.svg"),
-        "minus" => include_str!("icons/minus.svg"),
-        "fit" => include_str!("icons/fit.svg"),
-        "copy" => include_str!("icons/copy.svg"),
-        "panel-left" => include_str!("icons/panel-left.svg"),
-        "terminal" => include_str!("icons/terminal.svg"),
-        "panel-right" => include_str!("icons/panel-right.svg"),
-        "home" => include_str!("icons/home.svg"),
-        "issue" => include_str!("icons/issue.svg"),
-        "more" => include_str!("icons/more.svg"),
-        "plug" => include_str!("icons/plug.svg"),
-        "bug" => include_str!("icons/bug.svg"),
-        "commit" => include_str!("icons/commit.svg"),
-        "undo" => include_str!("icons/undo.svg"),
-        "webhook" => include_str!("icons/webhook.svg"),
-        "trash" => include_str!("icons/trash.svg"),
-        "history" => include_str!("icons/history.svg"),
-        "package" => include_str!("icons/package.svg"),
-        "eye-off" => include_str!("icons/eye-off.svg"),
-        "map" => include_str!("icons/map.svg"),
-        "file-text" => include_str!("icons/file-text.svg"),
-        "send" => include_str!("icons/send.svg"),
-        "paperclip" => include_str!("icons/paperclip.svg"),
-        _ => panic!("unknown icon name: {name}"),
-    };
+pub fn Icon(name: &'static str, #[prop(default = None, into)] tone: Option<Tone>) -> impl IntoView {
+    let svg = icon_set::svg(name).unwrap_or_else(|| panic!("unknown icon name: {name}"));
+    let class = tone.map_or("icon", Tone::class);
     view! {
-        <span class="icon" inner_html={svg}></span>
+        <span class=class inner_html={svg}></span>
+    }
+}
+
+/// #360: degradados de los tonos de acción. Se monta una vez en la raíz de la app; los colores
+/// salen de las variables `--tone-*-from/to`, así que cambian solos con el tema claro/oscuro.
+/// `userSpaceOnUse` sobre la caja 24×24 de Lucide: con `objectBoundingBox` las líneas rectas
+/// (caja de ancho o alto 0) se quedarían sin trazo.
+#[component]
+pub fn ToneDefs() -> impl IntoView {
+    let gradients = Tone::ALL
+        .iter()
+        .map(|tone| {
+            let key = tone.key();
+            format!(
+                "<linearGradient id=\"{id}\" gradientUnits=\"userSpaceOnUse\" x1=\"2\" y1=\"2\" x2=\"22\" y2=\"22\">\
+                 <stop offset=\"0\" style=\"stop-color:var(--tone-{key}-from)\"/>\
+                 <stop offset=\"1\" style=\"stop-color:var(--tone-{key}-to)\"/></linearGradient>",
+                id = tone.gradient_id()
+            )
+        })
+        .collect::<String>();
+    view! {
+        <svg class="tone-defs" width="0" height="0" aria-hidden="true" focusable="false" inner_html=format!("<defs>{gradients}</defs>")></svg>
     }
 }

@@ -15,7 +15,7 @@ use crate::components::shortcut_help::ShortcutHelp;
 use crate::components::ui::{Avatar, Toasts};
 use crate::format::{basename, worktree_color};
 use crate::i18n::{init_language, set_language, t, tf};
-use crate::icons::Icon;
+use crate::icons::{Icon, ToneDefs};
 use crate::ipc::call;
 use crate::screens::home::Home;
 use crate::screens::repo::RepoScreen;
@@ -285,6 +285,7 @@ pub fn App() -> impl IntoView {
 
     view! {
         <div class="app">
+            <ToneDefs />
             <a class="skip-link" href="#main">{move || t("app.skip_link")}</a>
             <div class="titlebar" data-tauri-drag-region>
                 <div class="titlebar-tabs" role="navigation" aria-label=move || t("app.tabs")>

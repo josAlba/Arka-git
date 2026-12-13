@@ -9,6 +9,7 @@ use arka_contract::{
 };
 use leptos::prelude::*;
 
+use crate::action_tone::Tone;
 use crate::binary_diff::stash_sides;
 use crate::components::archive_wizard::ArchiveWizard;
 use crate::components::blob_viewer::{BinaryPreviews, BlobSides};
@@ -450,7 +451,7 @@ fn StashRow(
 
     view! {
         <div class="side-item stash" title=title>
-            <span class="side-ico"><Icon name="stash" /></span>
+            <span class="side-ico"><Icon name="stash-save" tone=Tone::Stash /></span>
             <span class="stash-main">
                 <span class="ellipsis stash-msg">{label.clone()}</span>
                 <span class="stash-meta">
@@ -473,7 +474,7 @@ fn StashRow(
                     title=move || t("stashes.apply")
                     on:click=move |_| apply()
                 >
-                    <Icon name="arrow-down" />
+                    <Icon name="arrow-down" tone=Tone::Stash />
                 </button>
                 <button
                     class="btn ghost sm"
@@ -481,7 +482,7 @@ fn StashRow(
                     title=move || t("stashes.pop")
                     on:click=move |_| on_confirm.run((stash.get_value(), StashConfirmKind::Pop))
                 >
-                    <Icon name="pop" />
+                    <Icon name="stash-pop" tone=Tone::Stash />
                 </button>
                 <button
                     class="btn ghost sm"
@@ -489,7 +490,7 @@ fn StashRow(
                     title=move || t("stashes.drop")
                     on:click=move |_| on_confirm.run((stash.get_value(), StashConfirmKind::Drop))
                 >
-                    <Icon name="close" />
+                    <Icon name="close" tone=Tone::Danger />
                 </button>
             </span>
         </div>
@@ -527,7 +528,7 @@ pub fn StashesSection(
                         view! { <Icon name="chevron-right" /> }.into_any()
                     }}
                 </span>
-                <span class="icon"><Icon name="stash" /></span>
+                <span class="icon"><Icon name="stash-save" tone=Tone::Stash /></span>
                 <span class="grow sec-label">{move || t("stashes.title")}</span>
                 <span class="sec-count">{count}</span>
             </button>
@@ -1090,7 +1091,7 @@ pub fn TagsSection(
                         view! { <Icon name="chevron-right" /> }.into_any()
                     }}
                 </span>
-                <span class="icon"><Icon name="tag" /></span>
+                <span class="icon"><Icon name="tag" tone=Tone::Tag /></span>
                 <span class="grow sec-label">"Tags"</span>
                 <span class="sec-count">{count}</span>
             </button>
@@ -1207,7 +1208,7 @@ pub fn TagsSection(
                                                 >
                                                     // Los " " no se pintan (flex), pero separan las palabras del texto
                                                     // visible para que coincida con el nombre accesible (WCAG 2.5.3).
-                                                    <span class="side-ico"><Icon name="tag" /></span>
+                                                    <span class="side-ico"><Icon name="tag" tone=Tone::Tag /></span>
                                                     <span class="tag-name ellipsis">{name.clone()}</span>
                                                     " "
                                                     {annotated
