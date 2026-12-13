@@ -15,6 +15,7 @@ use crate::action_tone::Tone;
 use crate::branch_drop::{DragRef, DropTarget, drop_options};
 use crate::branch_reveal::{restore_saved_scroll, should_reveal_selection};
 use crate::format::{basename, head_anchor, lane_color, wip_connector_end, worktree_color};
+use crate::graph_geometry::{edge_path, is_ring_node};
 use crate::graph_scale::{avatar_size, lane_x, lanes_width, node_size, scale_factor};
 use crate::graph_selection::{ClickMode, MultiEvent};
 use crate::graph_stashes::stash_ref;
@@ -64,22 +65,6 @@ fn edge_color(e: &GraphEdgeDto) -> String {
     } else {
         e.from
     }))
-}
-
-fn edge_path(e: &GraphEdgeDto, y1: f64, y2: f64, s: f64) -> String {
-    if e.from == e.to {
-        format!("M{} {y1} L{} {y2}", x(e.from, s), x(e.to, s))
-    } else {
-        format!(
-            "M{} {y1} C{} {}, {} {}, {} {y2}",
-            x(e.from, s),
-            x(e.from, s),
-            y1 + ROW * 0.6,
-            x(e.to, s),
-            y2 - ROW * 0.6,
-            x(e.to, s)
-        )
-    }
 }
 
 fn ref_chip(r: &RefLabelDto, color: &str) -> AnyView {
@@ -667,7 +652,7 @@ pub fn CommitGraph(
                 let opacity = if r.remote_only { "0.5" } else { "1" };
                 for e in &r.edges {
                     edges.push(view! {
-                        <path d=edge_path(e, y1, y2, s) stroke=edge_color(e) stroke-width=stroke_w.clone() fill="none" opacity=opacity />
+                        <path d=edge_path(e, y1, y2, s) stroke=edge_color(e) stroke-width=stroke_w.clone() stroke-linecap="round" stroke-linejoin="round" fill="none" opacity=opacity />
                     });
                 }
             }
@@ -694,7 +679,7 @@ pub fn CommitGraph(
                 let y1 = y2 - ROW;
                 for e in &rows[first - 1].edges {
                     edges.push(view! {
-                        <path d=edge_path(e, y1, y2, s) stroke=edge_color(e) stroke-width=stroke_w.clone() fill="none" opacity="1" />
+                        <path d=edge_path(e, y1, y2, s) stroke=edge_color(e) stroke-width=stroke_w.clone() stroke-linecap="round" stroke-linejoin="round" fill="none" opacity="1" />
                     });
                 }
             }
@@ -720,8 +705,25 @@ pub fn CommitGraph(
                         }
                         .into_any()
                     } else {
-                        let radius = node_size(if r.parents.len() > 1 { 4.0 } else { 6.0 }, s, ROW);
                         let opacity = if r.remote_only { "0.55" } else { "1" };
+                        // #374: los merges son anillos huecos; los commits normales, macizos.
+                        if is_ring_node(r.parents.len()) {
+                            return view! {
+                                <circle
+                                    class="graph-node-merge"
+                                    cx=cx
+                                    cy=cy
+                                    r=node_size(5.0, s, ROW)
+                                    fill="var(--bg-0)"
+                                    stroke=color
+                                    stroke-width=format!("{:.2}", 2.0 * s.max(0.75))
+                                    stroke-dasharray="none"
+                                    opacity=opacity
+                                />
+                            }
+                            .into_any();
+                        }
+                        let radius = node_size(6.0, s, ROW);
                         view! {
                             <circle
                                 cx=cx

@@ -89,6 +89,11 @@ Ajustes: General (Apariencia · Herramientas · Comportamiento · Privacidad) ·
   (arrow-up-from-line), `branch-plus` (git-branch-plus), `merge` (git-merge), `stash-save` / `stash-pop`
   (archive-arrow-down/up). En la barra, sus menús y la paleta el trazo baja a 1,75 px.
 
+- **Trazo del grafo (F-02.1, #374)**: codos de radio fijo (medio carril, como mucho ¼ de fila) en vez de
+  Bézier que recorren toda la distancia en una fila; `stroke-linecap` y `stroke-linejoin` redondos; nodo
+  macizo para commits normales y anillo hueco (relleno `--bg-0`, borde del color del carril) para merges.
+  Los colores `--lane-0` … `--lane-7` cumplen 3:1 sobre `--bg-0`, `--bg-1` y `--bg-2` en los dos temas
+  (`tests/design_tokens.rs`). Sin animaciones nuevas.
 - **Grafo inmersivo (F-02.5, #173)**: modal solo de grafo con metáfora de plano de metro; lo que no coincide
   con los filtros se atenúa (opacidad ~20 % y gris) en vez de desaparecer. Las animaciones respetan
   `prefers-reduced-motion`; la regla global solo quita transiciones y animaciones (no `transform`, que romperría

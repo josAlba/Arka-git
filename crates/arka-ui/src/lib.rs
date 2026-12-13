@@ -35,6 +35,7 @@ pub mod git_config;
 pub mod git_errors;
 pub mod graph_camera;
 pub mod graph_focus;
+pub mod graph_geometry;
 pub mod graph_interaction;
 pub mod graph_scale;
 pub mod graph_selection;

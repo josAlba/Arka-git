@@ -110,6 +110,27 @@ Escenario: Clonar desde el botón +
   muestra el desglose (sin preparar / preparados / en conflicto), se actualiza al stage/unstage/commitear y
   abre el panel de cambios pendientes sin salir del historial. Si el repo se limpia, la fila desaparece y
   se conserva el commit seleccionado.
+- **Curvas y carriles (#374)**: cada cambio de carril es un codo de radio fijo (≈ ½ carril, escala con el
+  tamaño del grafo y nunca pasa de un cuarto de fila): vertical → arco → tramo horizontal → arco → vertical. El
+  ángulo no depende de la distancia entre carriles; si están más cerca que dos radios, el radio se reduce. Los
+  merges giran en la fila del commit de merge y las ramas en la fila del padre, así que la unión queda siempre en
+  la fila del nodo. La geometría es pura (`graph_geometry.rs`) y la comparten el Historial y el modo Topológico
+  del grafo inmersivo. Trazos con extremos y uniones redondeados. Carriles compactos: si una rama baja hacia un
+  padre que ya tiene carril, las dos líneas se unen en la fila del commit (gana el carril de índice menor) en vez
+  de bajar en paralelo; el padre nuevo de un merge ocupa el carril libre más cercano al nodo. Los commits de merge
+  se pintan como anillo hueco y los normales macizos; las líneas alcanzan 3:1 sobre los fondos en los dos temas.
+
+  ```gherkin
+  Escenario: Cambio de carril suave
+    Dado un commit cuya rama se une a otra a 4 carriles de distancia
+    Entonces la línea dibuja dos arcos de radio fijo y un tramo horizontal en la fila del nodo
+    Y no hay una diagonal que cruce varias filas
+
+  Escenario: Muchas ramas desde un mismo commit
+    Dado 8 ramas creadas desde el mismo commit y fusionadas después
+    Entonces el grafo reutiliza carriles libres y no usa más de 3 carriles
+    Y la línea principal sigue en el carril 0
+  ```
 
 ### F-02.4 Local vs. remoto (qué está subido)
 - Cada etiqueta de rama en el grafo indica dónde existe: **💻 local**, **☁️ remoto** o **💻☁️ ambos** (fusionadas
