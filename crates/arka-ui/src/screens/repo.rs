@@ -37,6 +37,7 @@ use crate::autofetch::{self, Blockers};
 use crate::branch_checkout::can_switch_to;
 use crate::branch_pair::{BranchRef, drop_hint};
 use crate::branch_row::branch_row_label;
+use crate::branch_tree::{TreeRow, branch_hue, branch_tree};
 use crate::compare::default_base;
 use crate::components::archive_wizard::ArchiveWizard;
 use crate::components::audit_panel::AuditPanel;
@@ -288,6 +289,9 @@ fn Sidebar(
     let del = RwSignal::new(None::<BranchDto>);
     let open_local = RwSignal::new(true);
     let open_remote = RwSignal::new(true);
+    let branch_colors = store.repo(&repo).branch_colors;
+    // #382: carpetas plegadas del árbol de ramas locales.
+    let closed_folders = RwSignal::new(Vec::<String>::new());
     let add_remote = RwSignal::new(false);
     let base = StoredValue::new(repo);
     // #328: ruta activa reactiva; las secciones la reciben como señal y no se recrean.
@@ -500,21 +504,40 @@ fn Sidebar(
         )
     };
 
-    let local = move || {
-        branches.get().map(|b| b.local).unwrap_or_default().into_iter().map(move |b| {
+    let branch_row = move |b: BranchDto, label: String, depth: usize| {
+        {
             let short = b.short_name.clone();
+            // #382: el punto lleva el color del carril de la rama en el grafo.
+            let dot_color = branch_colors
+                .with(|m| m.get(&short).copied())
+                .unwrap_or_else(|| branch_hue(&short));
             let current = b.is_current;
             let (s1, s2, s3, s4) = (short.clone(), short.clone(), short.clone(), short.clone());
             let s5 = short.clone();
-            let (d1, d2, d3, d4, d5, d6) = (short.clone(), short.clone(), short.clone(), short.clone(), short.clone(), short.clone());
+            let (d1, d2, d3, d4, d5, d6) = (
+                short.clone(),
+                short.clone(),
+                short.clone(),
+                short.clone(),
+                short.clone(),
+                short.clone(),
+            );
             let bd = b.clone();
             let head_click = b.head.clone();
             let (ahead, behind, counterpart) = (b.ahead, b.behind, b.counterpart);
-            let label_name = short.clone();
+            let label_name = label.clone();
             // F-05: el nombre accesible reúne lo que la fila enseña con iconos.
             let aria = move || {
-                let state = if current { t("repo.branch_current") } else { String::new() };
-                let remote = if counterpart { t("repo.branch_remote_too") } else { t("repo.branch_local_only") };
+                let state = if current {
+                    t("repo.branch_current")
+                } else {
+                    String::new()
+                };
+                let remote = if counterpart {
+                    t("repo.branch_remote_too")
+                } else {
+                    t("repo.branch_local_only")
+                };
                 branch_row_label(&label_name, ahead, behind, &[&state, &remote])
             };
             view! {
@@ -522,6 +545,7 @@ fn Sidebar(
                 // para no anidar controles interactivos (axe `nested-interactive`).
                 <div
                     class=move || row_class(if current { "branch-row current" } else { "branch-row" }, &d1)
+                    style=format!("--depth: {depth}")
                     data-branch=d2
                     on:dragover=move |e: web_sys::DragEvent| drag_enter(d3.clone(), e)
                     on:dragleave=move |_| drag_leave(d4.clone())
@@ -552,12 +576,12 @@ fn Sidebar(
                         {if current {
                             view! { <span class="dot current" /> }.into_any()
                         } else {
-                            view! { <Icon name="branch" /> }.into_any()
+                            view! { <span class="branch-dot" style=format!("background: var(--lane-{})", dot_color % 8) /> }.into_any()
                         }}
                     </span>
                     // Los " " no se pintan (flex), pero separan las palabras del texto visible
                     // para que coincida con el nombre accesible (WCAG 2.5.3).
-                    <span class="grow ellipsis">{short.clone()}</span>
+                    <span class="grow ellipsis" title=short.clone()>{label}</span>
                     " "
                     <span class="side-ico" title=move || if counterpart { t("repo.branch_remote_too") } else { t("repo.branch_local_only") }>
                         {counterpart.then(|| view! { <Icon name="cloud" /> })}
@@ -582,10 +606,62 @@ fn Sidebar(
                             })}
                     </span>
                 </div>
-            }
-        }).collect_view()
+            }.into_any()
+        }
     };
 
+    // #382: ramas locales en árbol por prefijo (`claude/…` → carpeta `claude`).
+    let local = move || {
+        let list = branches.get().map(|b| b.local).unwrap_or_default();
+        let names: Vec<&str> = list.iter().map(|b| b.short_name.as_str()).collect();
+        let rows = branch_tree(&names, &closed_folders.get());
+        rows.into_iter()
+            .map(|row| match row {
+                TreeRow::Folder {
+                    path,
+                    label,
+                    depth,
+                    count,
+                    open,
+                } => {
+                    let toggle = path.clone();
+                    view! {
+                        <button
+                            type="button"
+                            class="side-item branch-folder"
+                            style=format!("--depth: {depth}")
+                            aria-expanded=open.to_string()
+                            title=path.clone()
+                            on:click=move |_| closed_folders.update(|c| {
+                                if let Some(i) = c.iter().position(|p| p == &toggle) {
+                                    c.remove(i);
+                                } else {
+                                    c.push(toggle.clone());
+                                }
+                            })
+                        >
+                            <span class="side-ico folder-chevron">
+                                {if open {
+                                    view! { <Icon name="chevron-down" /> }.into_any()
+                                } else {
+                                    view! { <Icon name="chevron-right" /> }.into_any()
+                                }}
+                            </span>
+                            <span class="grow ellipsis">{label}</span>
+                            " "
+                            <span class="folder-count">{count}</span>
+                        </button>
+                    }
+                    .into_any()
+                }
+                TreeRow::Branch {
+                    index,
+                    label,
+                    depth,
+                } => branch_row(list[index].clone(), label, depth),
+            })
+            .collect_view()
+    };
     // #281: ramas remotas agrupadas por remoto. Las de un remoto configurado se pintan bajo
     // su fila de `RemoteManager` (nombre y URLs), así cada remoto aparece una sola vez.
     let remote_groups = move || {
@@ -713,6 +789,20 @@ fn Sidebar(
             aria-label=move || t("repo.sidebar_title")
             inert=move || (!store.sidebar_open.get()).then_some("")
         >
+            // Cabecera con la ✕ que pliega la barra (se reabre desde el carril o la barra de herramientas).
+            <div class="sidebar-head">
+                <span class="sidebar-head-title">{move || t("repo.sidebar_title")}</span>
+                <button
+                    class="sidebar-close"
+                    type="button"
+                    aria-controls="repo-sidebar"
+                    aria-label=move || t("repo.sidebar_hide")
+                    title=move || t("repo.sidebar_hide")
+                    on:click=move |_| store.set_sidebar_open(false)
+                >
+                    <Icon name="close" />
+                </button>
+            </div>
             <p id="side-drag-hint" class="sr-only">{move || t("pair.drag_hint")}</p>
             <p class="sr-only side-drag-status" role="status" aria-live="polite">
                 {move || if drag_src.get().is_some() { drag_status.get() } else { String::new() }}
@@ -2047,28 +2137,6 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     class="sidebar-splitter"
                 />
             </Show>
-            // Asa en el borde de la barra lateral: visible abierta o plegada.
-            <button
-                class=move || {
-                    if store.sidebar_open.get() { "sidebar-edge-toggle" } else { "sidebar-edge-toggle collapsed" }
-                }
-                type="button"
-                aria-expanded=move || store.sidebar_open.get().to_string()
-                aria-controls="repo-sidebar"
-                aria-label=move || if store.sidebar_open.get() { t("repo.sidebar_hide") } else { t("repo.sidebar_show") }
-                title=move || if store.sidebar_open.get() { t("repo.sidebar_hide") } else { t("repo.sidebar_show") }
-                on:click=move |_| store.set_sidebar_open(!store.sidebar_open.get_untracked())
-            >
-                <span class="icon" aria-hidden="true">
-                    {move || {
-                        if store.sidebar_open.get() {
-                            view! { <Icon name="chevron-left" /> }.into_any()
-                        } else {
-                            view! { <Icon name="chevron-right" /> }.into_any()
-                        }
-                    }}
-                </span>
-            </button>
             // Barra lateral plegada: carril estrecho con accesos a cada sección.
             <Show when=move || !store.sidebar_open.get()>
                 <nav class="sidebar-rail" aria-label=move || t("repo.sidebar_title")>

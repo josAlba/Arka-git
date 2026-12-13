@@ -14,6 +14,7 @@ use wasm_bindgen::JsCast;
 use crate::branch_checkout::{checkout_targets, discard_plan};
 use crate::branch_drop::{DragRef, DropOp, DropTarget, drop_options};
 use crate::branch_pair::BranchRef;
+use crate::branch_tree::local_branch_colors;
 use crate::components::archive_wizard::ArchiveWizard;
 use crate::components::changed_files::{CommitFilesPanel, WipPanel};
 use crate::components::commit_graph::{CommitGraph, WipInfo};
@@ -747,6 +748,7 @@ pub fn GraphView(
 ) -> impl IntoView {
     let store = Store::get();
     let state = store.repo(&repo);
+    let base_state = store.repo(&request_repo);
     let path = StoredValue::new(repo.clone());
     let base = StoredValue::new(request_repo);
     // #157: columnas del Historial. Se cargan al montar y cada cambio se persiste como patch.
@@ -1052,6 +1054,17 @@ pub fn GraphView(
             }
             match r {
                 Ok(page) => {
+                    // #382: colores de carril de las ramas locales, para la barra lateral.
+                    let colors =
+                        local_branch_colors(page.rows.iter().map(|r| (r.refs.as_slice(), r.color)));
+                    base_state.branch_colors.try_update(|m| {
+                        if replace {
+                            m.clear();
+                        }
+                        for (name, color) in colors {
+                            m.entry(name).or_insert(color);
+                        }
+                    });
                     if replace {
                         load_error.try_set(None);
                         max_width.try_set(page_max_width(&page.rows));

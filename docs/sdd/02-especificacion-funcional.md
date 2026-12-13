@@ -131,6 +131,18 @@ Escenario: Clonar desde el botón +
     Entonces el grafo reutiliza carriles libres y no usa más de 3 carriles
     Y la línea principal sigue en el carril 0
   ```
+- **Columna del grafo acotada (#381)**: el ancho automático de la columna no pasa de 200 px aunque haya muchas
+  ramas abiertas; el separador de la cabecera la ensancha hasta mostrar todo. Lo que no cabe se recorta (también
+  los avatares) y se desplaza en horizontal dentro de la columna: gesto horizontal del trackpad, Shift + rueda o un
+  deslizador accesible en la cabecera (`.graph-pan`, solo visible si hay desbordamiento). La columna sigue al
+  commit seleccionado. Mensaje, autor, fecha y hash conservan su sitio. Lógica pura en `graph_scale.rs`.
+
+  ```gherkin
+  Escenario: Muchas ramas abiertas a la vez
+    Dado un historial con 30 carriles activos
+    Entonces la columna del grafo mide como mucho 200 px y el mensaje sigue visible
+    Y al seleccionar un commit del último carril la columna se desplaza hasta él
+  ```
 
 ### F-02.4 Local vs. remoto (qué está subido)
 - Cada etiqueta de rama en el grafo indica dónde existe: **💻 local**, **☁️ remoto** o **💻☁️ ambos** (fusionadas
@@ -354,6 +366,13 @@ Escenario: Push tras commit
 
 ## F-05 · Ramas — P0
 - Panel lateral: locales, remotas, tags, stashes, con ahead/behind (↑2 ↓1).
+- **Árbol por prefijo (#382):** las ramas locales se agrupan en carpetas plegables por prefijo (`claude/a`,
+  `claude/b` → carpeta `claude`, anidadas por cada `/`), con el número de ramas de cada carpeta. Una carpeta con
+  una sola rama no se crea (la rama se ve con su nombre completo). Primero las carpetas y después las ramas
+  sueltas, por nombre. Cada rama lleva un punto con el color de su carril en el grafo (respaldo estable por nombre
+  si aún no se ha cargado). Lógica pura en `branch_tree.rs`.
+- La barra lateral se pliega con la ✕ de su cabecera y se vuelve a abrir desde el carril de iconos o el botón de
+  panel de la barra de herramientas.
 - Un clic en una rama local o remota selecciona su commit `head` en el grafo completo (sin filtrarlo), abre el
   panel derecho y desplaza el grafo hasta él, cargando más historial si hace falta (#156); el botón de diana
   filtra el historial por esa rama y el doble clic sigue haciendo checkout.
