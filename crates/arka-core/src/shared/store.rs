@@ -12,6 +12,17 @@ where
 {
     async fn load(&self) -> AppResult<T>;
     async fn save(&self, value: &T) -> AppResult<()>;
+
+    /// Lee, muta y guarda como una sola operación para no perder escrituras concurrentes.
+    async fn update(
+        &self,
+        f: Box<dyn for<'a> FnOnce(&'a mut T) -> AppResult<()> + Send>,
+    ) -> AppResult<T> {
+        let mut value = self.load().await?;
+        f(&mut value)?;
+        self.save(&value).await?;
+        Ok(value)
+    }
 }
 
 fn poisoned() -> DomainError {
@@ -41,5 +52,13 @@ where
     async fn save(&self, value: &T) -> AppResult<()> {
         *self.0.lock().map_err(|_| poisoned())? = value.clone();
         Ok(())
+    }
+    async fn update(
+        &self,
+        f: Box<dyn for<'a> FnOnce(&'a mut T) -> AppResult<()> + Send>,
+    ) -> AppResult<T> {
+        let mut value = self.0.lock().map_err(|_| poisoned())?;
+        f(&mut value)?;
+        Ok(value.clone())
     }
 }

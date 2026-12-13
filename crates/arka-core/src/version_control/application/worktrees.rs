@@ -157,10 +157,13 @@ impl Handler<EnsureWorktreeColors> for EnsureWorktreeColorsHandler {
     async fn handle(&self, p: EnsureWorktreeColors, _ctx: &Ctx) -> AppResult<()> {
         let items = self.worktrees.list(&p.repo).await?;
         let paths: Vec<String> = items.iter().map(|w| w.path.clone()).collect();
-        let mut colors = self.colors.load().await?;
-        if colors.assign_defaults(&paths) {
-            self.colors.save(&colors).await?;
-        }
+        let paths = paths.clone();
+        self.colors
+            .update(Box::new(move |colors: &mut WorktreeColors| {
+                colors.assign_defaults(&paths);
+                Ok(())
+            }))
+            .await?;
         Ok(())
     }
 }
@@ -183,9 +186,15 @@ impl Handler<SetWorktreeColor> for SetWorktreeColorHandler {
         let path = validate_worktree_path(&p.path)?.to_string();
         let set = WorktreeSet::new(self.worktrees.list(&p.repo).await?);
         set.require(&path)?;
-        let mut colors = self.colors.load().await?;
-        colors.set(&path, i64::from(p.color));
-        self.colors.save(&colors).await
+        let path = path.clone();
+        let color = i64::from(p.color);
+        self.colors
+            .update(Box::new(move |colors: &mut WorktreeColors| {
+                colors.set(&path, color);
+                Ok(())
+            }))
+            .await?;
+        Ok(())
     }
 }
 
