@@ -18942,3 +18942,12 @@ button.sig-badge:focus-visible {
     animation: none;
   }
 }
+
+/* #361: Inicio como píldora, con la casa en degradado. */
+.titlebar .tab.home-tab {
+  gap: 6px;
+  padding: 0 12px 0 10px;
+}
+.titlebar .tab.home-tab .icon svg {
+  stroke-width: 1.9;
+}

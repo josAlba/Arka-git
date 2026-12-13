@@ -821,7 +821,11 @@ pub fn show_in_graph_command(
     };
     CommandSpec::new(
         CommandId::ShowInGraph,
-        tf("palette.show_in_graph", &[("n", n)]),
+        if found == 1 {
+            tf("palette.show_in_graph_one", &[("n", n)])
+        } else {
+            tf("palette.show_in_graph_many", &[("n", n)])
+        },
         ts("palette.section_filter"),
         &[],
     )
@@ -1007,8 +1011,10 @@ mod tests {
         assert_eq!(spec.id, CommandId::ShowInGraph);
         assert_eq!(spec.target, Some(CommandTarget::Filter(filter.clone())));
         assert!(spec.title.contains('3'), "{}", spec.title);
-        let capped = show_in_graph_command(filter, 200, 200);
+        let capped = show_in_graph_command(filter.clone(), 200, 200);
         assert!(capped.title.contains("200+"), "{}", capped.title);
+        let one = show_in_graph_command(filter, 1, 200);
+        assert!(one.title.ends_with("1 commit"), "singular: {}", one.title);
     }
 
     #[test]

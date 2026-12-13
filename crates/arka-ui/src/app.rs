@@ -7,6 +7,7 @@ use leptos::ev;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
+use crate::action_tone::Tone;
 use crate::add_repo_flow::AddRepoStep;
 use crate::components::background::BackgroundMode;
 use crate::components::command_palette::CommandPalette;
@@ -339,16 +340,17 @@ pub fn App() -> impl IntoView {
             <a class="skip-link" href="#main">{move || t("app.skip_link")}</a>
             <div class="titlebar" data-tauri-drag-region>
                 <div class="titlebar-tabs" role="navigation" aria-label=move || t("app.tabs")>
+                // #361: Inicio con el mismo aspecto de píldora que las pestañas y una casa en degradado.
                 <button
-                    class=move || if is_active(&Active::Projects) { "tab active" } else { "tab " }
+                    class=move || {
+                        if is_active(&Active::Projects) { "tab repo-tab home-tab active" } else { "tab repo-tab home-tab" }
+                    }
                     on:click=move |_| store.set_active(Active::Projects)
                     aria-current=move || if is_active(&Active::Projects) { "page" } else { "false" }
                     tabindex=move || if is_active(&Active::Projects) { "0" } else { "-1" }
                 >
-                    <span class="icon folder">
-                        <Icon name="folder" />
-                    </span>
-                    {move || t("app.home")}
+                    <Icon name="home" tone=Tone::Fetch />
+                    <span class="tab-label">{move || t("app.home")}</span>
                 </button>
                 <For
                     each=move || store.open_repos.get()
