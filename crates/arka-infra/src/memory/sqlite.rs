@@ -21,6 +21,8 @@ use arka_core::memory::domain::types::{
 };
 use arka_core::shared::{AppResult, DomainError};
 use async_trait::async_trait;
+#[cfg(test)]
+use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 
@@ -209,7 +211,15 @@ fn open_db(path: &Path) -> AppResult<Connection> {
     #[cfg_attr(not(test), allow(unused_mut))]
     let mut conn = Connection::open(path).map_err(|e| db_err("abrir índice", e))?;
     #[cfg(test)]
-    conn.trace(Some(query_trace::record));
+    conn.trace_v2(
+        TraceEventCodes::SQLITE_TRACE_STMT,
+        Some(|event: TraceEvent<'_>| {
+            if let TraceEvent::Stmt(_, sql) = event {
+                query_trace::record(sql);
+            }
+        }),
+    )
+    .map_err(|e| db_err("trazar índice", e))?;
     Ok(conn)
 }
 
@@ -2153,6 +2163,32 @@ mod tests {
             });
         }
         snap
+    }
+
+    /// F-21.3: tamaño y fecha son `u64`; deben volver intactos o la pasada incremental
+    /// releería (o perdería, pues las filas ilegibles se descartan) esos archivos.
+    /// F-21.2: la identidad derivada de la ruta nombra la base en disco; si cambiara el
+    /// formato del hash, los índices existentes quedarían huérfanos.
+    #[test]
+    fn f_21_2_la_identidad_por_ruta_es_sha256_hex_estable() {
+        // Vector SHA-256 de "abc" (FIPS 180-2), truncado a 24 caracteres.
+        assert_eq!(
+            path_identity(Path::new("abc")),
+            "path-ba7816bf8f01cfea414140de"
+        );
+    }
+
+    #[tokio::test]
+    async fn f_21_3_las_huellas_conservan_enteros_de_64_bits() {
+        let (_data, store) = store();
+        let repo = repo();
+        let path = repo.path().to_string_lossy().to_string();
+        let mut snap = snapshot("r1");
+        snap.files[0].size = u64::from(u32::MAX) + 1;
+        snap.files[0].modified_ms = i64::MAX as u64;
+        store.persist(&path, &snap).unwrap();
+        let loaded = store.load_snapshot(&path, None).await.unwrap().unwrap();
+        assert_eq!(loaded.files, snap.files);
     }
 
     #[tokio::test]

@@ -328,6 +328,25 @@ mod tests {
         assert!(!paths.contains(&"logo.png"));
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn f_21_3_lista_un_repo_abierto_por_enlace_sin_seguir_los_interiores() {
+        use std::os::unix::fs::symlink;
+        let real = tempdir().unwrap();
+        let outside = tempdir().unwrap();
+        fs::write(real.path().join("a.rs"), "fn a(){}").unwrap();
+        fs::write(outside.path().join("fuera.rs"), "fn f(){}").unwrap();
+        symlink(outside.path(), real.path().join("enlace")).unwrap();
+        symlink(outside.path().join("fuera.rs"), real.path().join("b.rs")).unwrap();
+        let links = tempdir().unwrap();
+        let root = links.path().join("repo");
+        symlink(real.path(), &root).unwrap();
+        let source = MemoryRepoSource::new(GitRunner::new(), "/home/ana");
+        let files = futures::executor::block_on(source.list_files(root.to_str().unwrap())).unwrap();
+        let paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, ["a.rs"]);
+    }
+
     #[test]
     fn f_21_30_no_lee_env_ni_claves() {
         let root = tempdir().unwrap();
