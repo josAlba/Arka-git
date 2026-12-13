@@ -98,14 +98,15 @@ fn AddRepoDialog(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
                 .collect::<Vec<RecentRepositoryDto>>()
         })
     };
-    let option = move |icon: &'static str,
+    let option = move |slug: &'static str,
+                       icon: &'static str,
                        tone: Tone,
                        title: fn() -> String,
                        desc: fn() -> String,
                        action: Callback<()>| {
         view! {
             <button
-                class="add-repo-option"
+                class=format!("add-repo-option {slug}")
                 type="button"
                 style=format!("--tone: var(--tone-{}-to)", tone.key())
                 on:click=move |_| action.run(())
@@ -142,11 +143,11 @@ fn AddRepoDialog(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
             width=560
         >
             <div class="add-repo-options">
-                {option("folder", Tone::Fetch, || t("projects.open"), || t("home.add_open_desc"), open_cb)}
-                {option("download", Tone::Branch, || t("projects.clone"), || t("home.add_clone_desc"), go(AddRepoStep::Clone))}
-                {option("plus", Tone::Commit, || t("projects.create"), || t("home.add_create_desc"), go(AddRepoStep::Init))}
-                {option("search", Tone::Pull, || t("projects.scan_folder_ellipsis"), || t("home.add_scan_desc"), go(AddRepoStep::Scan))}
-                {option("server", Tone::Stash, || t("ssh.add_option"), || t("ssh.add_option_desc"), ssh_cb)}
+                {option("t-open", "folder", Tone::Fetch, || t("projects.open"), || t("home.add_open_desc"), open_cb)}
+                {option("t-clone", "download", Tone::Branch, || t("projects.clone"), || t("home.add_clone_desc"), go(AddRepoStep::Clone))}
+                {option("t-create", "plus", Tone::Commit, || t("projects.create"), || t("home.add_create_desc"), go(AddRepoStep::Init))}
+                {option("t-scan", "search", Tone::Pull, || t("projects.scan_folder_ellipsis"), || t("home.add_scan_desc"), go(AddRepoStep::Scan))}
+                {option("t-ssh", "server", Tone::Stash, || t("ssh.add_option"), || t("ssh.add_option_desc"), ssh_cb)}
             </div>
             {move || {
                 let list = closed_recents();

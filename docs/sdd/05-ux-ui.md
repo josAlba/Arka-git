@@ -114,7 +114,9 @@ Ajustes: General (Apariencia · Herramientas · Comportamiento · Privacidad) ·
 ### Diálogos (#363)
 - `Dialog` tiene variantes (`dialog_kind.rs`): `Plain` (por defecto, clase `dialog`), `Info`, `Confirm` y
   `Danger`. Cada variante pone un icono con su tono en la cabecera (o el que se pase con `icon`) junto al título y
-  al subtítulo. La × va en la esquina pero al final del DOM, para no robar el foco inicial. En `Danger` el foco
+  al subtítulo. La × de la esquina solo aparece cuando el diálogo no tiene pie: con pie ya hay
+  «Cerrar»/«Cancelar» y serían dos controles con el mismo nombre. Va al final del DOM para no robar el foco
+  inicial; los wizards no la llevan (siempre tienen «Cancelar»). En `Danger` el foco
   empieza en «Cancelar» (`.dialog-cancel`) y el borde y la acción primaria llevan acento rojo. Los wizards
   heredan el acento cuando el paso confirma algo destructivo (`next_danger`), sin perder el resumen de la regla 6.
 - Fondo con `backdrop-filter: blur` (también en la paleta), elevación según el tema y entrada de `--dur-2`

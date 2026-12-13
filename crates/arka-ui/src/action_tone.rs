@@ -172,14 +172,19 @@ mod tests {
     use super::*;
     use std::collections::HashSet;
 
-    const CSS: &str = include_str!("../styles.css");
+    /// `styles.css` con saltos de línea `\n` (en Windows git lo saca con CRLF por `text=auto`).
+    fn css() -> &'static str {
+        static CSS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        CSS.get_or_init(|| include_str!("../styles.css").replace("\r\n", "\n"))
+    }
 
     /// Cuerpo del primer bloque que empieza exactamente por `selector {`.
-    fn block<'a>(selector: &str) -> &'a str {
-        let start = CSS
+    fn block(selector: &str) -> &'static str {
+        let css = css();
+        let start = css
             .find(&format!("{selector} {{\n"))
             .unwrap_or_else(|| panic!("no está el bloque {selector}"));
-        let body = &CSS[start..];
+        let body = &css[start..];
         &body[..body.find("\n}").expect("bloque sin cerrar")]
     }
 
@@ -270,9 +275,9 @@ mod tests {
     fn i360_every_tone_has_its_icon_rule() {
         for tone in Tone::ALL {
             let rule = format!(".icon.tone-{} svg", tone.key());
-            assert!(CSS.contains(&rule), "falta la regla {rule}");
+            assert!(css().contains(&rule), "falta la regla {rule}");
             assert!(
-                CSS.contains(&format!("url(#{})", tone.gradient_id())),
+                css().contains(&format!("url(#{})", tone.gradient_id())),
                 "falta url(#{})",
                 tone.gradient_id()
             );

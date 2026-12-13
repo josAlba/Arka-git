@@ -194,13 +194,16 @@ test.describe('F-54 E2E · Grafo del repositorio', () => {
       .first();
     await file.click();
 
-    const dialog = page.getByRole('dialog', { name: /a11y\.rs/ });
-    await expect(dialog).toBeVisible();
-    await expect(dialog.locator('.diff')).toBeVisible();
-    await expect(dialog.locator('.diff')).toContainText('Nueva línea E2E');
+    // #365: visor en el área central (no un modal); el grafo sigue montado debajo.
+    const stage = page.getByRole('region', { name: /a11y\.rs/ });
+    await expect(stage).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(stage.locator('.diff')).toBeVisible();
+    await expect(stage.locator('.diff')).toContainText('Nueva línea E2E');
 
-    await dialog.getByRole('button', { name: 'Cerrar' }).click();
-    await expect(dialog).toBeHidden();
+    await stage.getByRole('button', { name: 'Historial' }).click();
+    await expect(stage).toBeHidden();
+    await expect(page.locator('.graph-row').first()).toBeVisible();
   });
 
   test('pulsar una rama en la barra lateral vuelve al Historial', async ({

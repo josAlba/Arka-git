@@ -33,6 +33,8 @@ pub fn Dialog(
     let dialog_ref = NodeRef::<leptos::html::Div>::new();
     let title_id = a11y::unique_id("dialog-title");
     let head_icon = icon.or(kind.icon());
+    // La × solo si no hay pie: con pie ya existe «Cerrar»/«Cancelar» y serían dos controles iguales.
+    let corner_close = footer.is_none();
     let previous = a11y::active_element();
     let handle = window_event_listener(ev::keydown, move |e| {
         let container = dialog_ref
@@ -98,14 +100,19 @@ pub fn Dialog(
                 <div class="body">{children()}</div>
                 {footer.map(|f| view! { <footer>{f()}</footer> })}
                 // Al final del DOM para no robar el foco inicial; se ve en la esquina.
-                <button
-                    class="dialog-x"
-                    type="button"
-                    aria-label=move || t("common.close")
-                    on:click=move |_| on_close.run(())
-                >
-                    <Icon name="close" />
-                </button>
+                {corner_close
+                    .then(|| {
+                        view! {
+                            <button
+                                class="dialog-x"
+                                type="button"
+                                aria-label=move || t("common.close")
+                                on:click=move |_| on_close.run(())
+                            >
+                                <Icon name="close" />
+                            </button>
+                        }
+                    })}
             </div>
         </div>
     }
@@ -276,14 +283,6 @@ where
                 </header>
                 <div class="body">{children()}</div>
                 {move || footer().map(|f| view! { <footer>{f}</footer> })}
-                <button
-                    class="dialog-x"
-                    type="button"
-                    aria-label=move || t("common.close")
-                    on:click=move |_| on_close.run(())
-                >
-                    <Icon name="close" />
-                </button>
             </div>
         </div>
     }
