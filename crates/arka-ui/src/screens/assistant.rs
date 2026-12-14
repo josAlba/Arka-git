@@ -1328,6 +1328,7 @@ pub fn AssistantPanel(
         }
         let mut next = messages.get_untracked();
         next.push(ChatMessageDto {
+            findings: Vec::new(),
             role: ChatRole::User,
             content,
             model: None,
@@ -1347,6 +1348,7 @@ pub fn AssistantPanel(
         let repo = git_repo.get_untracked();
         let (fut, c) = stream(
             Chat {
+                intent: None,
                 repo: Some(repo),
                 messages: next.clone(),
                 attachments: atts.clone(),
@@ -1389,6 +1391,7 @@ pub fn AssistantPanel(
                     };
                     let mut all = next.clone();
                     all.push(ChatMessageDto {
+                        findings: Vec::new(),
                         role: ChatRole::Assistant,
                         content: text,
                         // #222: el modelo que respondió (el concreto si se pidió un router)
@@ -1425,6 +1428,7 @@ pub fn AssistantPanel(
         let repo = git_repo.get_untracked();
         let mut next = messages.get_untracked();
         next.push(ChatMessageDto {
+            findings: Vec::new(),
             role: ChatRole::User,
             content: task.clone(),
             model: None,
@@ -1467,6 +1471,7 @@ pub fn AssistantPanel(
                     }
                     let mut all = next;
                     all.push(ChatMessageDto {
+                        findings: Vec::new(),
                         role: ChatRole::Assistant,
                         content: result.answer,
                         model: None,

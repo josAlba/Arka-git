@@ -4341,6 +4341,50 @@ pub struct ChatMessageDto {
     /// #225: traza de la investigación que produjo la respuesta (solo del agente).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub steps: Vec<AgentStepDto>,
+    /// #392: hallazgos estructurados y validados de la respuesta (p. ej. al explicar un commit).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub findings: Vec<FindingDto>,
+}
+
+/// #392: categoría de un hallazgo del asistente.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FindingKindDto {
+    Bug,
+    /// Posible fallo o riesgo.
+    Risk,
+    /// Punto fuerte.
+    Strength,
+    Suggestion,
+}
+
+impl FindingKindDto {
+    pub const ALL: [FindingKindDto; 4] = [
+        FindingKindDto::Bug,
+        FindingKindDto::Risk,
+        FindingKindDto::Strength,
+        FindingKindDto::Suggestion,
+    ];
+}
+
+/// #392: un hallazgo con título, explicación breve y, si el diff lo permite, archivo y línea.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FindingDto {
+    pub kind: FindingKindDto,
+    pub title: String,
+    pub detail: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
+}
+
+/// #392: intención de un mensaje del chat que cambia cómo se construye el prompt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum ChatIntentDto {
+    /// «Explicar con IA» un commit: explicación conversacional + hallazgos estructurados.
+    ExplainCommit { hash: String },
 }
 
 /// #222: respuesta del chat y modelo que la generó (el que informa el proveedor, p. ej. el modelo concreto
@@ -4349,6 +4393,9 @@ pub struct ChatMessageDto {
 pub struct ChatReplyDto {
     pub text: String,
     pub model: String,
+    /// #392: hallazgos validados (vacío si no se pidieron o el modelo no los devolvió bien).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub findings: Vec<FindingDto>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -4682,6 +4729,9 @@ pub struct Chat {
     pub messages: Vec<ChatMessageDto>,
     #[serde(default)]
     pub attachments: Vec<ChatAttachmentDto>,
+    /// #392: intención del último mensaje (p. ej. explicar un commit con hallazgos).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent: Option<ChatIntentDto>,
 }
 message!(Chat, "assistant.chat", Query, ChatReplyDto);
 
@@ -9922,5 +9972,51 @@ mod tests {
         assert_eq!(AnalyzeImprovements::KIND, MessageKind::Query);
         assert_eq!(ApplySuggestedPatch::KIND, MessageKind::Command);
         assert_eq!(CheckSuggestedPatch::TYPE, "review.patch.check");
+    }
+
+    #[test]
+    fn i392_chat_con_intencion_y_hallazgos() {
+        let chat: Chat = serde_json::from_value(serde_json::json!({
+            "repo": "/r",
+            "messages": [{"role": "user", "content": "Explica el commit `abc1234`"}],
+            "intent": {"type": "explainCommit", "hash": "abc1234"}
+        }))
+        .unwrap();
+        assert_eq!(
+            chat.intent,
+            Some(ChatIntentDto::ExplainCommit {
+                hash: "abc1234".into()
+            })
+        );
+        // Sin intención (clientes y conversaciones anteriores) sigue siendo válido.
+        let old: Chat =
+            serde_json::from_value(serde_json::json!({"messages": [], "attachments": []})).unwrap();
+        assert_eq!(old.intent, None);
+        let msg: ChatMessageDto =
+            serde_json::from_value(serde_json::json!({"role": "assistant", "content": "x"}))
+                .unwrap();
+        assert!(msg.findings.is_empty());
+
+        let finding = FindingDto {
+            kind: FindingKindDto::Risk,
+            title: "t".into(),
+            detail: "d".into(),
+            file: Some("src/a.rs".into()),
+            line: Some(3),
+        };
+        let json = serde_json::to_value(&finding).unwrap();
+        assert_eq!(json["kind"], "risk");
+        assert_eq!(json["line"], 3);
+        let reply = ChatReplyDto {
+            text: "hola".into(),
+            model: "m".into(),
+            findings: Vec::new(),
+        };
+        assert!(
+            serde_json::to_value(&reply)
+                .unwrap()
+                .get("findings")
+                .is_none()
+        );
     }
 }
