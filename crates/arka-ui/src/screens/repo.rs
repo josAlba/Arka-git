@@ -1,6 +1,6 @@
 use arka_contract::{
     AbortOperation, AutoApplyIdentity, BranchDto, BranchesDto, Checkout, ContinueOperation,
-    CreateBranch, DeleteBranch, Fetch, HistoryFilterDto, OpenAssistantWindow, Pull, Push,
+    CreateBranch, DeleteBranch, Fetch, GhStatus, HistoryFilterDto, OpenAssistantWindow, Pull, Push,
     RepoOperation, ShowInFolder, SkipOperation, StashDto, StatusDto, TagInfoDto,
     ValidateBranchName, VcBranches, VcStashes, VcStatus, VcTags, VcWorktrees,
 };
@@ -31,6 +31,7 @@ use super::wizards::optimize::OptimizeWizard;
 use super::wizards::patch_import::PatchImportWizard;
 use super::wizards::rebase::RebaseWizard;
 use super::wizards::reset::ResetWizard;
+use super::wizards::rules_editor::RulesEditor;
 use super::wizards::undo::UndoWizard;
 use crate::action_tone::Tone;
 use crate::autofetch::{self, Blockers};
@@ -57,7 +58,7 @@ use crate::screens::branch_pair_flow::{
     BranchPairFlow, PairMenuItems, PairMode, pair_blocker_text,
 };
 use crate::screens::worktrees::WorktreeBar;
-use crate::store::{RepoCommand, RepoView, Store, ToastKind};
+use crate::store::{RepoCommand, RepoView, Store, ToastKind, ViewContext, fallback_view};
 use crate::sync_rules::{SyncDecision, SyncRequest, SyncState, decide_sync};
 use crate::tab_status::tab_dot;
 use crate::util::{spawn, use_async};
@@ -1352,6 +1353,8 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
     let optimize_open = RwSignal::new(false);
     // F-25.2: wizard de «Deshacer la última acción».
     let undo_open = RwSignal::new(false);
+    // #375: editor de reglas de ignorado desde la paleta (la pestaña Cambios puede estar oculta).
+    let rules_open = RwSignal::new(false);
     let force_push_open = RwSignal::new(false);
     let force_push_remote = RwSignal::new(None::<String>);
     let integrate_menu = RwSignal::new(false);
@@ -1678,6 +1681,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             }
             RepoCommand::Optimize => optimize_open.set(true),
             RepoCommand::Undo => undo_open.set(true),
+            RepoCommand::IgnoreRules => rules_open.set(true),
         }
     });
 
@@ -1686,16 +1690,26 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             .data
             .with(|b| b.as_ref().is_some_and(|b| !b.remotes.is_empty()))
     };
-    // #288: mientras cargan las ramas no se sabe; la pestaña GitHub no parpadea deshabilitada.
-    let remote_tabs_enabled = move || {
-        branches
+    // #375: si `gh` está instalado (una consulta por pantalla). Con error no se sabe: la
+    // pestaña GitHub sigue a la vista con su guía.
+    let gh = use_async(|| call(GhStatus));
+    // #288 / #375: mientras cargan las ramas, el estado o `gh` no se sabe (`None`): las
+    // pestañas no parpadean ni se redirige la vista.
+    let view_context = Memo::new(move |_| ViewContext {
+        has_remote: branches
             .data
-            .with(|b| b.as_ref().is_none_or(|b| !b.remotes.is_empty()))
-    };
-    // Sin remotos, una vista que los necesita (restaurada, paleta o remoto borrado) vuelve al grafo.
+            .with(|b| b.as_ref().map(|b| !b.remotes.is_empty())),
+        has_changes: status.data.with(|s| {
+            s.as_ref()
+                .map(|s| !s.staged.is_empty() || !s.unstaged.is_empty() || !s.conflicted.is_empty())
+        }),
+        gh_installed: gh.data.with(|g| g.as_ref().map(|g| g.installed)),
+    });
+    // Una vista que no se puede mostrar (sin remotos, sin cambios o sin `gh`; restaurada de la
+    // sesión, pedida por atajo o paleta, o porque desaparecieron los cambios) vuelve al grafo.
     Effect::new(move |_| {
-        if !state.view.get().is_available(remote_tabs_enabled()) {
-            state.view.set(RepoView::Graph);
+        if let Some(to) = fallback_view(state.view.get(), view_context.get()) {
+            state.view.set(to);
         }
     });
     let st = move |f: fn(&StatusDto) -> bool| status.data.with(|s| s.as_ref().is_some_and(f));
@@ -2185,7 +2199,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 <ViewTabs
                     view=state.view
                     changes=Signal::derive(changes)
-                    has_remote=Signal::derive(remote_tabs_enabled)
+                    context=view_context
                 />
                 <div class="content">
                     // #328: solo la vista central se vuelve a montar al cambiar de worktree (su
@@ -2282,6 +2296,17 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 })
             />
             <TerminalPanel repo=repo.clone() active_worktree=active_signal />
+            <Show when=move || rules_open.get()>
+                {move || {
+                    view! {
+                        <RulesEditor
+                            repo=current()
+                            on_close=move |()| rules_open.set(false)
+                            on_changed=reload
+                        />
+                    }
+                }}
+            </Show>
             <AuditPanel repo=repo.clone() />
             {move || {
                 branch_from

@@ -43,7 +43,7 @@ pub enum HomeSection {
     Ssh,
 }
 
-pub use crate::repo_view::RepoView;
+pub use crate::repo_view::{RepoView, ViewContext, fallback_view};
 
 /// F-30: refs que la barra lateral o la paleta piden comparar (`None` = la por defecto).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -67,6 +67,8 @@ pub enum RepoCommand {
     Optimize,
     /// F-25.2: abre el wizard de «Deshacer la última acción».
     Undo,
+    /// #375: abre el editor de reglas de ignorado (F-27.3) desde cualquier vista.
+    IgnoreRules,
 }
 
 /// F-12.9: mensaje de commit propuesto por el asistente y pendiente de aplicar al formulario.

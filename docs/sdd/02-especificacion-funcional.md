@@ -607,7 +607,9 @@ Escenario: Generar commit sin proveedor configurado
 Ver [07](07-integracion-github.md).
 - **F-13.1** Detectar `gh` y estado de autenticación; guía si falta. Centro de notificaciones:
   hilos sin leer, badge y acciones para abrir o marcar como leídas. (#278) Sin `gh` o sin sesión, la vista no muestra
-  pestañas ni contadores: un único estado vacío con la acción para continuar.
+  pestañas ni contadores: un único estado vacío con la acción para continuar. (#375) Si `gh` **no está instalado**,
+  el repositorio no muestra la pestaña **GitHub** (ni en la barra ni en el menú «Herramientas»); la guía de
+  instalación sigue en Ajustes → Integraciones. Con `gh` instalado y sin sesión, la pestaña se mantiene con su guía.
 - **F-13.2** Listar PRs abiertas (estado de checks, revisores, rama) y ver detalle.
 - **F-13.3** Crear PR (wizard): base → head → título/descripción (✨ IA) → draft/reviewers/labels → crear.
 - **F-13.4** Checkout de una PR (`gh pr checkout`).
@@ -617,6 +619,12 @@ Ver [07](07-integracion-github.md).
 - **F-13.7** Sin remotos, la pestaña **GitHub** del repositorio se muestra deshabilitada (también en el menú «Herramientas»)
   (`aria-disabled`, con la explicación en el tooltip y en `aria-description`); las flechas del `tablist` la saltan,
   en el menú «Herramientas» se puede enfocar pero no elegir y, si era la vista activa, se vuelve al Historial (#288).
+- **F-13.8** (#375) Pestañas que **se ocultan**: **Cambios** sin archivos preparados, sin preparar ni en conflicto, y
+  **GitHub** sin `gh` instalado. Las ocultas no están en la barra ni en el menú «Herramientas», no entran en la
+  navegación con flechas, `Inicio`/`Fin` ni en el reparto entre barra y menú. Si la vista activa queda oculta (se
+  restaura de la sesión, se pide por atajo o paleta, o desaparecen los cambios estando en Cambios) se vuelve al
+  Historial. Mientras no se conoce el estado del repositorio o de `gh` no se oculta ni se redirige nada. Cuando
+  vuelven a aparecer cambios, «Cambios» reaparece con su contador.
 
 ## F-14 · Ajustes — P0
 - Identidad git (user.name/email global y por repo), tema (oscuro/claro/sistema), idioma (es/en),
@@ -1756,7 +1764,8 @@ Escenario: Diff de un puntero LFS
   (`!patrón`) no cuenta como ignorada.
 
 ### F-27.3 Editor de `.gitignore` / `.gitattributes`
-- Botón **Reglas de ignorado…** en Cambios: abre un editor del `.gitignore` raíz con accesos a `.gitattributes` y
+- Botón **Reglas de ignorado…** en Cambios y comando «Reglas de ignorado…» en la paleta (#375, también con el
+  repositorio limpio, cuando la pestaña Cambios está oculta): abre un editor del `.gitignore` raíz con accesos a `.gitattributes` y
   a cualquier otro `.gitignore`/`.gitattributes` del repositorio por ruta relativa (`ignore.invalid-rules-file` para
   otras rutas, `..`, absolutas o dentro de `.git`).
 - **Guarda exactamente lo escrito** (`vc.rules.save`): comentarios, líneas en blanco y espacios incluidos. Si el

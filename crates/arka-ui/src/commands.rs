@@ -50,6 +50,9 @@ pub enum CommandId {
     AddRepository,
     /// #363: aplica al Historial el filtro de los chips de la paleta.
     ShowInGraph,
+    /// #375: editor de `.gitignore`/`.gitattributes` (F-27.3), también con el repo limpio,
+    /// cuando la pestaña Cambios está oculta.
+    IgnoreRules,
 }
 
 /// #280: destino concreto de los resultados que aportan los proveedores dinámicos.
@@ -458,6 +461,20 @@ pub fn catalog() -> Vec<CommandSpec> {
                 "undo",
                 "revert",
                 "recover",
+            ],
+        ),
+        CommandSpec::new(
+            C::IgnoreRules,
+            t("commands.ignore_rules"),
+            ts("commands.section_repository"),
+            &[
+                "gitignore",
+                "gitattributes",
+                "ignorar",
+                "reglas",
+                "ignore",
+                "rules",
+                "attributes",
             ],
         ),
         CommandSpec::new(
@@ -943,6 +960,22 @@ mod tests {
             available_commands(&CommandContext::default())
                 .iter()
                 .all(|c| c.id != CommandId::Undo)
+        );
+    }
+
+    #[test]
+    fn i375_reglas_de_ignorado_estan_en_la_paleta_sin_pasar_por_cambios() {
+        let ranked = rank_commands(&catalog(), "gitignore");
+        assert_eq!(ranked[0].spec.id, CommandId::IgnoreRules);
+        assert!(requires_repo(CommandId::IgnoreRules));
+        let ctx = CommandContext {
+            has_repo: true,
+            has_staged: false,
+        };
+        assert!(
+            available_commands(&ctx)
+                .iter()
+                .any(|c| c.id == CommandId::IgnoreRules)
         );
     }
 

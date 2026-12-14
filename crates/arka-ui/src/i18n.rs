@@ -14312,6 +14312,11 @@ pub const DICT: &[Entry] = &[
         "Arrastra la rama sobre otra para fusionar, hacer rebase o comparar.",
         "Drag the branch onto another one to merge, rebase or compare."
     ),
+    entry!(
+        "commands.ignore_rules",
+        "Reglas de ignorado…",
+        "Ignore rules…"
+    ),
 ];
 
 fn index() -> &'static HashMap<&'static str, &'static Entry> {
