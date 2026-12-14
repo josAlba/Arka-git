@@ -737,6 +737,22 @@ mod tests {
         panic!("la condición no se cumplió a tiempo");
     }
 
+    /// Plazo para los tests que indexan un repo git real: en runners lentos (Windows CI)
+    /// indexar puede tardar bastante más de 5 s.
+    const REAL_REPO_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
+
+    /// Sondea `done` sin bloquear el runtime hasta que se cumpla o venza `REAL_REPO_DEADLINE`.
+    async fn settle(mut done: impl FnMut() -> bool) -> bool {
+        let deadline = std::time::Instant::now() + REAL_REPO_DEADLINE;
+        while std::time::Instant::now() < deadline {
+            if done() {
+                return true;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        done()
+    }
+
     #[tokio::test]
     async fn f_21_3_pausar_y_reanudar_no_solapa_y_cancela_la_ejecucion_en_curso() {
         let (indexer, source, store) = slow_indexer();
@@ -837,16 +853,23 @@ mod tests {
         let notified = Arc::new(Mutex::new(Vec::<String>::new()));
         let sink = notified.clone();
         indexer.set_after_index(Arc::new(move |repo: &str| {
-            sink.lock().unwrap().push(repo.to_string());
+            // Si el test entra en pánico, el aviso no debe sumar un `PoisonError`.
+            sink.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(repo.to_string());
         }));
         indexer.start(&path, true).unwrap();
-        for _ in 0..200 {
-            if !indexer.running(&path) && !notified.lock().unwrap().is_empty() {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-        }
-        assert_eq!(*notified.lock().unwrap(), vec![path.clone()]);
+        settle(|| {
+            !indexer.running(&path)
+                && !notified
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .is_empty()
+        })
+        .await;
+        // Copia antes de comprobar: no se hace `assert` con el candado tomado.
+        let got = notified.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        assert_eq!(got, vec![path.clone()]);
         let snapshot = store.load_snapshot(&path, None).await.unwrap().unwrap();
         assert!(!snapshot.rev.is_empty());
         assert!(snapshot.nodes.iter().any(|n| n.label == "helper"));
@@ -1081,12 +1104,7 @@ mod tests {
         indexer.start(&path, true).unwrap();
         indexer.pause(&path).unwrap();
         // La instantánea solo se publica al final; pausar no deja una revisión a medias.
-        for _ in 0..100 {
-            if !indexer.running(&path) {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
+        settle(|| !indexer.running(&path)).await;
         let snapshot = store.load_snapshot(&path, None).await.unwrap();
         assert!(snapshot.is_none() || !snapshot.unwrap().rev.is_empty());
     }
