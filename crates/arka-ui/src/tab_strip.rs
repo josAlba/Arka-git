@@ -149,6 +149,39 @@ pub fn fit_tabs(
     TabFit { visible, overflow }
 }
 
+/// #396: reparto de las pestañas de repositorio de la barra superior entre la barra y el
+/// listado «›».
+///
+/// Como [`fit_tabs`] (todas optan a la barra), pero sin pestaña de repositorio activa
+/// (`None`, p. ej. en Inicio) no se fuerza ninguna: entran las primeras que caben.
+pub fn fit_repo_tabs(
+    widths: &[f64],
+    gap: f64,
+    available: f64,
+    more: f64,
+    active: Option<usize>,
+) -> TabFit {
+    if let Some(active) = active {
+        return fit_tabs(widths, gap, available, more, active, usize::MAX);
+    }
+    let len = widths.len();
+    let all: Vec<usize> = (0..len).collect();
+    if row_width(widths, &all, gap) <= available + EPSILON {
+        return TabFit::all(len);
+    }
+    let budget = available - more;
+    let mut visible: Vec<usize> = Vec::new();
+    for i in 0..len {
+        visible.push(i);
+        if row_width(widths, &visible, gap) > budget + EPSILON {
+            visible.pop();
+            break;
+        }
+    }
+    let overflow = all.into_iter().filter(|i| !visible.contains(i)).collect();
+    TabFit { visible, overflow }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -320,5 +353,35 @@ mod tests {
             fit_tabs(&[100.0; 3], 2.0, 2000.0, 80.0, 0, 3),
             TabFit::all(3)
         );
+    }
+
+    #[test]
+    fn f01_6_repo_tabs_that_fit_need_no_menu() {
+        assert_eq!(
+            fit_repo_tabs(&[100.0; 3], 4.0, 400.0, 40.0, Some(1)),
+            TabFit::all(3)
+        );
+    }
+
+    #[test]
+    fn f01_6_without_an_active_repo_the_first_ones_stay_in_the_bar() {
+        // En Inicio no hay pestaña de repositorio activa: entran las primeras que caben.
+        let fit = fit_repo_tabs(&[100.0; 5], 4.0, 300.0, 40.0, None);
+        assert_eq!(fit.visible, [0, 1]);
+        assert_eq!(fit.overflow, [2, 3, 4]);
+    }
+
+    #[test]
+    fn f01_6_without_room_and_without_active_everything_goes_to_the_list() {
+        let fit = fit_repo_tabs(&[100.0; 2], 4.0, 90.0, 40.0, None);
+        assert!(fit.visible.is_empty());
+        assert_eq!(fit.overflow, [0, 1]);
+    }
+
+    #[test]
+    fn f01_6_the_active_repo_tab_is_always_in_the_bar() {
+        let fit = fit_repo_tabs(&[100.0; 5], 4.0, 300.0, 40.0, Some(4));
+        assert_eq!(fit.visible, [0, 4]);
+        assert_eq!(fit.overflow, [1, 2, 3]);
     }
 }

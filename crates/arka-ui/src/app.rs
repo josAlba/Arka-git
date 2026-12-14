@@ -13,6 +13,7 @@ use crate::components::background::BackgroundMode;
 use crate::components::command_palette::CommandPalette;
 use crate::components::hook_output::HookFailurePanel;
 use crate::components::kbd::{Kbd, detect_platform};
+use crate::components::repo_strip::RepoStrip;
 use crate::components::shortcut_help::ShortcutHelp;
 use crate::components::ui::{Avatar, Toasts};
 use crate::format::{basename, worktree_color};
@@ -32,7 +33,7 @@ use crate::tab_status::TabDot;
 use crate::util::{apply_platform, apply_theme, spawn};
 
 /// #361: texto del punto de estado de una pestaña (tooltip y lector de pantalla).
-fn tab_dot_label(dot: TabDot) -> String {
+pub(crate) fn tab_dot_label(dot: TabDot) -> String {
     match dot {
         TabDot::Attention => t("tab_status.attention"),
         TabDot::Behind(n) => crate::i18n::tp(
@@ -339,7 +340,7 @@ pub fn App() -> impl IntoView {
             <ToneDefs />
             <a class="skip-link" href="#main">{move || t("app.skip_link")}</a>
             <div class="titlebar" data-tauri-drag-region>
-                <div class="titlebar-tabs" role="navigation" aria-label=move || t("app.tabs")>
+                <div class="titlebar-tabs" role="navigation" data-tauri-drag-region aria-label=move || t("app.tabs")>
                 // #361: Inicio con el mismo aspecto de píldora que las pestañas y una casa en degradado.
                 <button
                     class=move || {
@@ -352,69 +353,8 @@ pub fn App() -> impl IntoView {
                     <Icon name="home" tone=Tone::Fetch />
                     <span class="tab-label">{move || t("app.home")}</span>
                 </button>
-                <For
-                    each=move || store.open_repos.get()
-                    key=String::clone
-                    children=move |p| {
-                        let me = Active::Repo(p.clone());
-                        let me2 = me.clone();
-                        let me3 = me.clone();
-                        let (p1, p2) = (p.clone(), p.clone());
-                        let p3 = p.clone();
-                        // #361: punto de estado (último conocido) y cierre con el botón central.
-                        let dot = store.tab_dot(&p);
-                        let p_mid = p.clone();
-                        view! {
-                            <div
-                                class=move || if is_active(&me) { "tab repo-tab active" } else { "tab repo-tab" }
-                                role="presentation"
-                                title=p.clone()
-                                on:auxclick=move |e: web_sys::MouseEvent| {
-                                    if e.button() == 1 {
-                                        e.prevent_default();
-                                        store.close_repo(&p_mid);
-                                    }
-                                }
-                            >
-                                <button
-                                    class="tab-main"
-                                    aria-current=move || if is_active(&me2) { "page" } else { "false" }
-                                    tabindex=move || if is_active(&me3) { "0" } else { "-1" }
-                                    on:click=move |_| store.set_active(Active::Repo(p1.clone()))
-                                    on:keydown=move |e| {
-                                        if e.key() == "Enter" || e.key() == " " {
-                                            e.prevent_default();
-                                            store.set_active(Active::Repo(p3.clone()));
-                                        }
-                                    }
-                                >
-                                    {move || {
-                                        let state = dot.get();
-                                        let (class, label) = match state {
-                                            Some(d) => (d.class(), tab_dot_label(d)),
-                                            None => ("tab-dot unknown", String::new()),
-                                        };
-                                        view! {
-                                            <span class=class title=label.clone() aria-hidden="true"></span>
-                                            <span class="sr-only">{label}</span>
-                                        }
-                                    }}
-                                    <span class="ellipsis tab-label">{basename(&p).to_string()}</span>
-                                </button>
-                                <button
-                                    class="close"
-                                    aria-label=move || t("app.close_tab")
-                                    on:click=move |e| {
-                                        e.stop_propagation();
-                                        store.close_repo(&p2);
-                                    }
-                                >
-                                    <Icon name="close" />
-                                </button>
-                            </div>
-                        }
-                    }
-                />
+                // #396: las que no caben van al listado «›».
+                <RepoStrip>
                 // #361: abrir, clonar o crear un repositorio sin pasar por Inicio.
                 <button
                     class="tab-add"
@@ -428,8 +368,8 @@ pub fn App() -> impl IntoView {
                 >
                     <Icon name="plus" />
                 </button>
+                </RepoStrip>
                 </div>
-                <div class="grow" data-tauri-drag-region></div>
                 <button
                     class="titlebar-search"
                     aria-keyshortcuts="Control+K Meta+K"
@@ -442,7 +382,7 @@ pub fn App() -> impl IntoView {
                     <span class="titlebar-search-text ellipsis">{move || t("app.search_placeholder")}</span>
                     <Kbd chord="Mod+K" />
                 </button>
-                <div class="grow" data-tauri-drag-region></div>
+                <div class="titlebar-gap" data-tauri-drag-region></div>
                 <div class="topbar-actions">
                     <div class="notif-wrap">
                         <button

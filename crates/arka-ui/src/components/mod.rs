@@ -20,6 +20,7 @@ pub mod improvements_panel;
 pub mod kbd;
 pub mod model_switcher;
 pub mod remote_explorer;
+pub mod repo_strip;
 pub mod shortcut_help;
 pub mod signature;
 pub mod split_tool;

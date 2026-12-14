@@ -76,6 +76,12 @@ Escenario: URL inválida
   desde la paleta). Ofrece abrir carpeta, clonar, crear, escanear una carpeta y conectar por SSH, cada opción con
   su icono de color, y debajo hasta 5 recientes que no estén abiertos. Cada opción sigue en su wizard paso a paso
   (F-01.1, F-01.2, F-01.4, F-19, F-24) sin pasar por Inicio. Inicio usa el mismo flujo global (`AddRepoFlow`).
+- **Muchas pestañas (#396)**: la barra muestra solo las pestañas de repositorio que caben enteras (nunca cortadas
+  ni empujando el buscador o los iconos de la derecha fuera de la ventana). Si sobran, junto al «+» aparece un botón
+  **›** con el número de ocultas que despliega hacia abajo un listado con el resto, con la misma píldora (punto de
+  estado, nombre y aspa para cerrar) y el activo resaltado. La pestaña activa siempre está a la vista: si estaba en
+  el listado, ocupa el sitio de la última visible (`tab_strip::fit_repo_tabs`). El listado se recorre con flechas,
+  Inicio y Fin, y Escape lo cierra.
 - Diferido: reordenar pestañas arrastrando, color o monograma por repositorio y menú contextual de la pestaña.
 ```gherkin
 Escenario: Clonar desde el botón +
