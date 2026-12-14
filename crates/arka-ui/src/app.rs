@@ -16,7 +16,7 @@ use crate::components::kbd::{Kbd, detect_platform};
 use crate::components::repo_strip::RepoStrip;
 use crate::components::shortcut_help::ShortcutHelp;
 use crate::components::ui::{Avatar, Toasts};
-use crate::format::{basename, worktree_color};
+use crate::format::worktree_color;
 use crate::i18n::{init_language, set_language, t, tf};
 use crate::icons::{Icon, ToneDefs};
 use crate::ipc::call;
