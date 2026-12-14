@@ -390,6 +390,12 @@ Escenario: Push tras commit
 - Un clic en una rama local o remota selecciona su commit `head` en el grafo completo (sin filtrarlo), abre el
   panel derecho y desplaza el grafo hasta él, cargando más historial si hace falta (#156); el botón de diana
   filtra el historial por esa rama y el doble clic sigue haciendo checkout.
+- **Crear en un worktree nuevo (#370):** el diálogo **Crear rama** (barra, menú contextual de un commit, paleta y
+  barra lateral) tiene la casilla «Crear en un worktree nuevo», desmarcada por defecto y con la última elección
+  recordada por repositorio. Al marcarla muestra la carpeta sugerida (base de F-16.7, editable, con su espacio libre),
+  el color que recibirá el worktree (F-16.6) y «Abrir al terminar» (cambia a la sub-pestaña nueva). El resumen dice
+  «Crea la rama `x` desde `y` y un worktree en `…`»; el worktree principal no cambia de rama. Con la carpeta ocupada
+  no se puede confirmar y se explica el motivo (F-16.5).
 - Crear (desde HEAD / commit / rama), renombrar, borrar (wizard con aviso si no está mergeada), checkout,
   establecer upstream, comparar dos ramas (vista «Comparar», ver F-30).
 - Checkout con cambios locales → wizard: "Hacer stash y cambiar", "Llevar cambios", "Cancelar".
@@ -660,6 +666,9 @@ como si fueran pestañas, sin recordar comandos.
   el panel lo cierran y devuelven el foco al botón; al cerrar ese diálogo, el foco vuelve también al botón.
 - **F-16.2** Crear worktree (wizard 3 pasos): **rama** (existente o nueva desde X) → **carpeta** (sugerida:
   `../<repo>.worktrees/<rama>`) → **resumen** → `git worktree add [-b <nueva>] <ruta> <ref>`. Se abre en una sub-pestaña.
+  (#370) También desde el diálogo **Crear rama** (F-05) con «Crear en un worktree nuevo»: `git worktree add -b` en una
+  sola operación con las validaciones de F-16.5. Si git crea la rama y falla el worktree, el adaptador borra la rama
+  (solo si no existía antes) para no dejarla huérfana.
 - **F-16.3** Eliminar worktree (wizard): muestra cambios sin commit que se perderían; opción "forzar" solo si hay
   cambios y tras confirmación escrita del nombre; ofrece borrar también la rama si está mergeada. Mientras borra,
   el wizard muestra la fase en curso (cerrar terminales, comprobar cambios, borrar la carpeta, borrar la rama) y el

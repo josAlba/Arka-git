@@ -1,8 +1,9 @@
 use arka_contract::{
     AbortOperation, AutoApplyIdentity, BranchDto, BranchesDto, Checkout, ContinueOperation,
-    CreateBranch, DeleteBranch, Fetch, GhStatus, HistoryFilterDto, OpenAssistantWindow, Pull, Push,
-    RepoOperation, ShowInFolder, SkipOperation, StashDto, StatusDto, TagInfoDto,
-    ValidateBranchName, VcBranches, VcStashes, VcStatus, VcTags, VcWorktrees,
+    CreateBranch, CreateWorktree, DeleteBranch, Fetch, GhStatus, HistoryFilterDto,
+    OpenAssistantWindow, Pull, Push, RepoOperation, ShowInFolder, SkipOperation, StashDto,
+    StatusDto, SystemVolumes, TagInfoDto, ValidateBranchName, VcBranches, VcStashes, VcStatus,
+    VcTags, VcValidateWorktreeCreate, VcWorktrees, WorktreeCreateValidationDto,
 };
 use leptos::ev;
 use leptos::prelude::*;
@@ -41,6 +42,7 @@ use crate::branch_row::branch_row_label;
 use crate::branch_tree::{
     TreeRow, branch_hue, branch_tree, closed_in, fold_key, remote_branch_tree,
 };
+use crate::branch_worktree;
 use crate::compare::default_base;
 use crate::components::archive_wizard::ArchiveWizard;
 use crate::components::audit_panel::AuditPanel;
@@ -50,7 +52,7 @@ use crate::components::terminal_panel::TerminalPanel;
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Splitter, Toggle, Wizard};
 use crate::components::view_tabs::ViewTabs;
 use crate::fetch_changes::{fetch_brought_changes, refs_changed};
-use crate::format::{basename, worktree_color};
+use crate::format::{basename, format_bytes, volume_for_path, worktree_color};
 use crate::i18n::{t, tf, tpf, ts};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
@@ -75,14 +77,25 @@ pub(crate) fn NewBranchDialog(
     /// F-25: desde el Reflog la rama se crea sin mover HEAD (checkout desactivado al abrir).
     #[prop(optional)]
     keep_head: bool,
+    /// #370: ruta de la pestaña (repo base) para abrir la sub-pestaña del worktree nuevo y
+    /// recordar la elección. Por defecto, `repo`.
+    #[prop(optional, into)]
+    tab: Option<String>,
     #[prop(into)] on_close: Callback<()>,
     #[prop(into)] on_done: Callback<()>,
 ) -> impl IntoView {
     let store = Store::get();
+    let tab = StoredValue::new(tab.unwrap_or_else(|| repo.clone()));
     let name = RwSignal::new(String::new());
     let checkout = RwSignal::new(!keep_head);
     let error = RwSignal::new(None::<String>);
     let busy = RwSignal::new(false);
+    // #370: crear la rama directamente en un worktree nuevo (una sola operación).
+    let in_worktree = RwSignal::new(store.branch_in_worktree_pref(&tab.get_value()));
+    let open_after = RwSignal::new(true);
+    let wt_path = RwSignal::new(String::new());
+    let path_touched = RwSignal::new(false);
+    let wt_validation = RwSignal::new(None::<WorktreeCreateValidationDto>);
     Effect::new(move |_| {
         let n = name.get();
         if n.is_empty() {
@@ -97,9 +110,118 @@ pub(crate) fn NewBranchDialog(
     });
     let repo = StoredValue::new(repo);
     let from = StoredValue::new(from);
+    // Worktrees y volúmenes solo se consultan si se marca la casilla.
+    let worktrees = use_async(move || {
+        let wanted = in_worktree.get();
+        let repo = repo.get_value();
+        async move {
+            if wanted {
+                call(VcWorktrees { repo }).await.map(Some)
+            } else {
+                Ok(None)
+            }
+        }
+    });
+    let volumes = use_async(move || {
+        let wanted = in_worktree.get();
+        async move {
+            if wanted {
+                call(SystemVolumes).await.map(Some)
+            } else {
+                Ok(None)
+            }
+        }
+    });
+    // F-16.5: validación en vivo de la rama y de la carpeta (sugerida según F-16.7).
+    Effect::new(move |_| {
+        let n = name.get();
+        let p = wt_path.get();
+        if !in_worktree.get() || n.trim().is_empty() {
+            wt_validation.set(None);
+            return;
+        }
+        let msg = VcValidateWorktreeCreate {
+            repo: repo.get_value(),
+            branch: n.trim().to_string(),
+            from: Some(from.get_value()),
+            path: p,
+            create_branch: true,
+            base: None,
+        };
+        spawn(async move {
+            if let Ok(v) = call(msg).await {
+                if !path_touched.get_untracked()
+                    && !v.suggested_path.is_empty()
+                    && wt_path.get_untracked() != v.suggested_path
+                {
+                    wt_path.set(v.suggested_path.clone());
+                }
+                wt_validation.try_set(Some(v));
+            }
+        });
+    });
+    let wt_valid = move || wt_validation.with(|v| v.as_ref().map(|v| v.valid));
+    let path_error = Signal::derive(move || {
+        wt_validation.with(|v| {
+            v.as_ref()
+                .and_then(|v| v.path_error.clone().or_else(|| v.branch_error.clone()))
+        })
+    });
+    let next_color = move || {
+        worktrees.data.with(|w| {
+            let used: Vec<u8> = w
+                .as_ref()
+                .and_then(Option::as_ref)
+                .map(|l| l.iter().map(|w| w.color).collect())
+                .unwrap_or_default();
+            branch_worktree::preview_color(&used)
+        })
+    };
+    let free_space = move || {
+        let path = wt_path.get();
+        volumes.data.with(|v| {
+            v.as_ref()
+                .and_then(Option::as_ref)
+                .and_then(|list| volume_for_path(list, &path).cloned())
+        })
+    };
+    let set_in_worktree = move |value: bool| {
+        in_worktree.set(value);
+        store.set_branch_in_worktree_pref(&tab.get_value(), value);
+    };
+
     let create = move || {
         busy.set(true);
-        let n = name.get_untracked();
+        let n = name.get_untracked().trim().to_string();
+        if in_worktree.get_untracked() {
+            let path = wt_path.get_untracked().trim().to_string();
+            let msg = CreateWorktree {
+                repo: repo.get_value(),
+                branch: n.clone(),
+                from: Some(from.get_value()),
+                path: path.clone(),
+                create_branch: true,
+            };
+            let open = open_after.get_untracked();
+            spawn(async move {
+                match call(msg).await {
+                    Ok(()) => {
+                        store.success(
+                            tf("repo.branch_wt_created", &[("name", n)]),
+                            Some(path.clone()),
+                        );
+                        if open {
+                            store.set_worktree(&tab.get_value(), Some(path));
+                        }
+                        on_done.run(());
+                        on_close.run(());
+                    }
+                    Err(e) => store.report(&e, &t("repo.branch_wt_failed")),
+                }
+                busy.try_set(false);
+            });
+            return;
+        }
         let msg = CreateBranch {
             repo: repo.get_value(),
             name: n.clone(),
@@ -118,7 +240,13 @@ pub(crate) fn NewBranchDialog(
             busy.try_set(false);
         });
     };
-    let can_create = move || !name.get().is_empty() && error.get().is_none() && !busy.get();
+    let can_create = move || {
+        branch_worktree::can_confirm(
+            !name.get().is_empty() && error.get().is_none(),
+            in_worktree.get(),
+            wt_valid(),
+        ) && !busy.get()
+    };
     view! {
         <Dialog
             title=move || t("repo.new_branch")
@@ -129,7 +257,7 @@ pub(crate) fn NewBranchDialog(
                         {move || t("common.cancel")}
                     </button>
                     <button class="btn primary" disabled=move || !can_create() on:click=move |_| create()>
-                        {move || t("repo.create_branch")}
+                        {move || if in_worktree.get() { t("repo.create_branch_wt") } else { t("repo.create_branch") }}
                     </button>
                 }
                     .into_any()
@@ -149,13 +277,76 @@ pub(crate) fn NewBranchDialog(
                 />
             </Field>
             <div class="muted">{move || t("repo.from_prefix")} <strong class="mono">{from.get_value()}</strong></div>
-            <Toggle checked=checkout on_change=move |v| checkout.set(v) label=move || t("repo.checkout_new") />
+            <Toggle
+                checked=in_worktree
+                on_change=set_in_worktree
+                label=move || t("repo.branch_in_worktree")
+            />
+            <Show
+                when=move || in_worktree.get()
+                fallback=move || view! {
+                    <Toggle checked=checkout on_change=move |v| checkout.set(v) label=move || t("repo.checkout_new") />
+                }
+            >
+                <div class="branch-wt-options">
+                    <Field
+                        label=move || t("worktrees.path_label")
+                        error=path_error
+                        help=move || t("repo.branch_wt_path_help")
+                    >
+                        <input
+                            class=move || if path_error.get().is_some() { "input mono invalid" } else { "input mono" }
+                            prop:value=move || wt_path.get()
+                            on:input=move |e| {
+                                path_touched.set(true);
+                                wt_path.set(event_target_value(&e));
+                            }
+                        />
+                    </Field>
+                    <div class="branch-wt-meta">
+                        <span class="branch-wt-color">
+                            <span
+                                class="worktree-dot"
+                                style=move || format!("background: {}", worktree_color(next_color()))
+                                aria-hidden="true"
+                            ></span>
+                            {move || t("repo.branch_wt_color")}
+                        </span>
+                        {move || free_space().map(|v| {
+                            let low = v.is_low_space;
+                            view! {
+                                <span class=if low { "badge low" } else { "badge" }>
+                                    {format_bytes(v.available_bytes)} " " {move || t("worktrees.free")}
+                                </span>
+                            }
+                        })}
+                    </div>
+                    <Toggle
+                        checked=open_after
+                        on_change=move |v| open_after.set(v)
+                        label=move || t("repo.branch_wt_open")
+                    />
+                    <Callout kind="info">
+                        {move || tf(
+                            "repo.branch_wt_summary",
+                            &[
+                                ("name", if name.get().trim().is_empty() { "…".to_string() } else { name.get().trim().to_string() }),
+                                ("from", from.get_value()),
+                                ("path", if wt_path.get().trim().is_empty() { "…".to_string() } else { wt_path.get().trim().to_string() }),
+                            ],
+                        )}
+                    </Callout>
+                </div>
+            </Show>
             <CommandPreview>
                 {move || {
-                    let n = name.get();
-                    let n = if n.is_empty() { "<nombre>".to_string() } else { n };
-                    let f = from.get_value();
-                    if checkout.get() { format!("git switch -c {n} {f}") } else { format!("git branch {n} {f}") }
+                    branch_worktree::command(
+                        &name.get(),
+                        &from.get_value(),
+                        &wt_path.get(),
+                        in_worktree.get(),
+                        checkout.get(),
+                    )
                 }}
             </CommandPreview>
         </Dialog>
@@ -1248,6 +1439,7 @@ fn Sidebar(
                             <NewBranchDialog
                                 repo=current()
                                 from=from
+                                tab=base.get_value()
                                 on_close=move |()| new_from.set(None)
                                 on_done=on_changed
                             />
@@ -2581,6 +2773,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                             <NewBranchDialog
                                 repo=current()
                                 from=from
+                                tab=base.get_value()
                                 on_close=move |()| branch_from.set(None)
                                 on_done=reload
                             />

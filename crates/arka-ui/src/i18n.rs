@@ -14348,6 +14348,42 @@ pub const DICT: &[Entry] = &[
         "Buscar en la barra lateral",
         "Search the sidebar"
     ),
+    entry!(
+        "repo.branch_in_worktree",
+        "Crear en un worktree nuevo",
+        "Create in a new worktree"
+    ),
+    entry!(
+        "repo.create_branch_wt",
+        "Crear rama y worktree",
+        "Create branch and worktree"
+    ),
+    entry!(
+        "repo.branch_wt_path_help",
+        "Carpeta sugerida según la ubicación base de los worktrees. Debe no existir o estar vacía.",
+        "Suggested folder based on the worktrees base location. It must not exist or be empty."
+    ),
+    entry!(
+        "repo.branch_wt_color",
+        "Color del worktree",
+        "Worktree color"
+    ),
+    entry!("repo.branch_wt_open", "Abrir al terminar", "Open when done"),
+    entry!(
+        "repo.branch_wt_summary",
+        "Crea la rama {name} desde {from} y un worktree en {path}. El worktree principal sigue en su rama actual: no se cambia de rama en él.",
+        "Creates branch {name} from {from} and a worktree at {path}. The main worktree keeps its current branch; nothing is checked out there."
+    ),
+    entry!(
+        "repo.branch_wt_created",
+        "Rama {name} creada en un worktree nuevo",
+        "Branch {name} created in a new worktree"
+    ),
+    entry!(
+        "repo.branch_wt_failed",
+        "No se pudo crear la rama en un worktree",
+        "Could not create the branch in a worktree"
+    ),
 ];
 
 fn index() -> &'static HashMap<&'static str, &'static Entry> {

@@ -506,6 +506,17 @@ fn save_pref(key: &str, value: &str) {
 }
 
 impl Store {
+    /// #370: última elección de «Crear en un worktree nuevo» para `repo`.
+    pub fn branch_in_worktree_pref(&self, repo: &str) -> bool {
+        let key = crate::branch_worktree::pref_key(repo);
+        let raw = storage().and_then(|s| s.get_item(&key).ok().flatten());
+        crate::branch_worktree::parse_pref(raw.as_deref())
+    }
+
+    pub fn set_branch_in_worktree_pref(&self, repo: &str, value: bool) {
+        save_pref(&crate::branch_worktree::pref_key(repo), &value.to_string());
+    }
+
     /// #173: muestra u oculta la barra lateral de ramas.
     pub fn set_sidebar_open(&self, open: bool) {
         self.sidebar_open.set(open);
