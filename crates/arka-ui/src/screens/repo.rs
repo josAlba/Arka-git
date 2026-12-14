@@ -1,8 +1,9 @@
 use arka_contract::{
     AbortOperation, AutoApplyIdentity, BranchDto, BranchesDto, Checkout, ContinueOperation,
-    CreateBranch, DeleteBranch, Fetch, HistoryFilterDto, OpenAssistantWindow, Pull, Push,
-    RepoOperation, ShowInFolder, SkipOperation, StashDto, StatusDto, TagInfoDto,
-    ValidateBranchName, VcBranches, VcStashes, VcStatus, VcTags, VcWorktrees,
+    CreateBranch, CreateWorktree, DeleteBranch, Fetch, GhStatus, HistoryFilterDto,
+    OpenAssistantWindow, Pull, Push, RepoOperation, ShowInFolder, SkipOperation, StashDto,
+    StatusDto, SystemVolumes, TagInfoDto, ValidateBranchName, VcBranches, VcStashes, VcStatus,
+    VcTags, VcValidateWorktreeCreate, VcWorktrees, WorktreeCreateValidationDto,
 };
 use leptos::ev;
 use leptos::prelude::*;
@@ -31,33 +32,39 @@ use super::wizards::optimize::OptimizeWizard;
 use super::wizards::patch_import::PatchImportWizard;
 use super::wizards::rebase::RebaseWizard;
 use super::wizards::reset::ResetWizard;
+use super::wizards::rules_editor::RulesEditor;
 use super::wizards::undo::UndoWizard;
 use crate::action_tone::Tone;
 use crate::autofetch::{self, Blockers};
 use crate::branch_checkout::can_switch_to;
 use crate::branch_pair::{BranchRef, drop_hint};
 use crate::branch_row::branch_row_label;
-use crate::branch_tree::{TreeRow, branch_hue, branch_tree};
+use crate::branch_tree::{
+    TreeRow, branch_hue, branch_tree, closed_in, fold_key, remote_branch_tree,
+};
+use crate::branch_worktree;
 use crate::compare::default_base;
 use crate::components::archive_wizard::ArchiveWizard;
 use crate::components::audit_panel::AuditPanel;
+use crate::components::highlight::Highlighted;
 use crate::components::split_tool::SplitTool;
 use crate::components::terminal_panel::TerminalPanel;
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Splitter, Toggle, Wizard};
 use crate::components::view_tabs::ViewTabs;
 use crate::fetch_changes::{fetch_brought_changes, refs_changed};
-use crate::format::{basename, worktree_color};
+use crate::format::{basename, format_bytes, volume_for_path, worktree_color};
 use crate::i18n::{t, tf, tpf, ts};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
 use crate::panels;
-use crate::repo_bars::{group_remote_branches, remote_branch_label};
+use crate::repo_bars::group_remote_branches;
 use crate::review::branch_target;
 use crate::screens::branch_pair_flow::{
     BranchPairFlow, PairMenuItems, PairMode, pair_blocker_text,
 };
 use crate::screens::worktrees::WorktreeBar;
-use crate::store::{RepoCommand, RepoView, Store, ToastKind};
+use crate::sidebar_search;
+use crate::store::{RepoCommand, RepoView, Store, ToastKind, ViewContext, fallback_view};
 use crate::sync_rules::{SyncDecision, SyncRequest, SyncState, decide_sync};
 use crate::tab_status::tab_dot;
 use crate::util::{spawn, use_async};
@@ -70,14 +77,25 @@ pub(crate) fn NewBranchDialog(
     /// F-25: desde el Reflog la rama se crea sin mover HEAD (checkout desactivado al abrir).
     #[prop(optional)]
     keep_head: bool,
+    /// #370: ruta de la pestaña (repo base) para abrir la sub-pestaña del worktree nuevo y
+    /// recordar la elección. Por defecto, `repo`.
+    #[prop(optional, into)]
+    tab: Option<String>,
     #[prop(into)] on_close: Callback<()>,
     #[prop(into)] on_done: Callback<()>,
 ) -> impl IntoView {
     let store = Store::get();
+    let tab = StoredValue::new(tab.unwrap_or_else(|| repo.clone()));
     let name = RwSignal::new(String::new());
     let checkout = RwSignal::new(!keep_head);
     let error = RwSignal::new(None::<String>);
     let busy = RwSignal::new(false);
+    // #370: crear la rama directamente en un worktree nuevo (una sola operación).
+    let in_worktree = RwSignal::new(store.branch_in_worktree_pref(&tab.get_value()));
+    let open_after = RwSignal::new(true);
+    let wt_path = RwSignal::new(String::new());
+    let path_touched = RwSignal::new(false);
+    let wt_validation = RwSignal::new(None::<WorktreeCreateValidationDto>);
     Effect::new(move |_| {
         let n = name.get();
         if n.is_empty() {
@@ -92,9 +110,118 @@ pub(crate) fn NewBranchDialog(
     });
     let repo = StoredValue::new(repo);
     let from = StoredValue::new(from);
+    // Worktrees y volúmenes solo se consultan si se marca la casilla.
+    let worktrees = use_async(move || {
+        let wanted = in_worktree.get();
+        let repo = repo.get_value();
+        async move {
+            if wanted {
+                call(VcWorktrees { repo }).await.map(Some)
+            } else {
+                Ok(None)
+            }
+        }
+    });
+    let volumes = use_async(move || {
+        let wanted = in_worktree.get();
+        async move {
+            if wanted {
+                call(SystemVolumes).await.map(Some)
+            } else {
+                Ok(None)
+            }
+        }
+    });
+    // F-16.5: validación en vivo de la rama y de la carpeta (sugerida según F-16.7).
+    Effect::new(move |_| {
+        let n = name.get();
+        let p = wt_path.get();
+        if !in_worktree.get() || n.trim().is_empty() {
+            wt_validation.set(None);
+            return;
+        }
+        let msg = VcValidateWorktreeCreate {
+            repo: repo.get_value(),
+            branch: n.trim().to_string(),
+            from: Some(from.get_value()),
+            path: p,
+            create_branch: true,
+            base: None,
+        };
+        spawn(async move {
+            if let Ok(v) = call(msg).await {
+                if !path_touched.get_untracked()
+                    && !v.suggested_path.is_empty()
+                    && wt_path.get_untracked() != v.suggested_path
+                {
+                    wt_path.set(v.suggested_path.clone());
+                }
+                wt_validation.try_set(Some(v));
+            }
+        });
+    });
+    let wt_valid = move || wt_validation.with(|v| v.as_ref().map(|v| v.valid));
+    let path_error = Signal::derive(move || {
+        wt_validation.with(|v| {
+            v.as_ref()
+                .and_then(|v| v.path_error.clone().or_else(|| v.branch_error.clone()))
+        })
+    });
+    let next_color = move || {
+        worktrees.data.with(|w| {
+            let used: Vec<u8> = w
+                .as_ref()
+                .and_then(Option::as_ref)
+                .map(|l| l.iter().map(|w| w.color).collect())
+                .unwrap_or_default();
+            branch_worktree::preview_color(&used)
+        })
+    };
+    let free_space = move || {
+        let path = wt_path.get();
+        volumes.data.with(|v| {
+            v.as_ref()
+                .and_then(Option::as_ref)
+                .and_then(|list| volume_for_path(list, &path).cloned())
+        })
+    };
+    let set_in_worktree = move |value: bool| {
+        in_worktree.set(value);
+        store.set_branch_in_worktree_pref(&tab.get_value(), value);
+    };
+
     let create = move || {
         busy.set(true);
-        let n = name.get_untracked();
+        let n = name.get_untracked().trim().to_string();
+        if in_worktree.get_untracked() {
+            let path = wt_path.get_untracked().trim().to_string();
+            let msg = CreateWorktree {
+                repo: repo.get_value(),
+                branch: n.clone(),
+                from: Some(from.get_value()),
+                path: path.clone(),
+                create_branch: true,
+            };
+            let open = open_after.get_untracked();
+            spawn(async move {
+                match call(msg).await {
+                    Ok(()) => {
+                        store.success(
+                            tf("repo.branch_wt_created", &[("name", n)]),
+                            Some(path.clone()),
+                        );
+                        if open {
+                            store.set_worktree(&tab.get_value(), Some(path));
+                        }
+                        on_done.run(());
+                        on_close.run(());
+                    }
+                    Err(e) => store.report(&e, &t("repo.branch_wt_failed")),
+                }
+                busy.try_set(false);
+            });
+            return;
+        }
         let msg = CreateBranch {
             repo: repo.get_value(),
             name: n.clone(),
@@ -113,7 +240,13 @@ pub(crate) fn NewBranchDialog(
             busy.try_set(false);
         });
     };
-    let can_create = move || !name.get().is_empty() && error.get().is_none() && !busy.get();
+    let can_create = move || {
+        branch_worktree::can_confirm(
+            !name.get().is_empty() && error.get().is_none(),
+            in_worktree.get(),
+            wt_valid(),
+        ) && !busy.get()
+    };
     view! {
         <Dialog
             title=move || t("repo.new_branch")
@@ -124,7 +257,7 @@ pub(crate) fn NewBranchDialog(
                         {move || t("common.cancel")}
                     </button>
                     <button class="btn primary" disabled=move || !can_create() on:click=move |_| create()>
-                        {move || t("repo.create_branch")}
+                        {move || if in_worktree.get() { t("repo.create_branch_wt") } else { t("repo.create_branch") }}
                     </button>
                 }
                     .into_any()
@@ -144,13 +277,76 @@ pub(crate) fn NewBranchDialog(
                 />
             </Field>
             <div class="muted">{move || t("repo.from_prefix")} <strong class="mono">{from.get_value()}</strong></div>
-            <Toggle checked=checkout on_change=move |v| checkout.set(v) label=move || t("repo.checkout_new") />
+            <Toggle
+                checked=in_worktree
+                on_change=set_in_worktree
+                label=move || t("repo.branch_in_worktree")
+            />
+            <Show
+                when=move || in_worktree.get()
+                fallback=move || view! {
+                    <Toggle checked=checkout on_change=move |v| checkout.set(v) label=move || t("repo.checkout_new") />
+                }
+            >
+                <div class="branch-wt-options">
+                    <Field
+                        label=move || t("worktrees.path_label")
+                        error=path_error
+                        help=move || t("repo.branch_wt_path_help")
+                    >
+                        <input
+                            class=move || if path_error.get().is_some() { "input mono invalid" } else { "input mono" }
+                            prop:value=move || wt_path.get()
+                            on:input=move |e| {
+                                path_touched.set(true);
+                                wt_path.set(event_target_value(&e));
+                            }
+                        />
+                    </Field>
+                    <div class="branch-wt-meta">
+                        <span class="branch-wt-color">
+                            <span
+                                class="worktree-dot"
+                                style=move || format!("background: {}", worktree_color(next_color()))
+                                aria-hidden="true"
+                            ></span>
+                            {move || t("repo.branch_wt_color")}
+                        </span>
+                        {move || free_space().map(|v| {
+                            let low = v.is_low_space;
+                            view! {
+                                <span class=if low { "badge low" } else { "badge" }>
+                                    {format_bytes(v.available_bytes)} " " {move || t("worktrees.free")}
+                                </span>
+                            }
+                        })}
+                    </div>
+                    <Toggle
+                        checked=open_after
+                        on_change=move |v| open_after.set(v)
+                        label=move || t("repo.branch_wt_open")
+                    />
+                    <Callout kind="info">
+                        {move || tf(
+                            "repo.branch_wt_summary",
+                            &[
+                                ("name", if name.get().trim().is_empty() { "…".to_string() } else { name.get().trim().to_string() }),
+                                ("from", from.get_value()),
+                                ("path", if wt_path.get().trim().is_empty() { "…".to_string() } else { wt_path.get().trim().to_string() }),
+                            ],
+                        )}
+                    </Callout>
+                </div>
+            </Show>
             <CommandPreview>
                 {move || {
-                    let n = name.get();
-                    let n = if n.is_empty() { "<nombre>".to_string() } else { n };
-                    let f = from.get_value();
-                    if checkout.get() { format!("git switch -c {n} {f}") } else { format!("git branch {n} {f}") }
+                    branch_worktree::command(
+                        &name.get(),
+                        &from.get_value(),
+                        &wt_path.get(),
+                        in_worktree.get(),
+                        checkout.get(),
+                    )
                 }}
             </CommandPreview>
         </Dialog>
@@ -290,8 +486,15 @@ fn Sidebar(
     let open_local = RwSignal::new(true);
     let open_remote = RwSignal::new(true);
     let branch_colors = store.repo(&repo).branch_colors;
-    // #382: carpetas plegadas del árbol de ramas locales.
+    // #382 / #390: carpetas plegadas de los árboles de ramas (locales y de cada remoto, con
+    // claves de `fold_key` para que el plegado no se comparta entre ámbitos).
     let closed_folders = RwSignal::new(Vec::<String>::new());
+    // #384: búsqueda de la barra lateral. Mientras hay texto las carpetas con coincidencias se
+    // despliegan solas; el plegado guardado no se toca, así que al limpiar vuelve tal cual.
+    let query = RwSignal::new(String::new());
+    let searching = move || !query.with(|q| q.trim().is_empty());
+    let hit = move |name: &str| query.with(|q| sidebar_search::matches(name, q));
+    let query_signal = Signal::derive(move || query.get());
     let add_remote = RwSignal::new(false);
     let base = StoredValue::new(repo);
     // #328: ruta activa reactiva; las secciones la reciben como señal y no se recrean.
@@ -525,7 +728,8 @@ fn Sidebar(
             let bd = b.clone();
             let head_click = b.head.clone();
             let (ahead, behind, counterpart) = (b.ahead, b.behind, b.counterpart);
-            let label_name = label.clone();
+            // #390: en el árbol la fila muestra solo el final; el nombre accesible, la rama entera.
+            let label_name = short.clone();
             // F-05: el nombre accesible reúne lo que la fila enseña con iconos.
             let aria = move || {
                 let state = if current {
@@ -554,6 +758,8 @@ fn Sidebar(
                 <button
                     type="button"
                     class=if current { "side-item branch current" } else { "side-item branch" }
+                    data-search-result=""
+                    data-checkout=(!current).then(|| short.clone())
                     aria-label=aria
                     aria-describedby="side-drag-hint"
                     draggable="true"
@@ -581,7 +787,9 @@ fn Sidebar(
                     </span>
                     // Los " " no se pintan (flex), pero separan las palabras del texto visible
                     // para que coincida con el nombre accesible (WCAG 2.5.3).
-                    <span class="grow ellipsis" title=short.clone()>{label}</span>
+                    <span class="grow ellipsis" title=short.clone()>
+                        <Highlighted full=short.clone() label=label query=query_signal />
+                    </span>
                     " "
                     <span class="side-ico" title=move || if counterpart { t("repo.branch_remote_too") } else { t("repo.branch_local_only") }>
                         {counterpart.then(|| view! { <Icon name="cloud" /> })}
@@ -610,11 +818,79 @@ fn Sidebar(
         }
     };
 
+    // #382 / #390: fila de carpeta del árbol. `scope` es `None` (locales) o el remoto.
+    let folder_row = move |scope: Option<String>,
+                           path: String,
+                           label: String,
+                           depth: usize,
+                           count: usize,
+                           open: bool| {
+        let toggle = fold_key(scope.as_deref(), &path);
+        // Con búsqueda las carpetas se despliegan solas y no se pliegan (#384).
+        let can_toggle = !searching();
+        let title = match &scope {
+            Some(remote) => format!("{remote}/{path}"),
+            None => path.clone(),
+        };
+        view! {
+            <button
+                type="button"
+                class="side-item branch-folder"
+                style=format!("--depth: {depth}")
+                aria-expanded=open.to_string()
+                aria-label=format!("{title} ({count})")
+                title=title
+                on:click=move |_| {
+                    if can_toggle {
+                        closed_folders.update(|c| {
+                            if let Some(i) = c.iter().position(|p| p == &toggle) {
+                                c.remove(i);
+                            } else {
+                                c.push(toggle.clone());
+                            }
+                        });
+                    }
+                }
+            >
+                <span class="side-ico folder-chevron">
+                    {if open {
+                        view! { <Icon name="chevron-down" /> }.into_any()
+                    } else {
+                        view! { <Icon name="chevron-right" /> }.into_any()
+                    }}
+                </span>
+                <span class="grow ellipsis">{label}</span>
+                " "
+                <span class="folder-count">{count}</span>
+            </button>
+        }
+        .into_any()
+    };
+    // Carpetas plegadas de un ámbito; con búsqueda, ninguna (#384).
+    let closed_for = move |scope: Option<&str>| {
+        if searching() {
+            Vec::new()
+        } else {
+            closed_folders.with(|keys| closed_in(scope, keys))
+        }
+    };
+    let local_matches = move || {
+        branches.with(|b| {
+            b.as_ref()
+                .map_or(0, |b| b.local.iter().filter(|x| hit(&x.short_name)).count())
+        })
+    };
     // #382: ramas locales en árbol por prefijo (`claude/…` → carpeta `claude`).
     let local = move || {
-        let list = branches.get().map(|b| b.local).unwrap_or_default();
+        let list: Vec<BranchDto> = branches
+            .get()
+            .map(|b| b.local)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|b| hit(&b.short_name))
+            .collect();
         let names: Vec<&str> = list.iter().map(|b| b.short_name.as_str()).collect();
-        let rows = branch_tree(&names, &closed_folders.get());
+        let rows = branch_tree(&names, &closed_for(None));
         rows.into_iter()
             .map(|row| match row {
                 TreeRow::Folder {
@@ -623,37 +899,7 @@ fn Sidebar(
                     depth,
                     count,
                     open,
-                } => {
-                    let toggle = path.clone();
-                    view! {
-                        <button
-                            type="button"
-                            class="side-item branch-folder"
-                            style=format!("--depth: {depth}")
-                            aria-expanded=open.to_string()
-                            title=path.clone()
-                            on:click=move |_| closed_folders.update(|c| {
-                                if let Some(i) = c.iter().position(|p| p == &toggle) {
-                                    c.remove(i);
-                                } else {
-                                    c.push(toggle.clone());
-                                }
-                            })
-                        >
-                            <span class="side-ico folder-chevron">
-                                {if open {
-                                    view! { <Icon name="chevron-down" /> }.into_any()
-                                } else {
-                                    view! { <Icon name="chevron-right" /> }.into_any()
-                                }}
-                            </span>
-                            <span class="grow ellipsis">{label}</span>
-                            " "
-                            <span class="folder-count">{count}</span>
-                        </button>
-                    }
-                    .into_any()
-                }
+                } => folder_row(None, path, label, depth, count, open),
                 TreeRow::Branch {
                     index,
                     label,
@@ -684,17 +930,17 @@ fn Sidebar(
                 .collect::<Vec<(String, bool, Vec<BranchDto>)>>()
         })
     };
-    let remote_items = move |remote: String, list: Vec<BranchDto>| {
-        list.into_iter()
-            .map(|b| {
+    let remote_row = move |b: BranchDto, label: String, depth: usize| {
+        {
+            {
                 let short = b.short_name.clone();
-                let label = remote_branch_label(&remote, &short).to_string();
                 let (s1, s2, s3) = (short.clone(), short.clone(), short.clone());
                 let s4 = short.clone();
                 let (d1, d2, d3, d4, d5, d6) = (short.clone(), short.clone(), short.clone(), short.clone(), short.clone(), short.clone());
                 let head_click = b.head.clone();
                 let has_local = b.counterpart;
-                let label_aria = label.clone();
+                // #390: en el árbol la fila muestra solo el final; el nombre accesible, la rama entera.
+                let label_aria = short.clone();
                 // F-05: el nombre accesible empieza por el texto visible (`origin/rama`).
                 let aria = move || {
                     let local = if has_local { t("repo.branch_has_local") } else { String::new() };
@@ -703,6 +949,7 @@ fn Sidebar(
                 view! {
                     <div
                         class=move || row_class("branch-row", &d1)
+                        style=format!("--depth: {depth}")
                         data-branch=d2
                         on:dragover=move |e: web_sys::DragEvent| drag_enter(d3.clone(), e)
                         on:dragleave=move |_| drag_leave(d4.clone())
@@ -711,6 +958,8 @@ fn Sidebar(
                     <button
                         type="button"
                         class="side-item branch remote"
+                        data-search-result=""
+                        data-checkout=short.clone()
                         aria-label=aria
                         aria-describedby="side-drag-hint"
                         draggable="true"
@@ -726,7 +975,9 @@ fn Sidebar(
                         title=move || t("repo.branch_tracks_remote")
                     >
                         <span class="side-ico"><Icon name="branch" /></span>
-                        <span class="grow ellipsis">{label}</span>
+                        <span class="grow ellipsis" title=short.clone()>
+                            <Highlighted full=short.clone() label=label query=query_signal />
+                        </span>
                         {has_local.then(|| view! { <span class="side-ico" title=move || t("repo.branch_has_local")><Icon name="computer" /></span> })}
                     </button>
                         <span class="actions">
@@ -736,6 +987,30 @@ fn Sidebar(
                         </span>
                     </div>
                 }
+            }
+        }
+        .into_any()
+    };
+    // #390: ramas de un remoto en árbol por prefijo (sin el remoto) y, con búsqueda, solo las
+    // que coinciden (#384).
+    let remote_items = move |remote: String, list: Vec<BranchDto>| {
+        let list: Vec<BranchDto> = list.into_iter().filter(|b| hit(&b.short_name)).collect();
+        let names: Vec<&str> = list.iter().map(|b| b.short_name.as_str()).collect();
+        let rows = remote_branch_tree(&remote, &names, &closed_for(Some(&remote)));
+        rows.into_iter()
+            .map(|row| match row {
+                TreeRow::Folder {
+                    path,
+                    label,
+                    depth,
+                    count,
+                    open,
+                } => folder_row(Some(remote.clone()), path, label, depth, count, open),
+                TreeRow::Branch {
+                    index,
+                    label,
+                    depth,
+                } => remote_row(list[index].clone(), label, depth),
             })
             .collect_view()
     };
@@ -782,12 +1057,130 @@ fn Sidebar(
     });
     let show_tag = Callback::new(show_only);
 
+    // #384: coincidencias por sección (para ocultar las vacías y anunciar el total).
+    let remote_matches = move || {
+        branches.with(|b| {
+            b.as_ref().map_or(0, |b| {
+                b.remote.iter().filter(|x| hit(&x.short_name)).count()
+            })
+        })
+    };
+    let remotes_shown = Signal::derive(move || {
+        searching().then(|| {
+            remote_groups()
+                .into_iter()
+                .filter(|(_, _, list)| list.iter().any(|b| hit(&b.short_name)))
+                .map(|(name, ..)| name)
+                .collect::<Vec<String>>()
+        })
+    });
+    let worktree_name = |w: &arka_contract::WorktreeDto| {
+        w.branch
+            .clone()
+            .unwrap_or_else(|| basename(&w.path).to_string())
+    };
+    let worktree_matches = move || {
+        worktrees.data.with(|l| {
+            l.as_ref().map_or(0, |l| {
+                l.iter()
+                    .filter(|w| hit(&worktree_name(w)) || hit(&w.path))
+                    .count()
+            })
+        })
+    };
+    let stash_matches = move || {
+        stashes.data.with(|l| {
+            l.as_ref().map_or(0, |l| {
+                l.iter()
+                    .filter(|x| hit(&x.message) || hit(&format!("stash@{{{}}}", x.index)))
+                    .count()
+            })
+        })
+    };
+    let tag_matches = move || {
+        tags.data.with(|l| {
+            l.as_ref()
+                .map_or(0, |l| l.iter().filter(|x| hit(&x.name)).count())
+        })
+    };
+    let total_matches = move || {
+        local_matches() + remote_matches() + worktree_matches() + stash_matches() + tag_matches()
+    };
+    let search_input = NodeRef::<leptos::html::Input>::new();
+    let focus_search = move || {
+        if let Some(input) = search_input.get_untracked() {
+            let _ = input.focus();
+        }
+    };
+    let clear_search = move || {
+        query.set(String::new());
+        focus_search();
+    };
+    // #384: con búsqueda, ↑/↓ recorren los resultados, Enter cambia a la rama y Esc limpia.
+    // `/` con la barra enfocada lleva al buscador.
+    let on_sidebar_keydown = move |e: web_sys::KeyboardEvent| {
+        let key = e.key();
+        let target = e
+            .target()
+            .and_then(|t| t.dyn_into::<web_sys::HtmlElement>().ok());
+        let in_input = target
+            .as_ref()
+            .is_some_and(|t| matches!(t.tag_name().as_str(), "INPUT" | "TEXTAREA"));
+        if key == "/" && !in_input && !e.ctrl_key() && !e.meta_key() && !e.alt_key() {
+            e.prevent_default();
+            focus_search();
+            return;
+        }
+        if !searching() {
+            return;
+        }
+        let results: Vec<web_sys::HtmlElement> = document()
+            .query_selector_all("#repo-sidebar [data-search-result]")
+            .ok()
+            .map(|nodes| {
+                (0..nodes.length())
+                    .filter_map(|i| nodes.item(i))
+                    .filter_map(|n| n.dyn_into::<web_sys::HtmlElement>().ok())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let current = target.as_ref().and_then(|t| {
+            results
+                .iter()
+                .position(|r| r.is_same_node(Some(t.as_ref())))
+        });
+        match key.as_str() {
+            "Escape" => {
+                e.prevent_default();
+                clear_search();
+            }
+            "Enter" if current.is_some() => {
+                if let Some(name) = target
+                    .as_ref()
+                    .and_then(|t| t.get_attribute("data-checkout"))
+                {
+                    e.prevent_default();
+                    checkout(name);
+                }
+            }
+            _ => {
+                if let Some(next) = sidebar_search::result_key_target(&key, current, results.len())
+                {
+                    e.prevent_default();
+                    let _ = results[next].focus();
+                }
+            }
+        }
+    };
+
     view! {
         <aside
             id="repo-sidebar"
             class="sidebar"
+            class:searching=searching
             aria-label=move || t("repo.sidebar_title")
             inert=move || (!store.sidebar_open.get()).then_some("")
+            on:keydown=on_sidebar_keydown
         >
             // Cabecera con la ✕ que pliega la barra (se reabre desde el carril o la barra de herramientas).
             <div class="sidebar-head">
@@ -803,6 +1196,55 @@ fn Sidebar(
                     <Icon name="close" />
                 </button>
             </div>
+            // #384: buscador fijo arriba de la barra lateral.
+            <div class="sidebar-search">
+                <span class="sidebar-search-icon" aria-hidden="true"><Icon name="search" /></span>
+                <input
+                    id="sidebar-search"
+                    type="search"
+                    role="searchbox"
+                    class="sidebar-search-input"
+                    node_ref=search_input
+                    placeholder=move || t("sidebar.search_placeholder")
+                    aria-label=move || t("sidebar.search_label")
+                    aria-describedby="sidebar-search-status"
+                    aria-keyshortcuts="Control+Shift+B Meta+Shift+B"
+                    autocomplete="off"
+                    spellcheck="false"
+                    prop:value=move || query.get()
+                    on:input=move |e| query.set(event_target_value(&e))
+                />
+                <Show when=searching>
+                    <button
+                        type="button"
+                        class="sidebar-search-clear"
+                        aria-label=move || t("sidebar.search_clear")
+                        title=move || t("sidebar.search_clear")
+                        on:click=move |_| clear_search()
+                    >
+                        <Icon name="close" />
+                    </button>
+                </Show>
+            </div>
+            <p id="sidebar-search-status" class="sr-only" role="status" aria-live="polite">
+                {move || {
+                    if searching() {
+                        tpf(
+                            "sidebar.search_results_one",
+                            "sidebar.search_results_other",
+                            total_matches(),
+                            &[("n", total_matches().to_string())],
+                        )
+                    } else {
+                        String::new()
+                    }
+                }}
+            </p>
+            <Show when=move || { searching() && total_matches() == 0 }>
+                <div class="side-empty sidebar-search-empty">
+                    {move || tf("sidebar.search_none", &[("query", query.get().trim().to_string())])}
+                </div>
+            </Show>
             <p id="side-drag-hint" class="sr-only">{move || t("pair.drag_hint")}</p>
             <p class="sr-only side-drag-status" role="status" aria-live="polite">
                 {move || if drag_src.get().is_some() { drag_status.get() } else { String::new() }}
@@ -810,6 +1252,7 @@ fn Sidebar(
             <StashesSection
                 repo=active_repo
                 stashes=stashes
+                query=query_signal
                 has_changes=has_changes
                 on_changed=on_changed
                 on_reveal=move |commit: String| {
@@ -817,9 +1260,11 @@ fn Sidebar(
                     store.reveal_commit(&current(), commit);
                 }
             />
+            <Show when=move || { !searching() || local_matches() > 0 }>
             <div class="side-section">
                 <button
                     class="side-section-toggle"
+                    aria-expanded=move || (open_local.get() || searching()).to_string()
                     on:click=move |_| open_local.update(|o| *o = !*o)
                 >
                     <span class="icon chevron">
@@ -832,7 +1277,7 @@ fn Sidebar(
                     <span class="icon"><Icon name="computer" /></span>
                     <span class="grow sec-label">{move || t("repo.local")}</span>
                     <span class="sec-count">
-                        {move || branches.get().map(|b| b.local.len()).unwrap_or(0)}
+                        {move || if searching() { local_matches() } else { branches.get().map(|b| b.local.len()).unwrap_or(0) }}
                     </span>
                 </button>
                 <button
@@ -846,13 +1291,16 @@ fn Sidebar(
                     <Icon name="plus" />
                 </button>
             </div>
-            <Show when=move || open_local.get() fallback=|| ()>
+            <Show when=move || open_local.get() || searching() fallback=|| ()>
                 {local}
             </Show>
+            </Show>
 
+            <Show when=move || { !searching() || remote_matches() > 0 }>
             <div class="side-section">
                 <button
                     class="side-section-toggle"
+                    aria-expanded=move || (open_remote.get() || searching()).to_string()
                     on:click=move |_| open_remote.update(|o| *o = !*o)
                 >
                     <span class="icon chevron">
@@ -865,7 +1313,7 @@ fn Sidebar(
                     <span class="icon"><Icon name="cloud" /></span>
                     <span class="grow sec-label">{move || t("repo.remote")}</span>
                     <span class="sec-count">
-                        {move || branches.get().map(|b| b.remote.len()).unwrap_or(0)}
+                        {move || if searching() { remote_matches() } else { branches.get().map(|b| b.remote.len()).unwrap_or(0) }}
                     </span>
                 </button>
                 <button
@@ -877,15 +1325,17 @@ fn Sidebar(
                     <Icon name="plus" />
                 </button>
             </div>
-            <Show when=move || open_remote.get() fallback=|| ()>
+            <Show when=move || open_remote.get() || searching() fallback=|| ()>
                 <RemoteManager
                     repo=current()
                     remotes=Signal::derive(move || branches.get().map(|b| b.remotes))
                     add_open=add_remote
                     branches_of=branches_of
+                    shows=remotes_shown
                     on_changed=on_changed
                 />
                 {orphan_remotes}
+            </Show>
             </Show>
 
             <TagsSection
@@ -894,12 +1344,15 @@ fn Sidebar(
                 tags=tags
                 branches=branch_names
                 has_remote=has_remote
+                query=query_signal
                 on_show=show_tag
                 on_changed=on_changed
             />
+            <Show when=move || { !searching() || worktree_matches() > 0 }>
             <div class="side-section">
                 <button
                     class="side-section-toggle"
+                    aria-expanded=move || (worktrees_open.get() || searching()).to_string()
                     on:click=move |_| worktrees_open.update(|o| *o = !*o)
                 >
                     <span class="icon chevron">
@@ -912,11 +1365,11 @@ fn Sidebar(
                     <span class="icon"><Icon name="layers" /></span>
                     <span class="grow sec-label">{move || t("repo.worktrees")}</span>
                     <span class="sec-count">
-                        {move || worktrees.data.with(|w| w.as_ref().map(Vec::len).unwrap_or(0))}
+                        {move || if searching() { worktree_matches() } else { worktrees.data.with(|w| w.as_ref().map(Vec::len).unwrap_or(0)) }}
                     </span>
                 </button>
             </div>
-            <Show when=move || worktrees_open.get() fallback=|| ()>
+            <Show when=move || worktrees_open.get() || searching() fallback=|| ()>
                 <div class="side-worktrees">
                     {move || {
                         worktrees
@@ -926,8 +1379,10 @@ fn Sidebar(
                                     .map(|items| {
                                         items
                                             .iter()
+                                            .filter(|w| hit(&worktree_name(w)) || hit(&w.path))
                                             .map(|w| {
                                                 let path = w.path.clone();
+                                                let full_label = branch_label(w.branch.as_deref());
                                                 let select_path = w.path.clone();
                                                 let dto = w.clone();
                                                 let selected = Signal::derive(move || {
@@ -943,6 +1398,7 @@ fn Sidebar(
                                                             if selected.get() { "side-item current worktree-row" } else { "side-item worktree-row" }
                                                         }
                                                         type="button"
+                                                        data-search-result=""
                                                         title=w.path.clone()
                                                         on:click=move |_| {
                                                             store.set_worktree(&base.get_value(), Some(select_path.clone()));
@@ -950,7 +1406,7 @@ fn Sidebar(
                                                     >
                                                         <span class="worktree-dot" style=format!("background: {color}")></span>
                                                         <span class="grow ellipsis">
-                                                            {branch_label(w.branch.as_deref())}
+                                                            <Highlighted full=full_label.clone() label=full_label query=query_signal />
                                                         </span>
                                                         {w.is_main.then(|| view! { <span class="worktab-main">{move || t("worktrees.main")}</span> })}
                                                         {dirty_badge(w.dirty_count)
@@ -974,6 +1430,7 @@ fn Sidebar(
                     }}
                 </div>
             </Show>
+            </Show>
             {move || {
                 new_from
                     .get()
@@ -982,6 +1439,7 @@ fn Sidebar(
                             <NewBranchDialog
                                 repo=current()
                                 from=from
+                                tab=base.get_value()
                                 on_close=move |()| new_from.set(None)
                                 on_done=on_changed
                             />
@@ -1352,6 +1810,8 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
     let optimize_open = RwSignal::new(false);
     // F-25.2: wizard de «Deshacer la última acción».
     let undo_open = RwSignal::new(false);
+    // #375: editor de reglas de ignorado desde la paleta (la pestaña Cambios puede estar oculta).
+    let rules_open = RwSignal::new(false);
     let force_push_open = RwSignal::new(false);
     let force_push_remote = RwSignal::new(None::<String>);
     let integrate_menu = RwSignal::new(false);
@@ -1678,6 +2138,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             }
             RepoCommand::Optimize => optimize_open.set(true),
             RepoCommand::Undo => undo_open.set(true),
+            RepoCommand::IgnoreRules => rules_open.set(true),
         }
     });
 
@@ -1686,16 +2147,26 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             .data
             .with(|b| b.as_ref().is_some_and(|b| !b.remotes.is_empty()))
     };
-    // #288: mientras cargan las ramas no se sabe; la pestaña GitHub no parpadea deshabilitada.
-    let remote_tabs_enabled = move || {
-        branches
+    // #375: si `gh` está instalado (una consulta por pantalla). Con error no se sabe: la
+    // pestaña GitHub sigue a la vista con su guía.
+    let gh = use_async(|| call(GhStatus));
+    // #288 / #375: mientras cargan las ramas, el estado o `gh` no se sabe (`None`): las
+    // pestañas no parpadean ni se redirige la vista.
+    let view_context = Memo::new(move |_| ViewContext {
+        has_remote: branches
             .data
-            .with(|b| b.as_ref().is_none_or(|b| !b.remotes.is_empty()))
-    };
-    // Sin remotos, una vista que los necesita (restaurada, paleta o remoto borrado) vuelve al grafo.
+            .with(|b| b.as_ref().map(|b| !b.remotes.is_empty())),
+        has_changes: status.data.with(|s| {
+            s.as_ref()
+                .map(|s| !s.staged.is_empty() || !s.unstaged.is_empty() || !s.conflicted.is_empty())
+        }),
+        gh_installed: gh.data.with(|g| g.as_ref().map(|g| g.installed)),
+    });
+    // Una vista que no se puede mostrar (sin remotos, sin cambios o sin `gh`; restaurada de la
+    // sesión, pedida por atajo o paleta, o porque desaparecieron los cambios) vuelve al grafo.
     Effect::new(move |_| {
-        if !state.view.get().is_available(remote_tabs_enabled()) {
-            state.view.set(RepoView::Graph);
+        if let Some(to) = fallback_view(state.view.get(), view_context.get()) {
+            state.view.set(to);
         }
     });
     let st = move |f: fn(&StatusDto) -> bool| status.data.with(|s| s.as_ref().is_some_and(f));
@@ -2185,7 +2656,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 <ViewTabs
                     view=state.view
                     changes=Signal::derive(changes)
-                    has_remote=Signal::derive(remote_tabs_enabled)
+                    context=view_context
                 />
                 <div class="content">
                     // #328: solo la vista central se vuelve a montar al cambiar de worktree (su
@@ -2282,6 +2753,17 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 })
             />
             <TerminalPanel repo=repo.clone() active_worktree=active_signal />
+            <Show when=move || rules_open.get()>
+                {move || {
+                    view! {
+                        <RulesEditor
+                            repo=current()
+                            on_close=move |()| rules_open.set(false)
+                            on_changed=reload
+                        />
+                    }
+                }}
+            </Show>
             <AuditPanel repo=repo.clone() />
             {move || {
                 branch_from
@@ -2291,6 +2773,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                             <NewBranchDialog
                                 repo=current()
                                 from=from
+                                tab=base.get_value()
                                 on_close=move |()| branch_from.set(None)
                                 on_done=reload
                             />

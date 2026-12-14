@@ -1982,6 +1982,8 @@ pub fn Settings() -> impl IntoView {
                     .collect_view()}
             </nav>
             <div class="pane">
+                // #373: el límite de lectura va dentro; el panel con scroll ocupa todo el ancho.
+                <div class="settings-content">
                 {move || match section.get() {
                     Section::General => view! { <General /> }.into_any(),
                     Section::Terminal => view! { <TerminalSection /> }.into_any(),
@@ -1993,6 +1995,7 @@ pub fn Settings() -> impl IntoView {
                     Section::Signatures => view! { <SignaturesSection /> }.into_any(),
                     Section::Advanced => view! { <AdvancedSection /> }.into_any(),
                 }}
+                </div>
             </div>
         </div>
     }

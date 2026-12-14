@@ -245,3 +245,25 @@ test.describe('#250 contraste en tema claro', () => {
     await expectContrast(page, 'Historial', '.content');
   });
 });
+
+/**
+ * #373: en Ajustes el contenedor con scroll llega al borde derecho de la ventana (su barra de
+ * scroll ya no flota en mitad de la pantalla) y los formularios mantienen un ancho legible.
+ */
+for (const theme of THEMES) {
+  test(`#373 Ajustes ocupa todo el ancho a 1600 px · tema ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await gotoProjects(page, { fixtures: { settings: { ...settings, theme } } });
+    await page.getByRole('button', { name: 'Ajustes' }).click();
+    const sections = page.locator('.settings nav .side-item');
+    const count = await sections.count();
+    for (let i = 0; i < count; i++) {
+      await sections.nth(i).click();
+      const pane = (await page.locator('.settings .pane').boundingBox())!;
+      expect(pane.x + pane.width, `sección ${i}`).toBeGreaterThanOrEqual(1600 - 1);
+      const content = (await page.locator('.settings-content').boundingBox())!;
+      expect(content.width, `sección ${i}`).toBeLessThanOrEqual(820 + 0.5);
+    }
+  });
+}

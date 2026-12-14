@@ -13,11 +13,13 @@ use crate::action_tone::Tone;
 use crate::binary_diff::stash_sides;
 use crate::components::archive_wizard::ArchiveWizard;
 use crate::components::blob_viewer::{BinaryPreviews, BlobSides};
+use crate::components::highlight::Highlighted;
 use crate::components::signature::{SignatureBadge, SignatureDetails};
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wizard};
 use crate::i18n::{t, tf, tp, ts};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
+use crate::sidebar_search;
 use crate::stash_leftovers::{leftovers_summary, stash_leftovers};
 use crate::stash_target::current_stash_index;
 use crate::store::{Store, ToastKind};
@@ -515,6 +517,9 @@ fn StashRow(
     #[prop(into)] on_diff: Callback<StashDto>,
     #[prop(into)] on_confirm: Callback<(StashDto, StashConfirmKind)>,
     #[prop(default = None)] on_reveal: Option<Callback<String>>,
+    /// #384: búsqueda de la barra lateral, para resaltar el mensaje.
+    #[prop(into)]
+    query: Signal<String>,
 ) -> impl IntoView {
     let store = Store::get();
     let path = repo;
@@ -544,6 +549,7 @@ fn StashRow(
             <button
                 type="button"
                 class="stash-main"
+                data-search-result=""
                 title=move || t("stashes.reveal")
                 on:click=move |_| {
                     if let Some(cb) = on_reveal {
@@ -551,7 +557,9 @@ fn StashRow(
                     }
                 }
             >
-                <span class="ellipsis stash-msg">{label.clone()}</span>
+                <span class="ellipsis stash-msg">
+                    <Highlighted full=label.clone() label=label.clone() query=query />
+                </span>
                 <span class="stash-meta">
                     <span class="mono" title=move || t("stashes.origin")>{branch_meta}</span>
                     " · " {date_meta} " · " <span class="mono">{commit}</span>
@@ -607,15 +615,32 @@ pub fn StashesSection(
     /// #364: clic en un stash: lo revela en el grafo (commit del stash).
     #[prop(optional, into)]
     on_reveal: Option<Callback<String>>,
+    /// #384: búsqueda de la barra lateral (por mensaje o `stash@{n}`).
+    #[prop(optional, into)]
+    query: Option<Signal<String>>,
 ) -> impl IntoView {
     let path = repo;
     let open = RwSignal::new(true);
     let create_open = RwSignal::new(false);
     let diff_stash = RwSignal::new(None::<StashDto>);
     let confirm = RwSignal::new(None::<(StashDto, StashConfirmKind)>);
-    let count = move || stashes.data.with(|s| s.as_ref().map_or(0, Vec::len));
+    let query = query.unwrap_or_else(|| Signal::derive(String::new));
+    let searching = move || !query.with(|q| q.trim().is_empty());
+    let keep = move |s: &StashDto| {
+        query.with(|q| {
+            sidebar_search::matches(&s.message, q)
+                || sidebar_search::matches(&format!("stash@{{{}}}", s.index), q)
+        })
+    };
+    let count = move || {
+        stashes.data.with(|s| {
+            s.as_ref()
+                .map_or(0, |l| l.iter().filter(|x| keep(x)).count())
+        })
+    };
 
     view! {
+        <Show when=move || { !searching() || count() > 0 }>
         <div class="side-section">
             <button
                 class="side-section-toggle"
@@ -647,7 +672,7 @@ pub fn StashesSection(
                 <Icon name="plus" />
             </button>
         </div>
-        <Show when=move || open.get() fallback=|| ()>
+        <Show when=move || open.get() || searching() fallback=|| ()>
             {move || {
                 if stashes.loading.get() && stashes.data.with(Option::is_none) {
                     Some(view! {
@@ -681,7 +706,13 @@ pub fn StashesSection(
                     if stashes.error.with(Option::is_some) {
                         Vec::new()
                     } else {
-                        stashes.data.get().unwrap_or_default()
+                        stashes
+                            .data
+                            .get()
+                            .unwrap_or_default()
+                            .into_iter()
+                            .filter(|x| keep(x))
+                            .collect()
                     }
                 }
                 key=|s| (s.index, s.commit.clone())
@@ -694,8 +725,10 @@ pub fn StashesSection(
                     on_diff=move |s| diff_stash.set(Some(s))
                     on_confirm=move |(s, kind)| confirm.set(Some((s, kind)))
                     on_reveal=on_reveal
+                    query=query
                 />
             </For>
+        </Show>
         </Show>
         {move || {
             diff_stash
@@ -1113,9 +1146,14 @@ pub fn TagsSection(
     #[prop(into)] has_remote: Signal<bool>,
     #[prop(into)] on_show: Callback<String>,
     #[prop(into)] on_changed: Callback<()>,
+    /// #384: búsqueda de la barra lateral (por nombre).
+    #[prop(optional, into)]
+    query: Option<Signal<String>>,
 ) -> impl IntoView {
     let path = repo;
     let open = RwSignal::new(true);
+    let query = query.unwrap_or_else(|| Signal::derive(String::new));
+    let searching = move || !query.with(|q| q.trim().is_empty());
     let create_open = RwSignal::new(false);
     let delete_tag = RwSignal::new(None::<TagInfoDto>);
     let push_names = RwSignal::new(None::<Vec<String>>);
@@ -1170,6 +1208,15 @@ pub fn TagsSection(
     });
 
     let count = move || tags.data.with(|s| s.as_ref().map_or(0, Vec::len));
+    let shown_count = move || {
+        tags.data.with(|s| {
+            s.as_ref().map_or(0, |l| {
+                l.iter()
+                    .filter(|x| query.with(|q| sidebar_search::matches(&x.name, q)))
+                    .count()
+            })
+        })
+    };
     let all_names = move || {
         tags.data
             .with(|s| {
@@ -1180,14 +1227,15 @@ pub fn TagsSection(
     };
 
     view! {
+        <Show when=move || { !searching() || shown_count() > 0 }>
         <div class="side-section">
             <button
                 class="side-section-toggle"
                 on:click=move |_| open.update(|o| *o = !*o)
-                aria-expanded=move || if open.get() { "true" } else { "false" }
+                aria-expanded=move || if open.get() || searching() { "true" } else { "false" }
             >
                 <span class="icon chevron">
-                    {move || if open.get() {
+                    {move || if open.get() || searching() {
                         view! { <Icon name="chevron-down" /> }.into_any()
                     } else {
                         view! { <Icon name="chevron-right" /> }.into_any()
@@ -1195,7 +1243,7 @@ pub fn TagsSection(
                 </span>
                 <span class="icon"><Icon name="tag" tone=Tone::Tag /></span>
                 <span class="grow sec-label">"Tags"</span>
-                <span class="sec-count">{count}</span>
+                <span class="sec-count">{shown_count}</span>
             </button>
             <button class="btn ghost sm sec-action"
                 aria-label=move || t("tags.check_remote") title=move || t("tags.check_remote")
@@ -1228,7 +1276,7 @@ pub fn TagsSection(
             </button>
         </div>
         {move || published_tags.error.get().map(|e| view! { <div class="side-error" role="alert">{e.message}</div> })}
-        <Show when=move || open.get() fallback=|| ()>
+        <Show when=move || open.get() || searching() fallback=|| ()>
             {move || {
                 if tags.loading.get() && tags.data.with(Option::is_none) {
                     view! {
@@ -1257,6 +1305,7 @@ pub fn TagsSection(
                             s.as_ref()
                                 .map(|list| {
                                     list.iter()
+                                        .filter(|tag| query.with(|q| sidebar_search::matches(&tag.name, q)))
                                         .map(|tag| {
                                             let t = tag.clone();
                                             let name = t.name.clone();
@@ -1295,6 +1344,7 @@ pub fn TagsSection(
                                                 <button
                                                     type="button"
                                                     class="side-item tag"
+                                                    data-search-result=""
                                                     title=crate::i18n::t("tags.show_only")
                                                     aria-label=aria
                                                     on:click=move |_| on_show.run(show.clone())
@@ -1311,7 +1361,9 @@ pub fn TagsSection(
                                                     // Los " " no se pintan (flex), pero separan las palabras del texto
                                                     // visible para que coincida con el nombre accesible (WCAG 2.5.3).
                                                     <span class="side-ico"><Icon name="tag" tone=Tone::Tag /></span>
-                                                    <span class="tag-name ellipsis">{name.clone()}</span>
+                                                    <span class="tag-name ellipsis">
+                                                        <Highlighted full=name.clone() label=name.clone() query=query />
+                                                    </span>
                                                     " "
                                                     {annotated
                                                         .then(|| view! {
@@ -1384,6 +1436,7 @@ pub fn TagsSection(
                         .into_any()
                 }
             }}
+        </Show>
         </Show>
         {move || {
             tag_menu.get().map(|(name, x, y)| {

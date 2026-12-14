@@ -182,9 +182,62 @@ pub fn fit_repo_tabs(
     TabFit { visible, overflow }
 }
 
+/// #375: como [`fit_tabs`], pero solo con las pestañas que se muestran (`shown`).
+///
+/// Las ocultas no van ni a la barra ni al menú «Herramientas», y no cuentan entre las
+/// principales: si se oculta una principal, la barra simplemente tiene una menos. Los índices
+/// devueltos son los de `widths`. Si la activa está oculta, no se fuerza a la vista.
+pub fn fit_shown_tabs(
+    widths: &[f64],
+    shown: &[bool],
+    gap: f64,
+    available: f64,
+    more: f64,
+    active: usize,
+    primary: usize,
+) -> TabFit {
+    let map: Vec<usize> = (0..widths.len())
+        .filter(|&i| shown.get(i).copied().unwrap_or(true))
+        .collect();
+    let compact: Vec<f64> = map.iter().map(|&i| widths[i]).collect();
+    let primary = map.iter().filter(|&&i| i < primary).count();
+    let active = map.iter().position(|&i| i == active).unwrap_or(0);
+    let fit = fit_tabs(&compact, gap, available, more, active, primary);
+    TabFit {
+        visible: fit.visible.into_iter().map(|i| map[i]).collect(),
+        overflow: fit.overflow.into_iter().map(|i| map[i]).collect(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn i375_hidden_tabs_are_neither_in_the_bar_nor_in_the_menu() {
+        let shown = [true, false, true, true, true, true];
+        let fit = fit_shown_tabs(&[100.0; 6], &shown, 2.0, 2000.0, 80.0, 0, 3);
+        // La principal oculta (1) no la sustituye una secundaria: la barra tiene una menos.
+        assert_eq!(fit.visible, [0, 2]);
+        assert_eq!(fit.overflow, [3, 4, 5]);
+    }
+
+    #[test]
+    fn i375_all_shown_behaves_like_fit_tabs() {
+        let shown = [true; 5];
+        assert_eq!(
+            fit_shown_tabs(&[100.0; 5], &shown, 2.0, 400.0, 80.0, 4, usize::MAX),
+            fit_tabs(&[100.0; 5], 2.0, 400.0, 80.0, 4, usize::MAX)
+        );
+    }
+
+    #[test]
+    fn i375_a_hidden_active_tab_is_not_forced_into_view() {
+        let shown = [true, true, false];
+        let fit = fit_shown_tabs(&[100.0; 3], &shown, 2.0, 2000.0, 80.0, 2, 3);
+        assert_eq!(fit.visible, [0, 1]);
+        assert!(fit.overflow.is_empty());
+    }
 
     #[test]
     fn f13_7_arrows_skip_disabled_tabs() {
