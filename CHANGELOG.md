@@ -4,6 +4,36 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-14
+
+### Añadido
+
+- **Buscador en la barra lateral** (#384) con `/` o `Mod+Shift+B`: ignora acentos, resalta las coincidencias, se maneja
+  con flechas y Enter y oculta las secciones vacías.
+- **Crear una rama directamente en un worktree nuevo** (#370), con validación de la ruta, espacio libre y opción de
+  abrirlo al terminar.
+- **Ramas remotas en árbol** por carpetas, plegables (#390).
+- **Asistente** (#392, en parte): «Explicar con IA» abre el chat con el commit adjunto, los hallazgos se muestran en una
+  columna lateral redimensionable y cada respuesta permite copiar, volver a ese punto o rehacer. El Markdown admite
+  tablas, separadores y saltos de línea.
+- **Botón «›» para las pestañas de repositorio que no caben** (#396), con la pestaña activa siempre a la vista.
+- Búsqueda en Pull Requests, Issues y Remotos SSH, y vista de cuadrícula o lista en Repositorios.
+
+### Cambiado
+
+- **Inicio rediseñado**: historial reciente del último repositorio con acceso a su grafo, rama activa en los favoritos y
+  mapa de actividad con celdas cuadradas. Las PR e issues se despliegan con su descripción, revisores y estadísticas, y
+  muestran el avatar del proveedor, Gravatar o las iniciales.
+- La memoria se consulta desde dentro de cada repositorio.
+- La pestaña «Cambios» se oculta si no hay cambios y «GitHub» si falta `gh` (#375).
+- Ajustes ocupa todo el ancho, con el contenido limitado a 820 px (#373).
+
+### Corregido
+
+- El icono de IA queda centrado en el botón de la tarjeta de commit (#391).
+- Si falla la creación de un worktree, no queda una rama huérfana (#370).
+- Test inestable del indexador de memoria.
+
 ## [0.19.0] - 2026-12-13
 
 ### Añadido
