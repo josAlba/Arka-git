@@ -108,9 +108,9 @@ test.describe('Capturas para el README', () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
 
-    await page.locator('.sidebar-edge-toggle').click();
+    await page.locator('.sidebar .sidebar-close').click();
     await shot('historial-sin-barra-lateral');
-    await page.locator('.sidebar-edge-toggle').click();
+    await page.locator('.sidebar-rail-item').first().click();
 
     // Menú «Columnas» desplegado sobre el historial.
     await page.locator('button[aria-controls="history-columns"]').click();

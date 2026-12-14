@@ -41,19 +41,19 @@ test.describe('Historial y paneles', () => {
     await menu.getByLabel('Hash').check();
   });
 
-  test('la barra lateral se pliega y se abre desde el botón de su borde', async ({ page }) => {
+  test('la ✕ de la barra lateral la pliega y el carril la vuelve a abrir', async ({ page }) => {
     const repo = page.locator('.repo');
-    const toggle = page.locator('.sidebar-edge-toggle');
-    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(await hitsItself(page, '.sidebar-edge-toggle')).toBe(true);
+    await expect(page.locator('.sidebar-edge-toggle')).toHaveCount(0);
+    const close = page.locator('.sidebar .sidebar-close');
+    await expect(close).toBeVisible();
+    expect(await hitsItself(page, '.sidebar .sidebar-close')).toBe(true);
 
-    await toggle.click();
+    await close.click();
     await expect(repo).toHaveClass(/sidebar-hidden/);
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(await hitsItself(page, '.sidebar-edge-toggle')).toBe(true);
 
-    await toggle.click();
+    await page.locator('.sidebar-rail-item').first().click();
     await expect(repo).not.toHaveClass(/sidebar-hidden/);
+    await expect(close).toBeVisible();
   });
 
   test('el asistente se redimensiona y su pie no se corta', async ({ page }) => {

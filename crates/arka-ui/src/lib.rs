@@ -17,6 +17,7 @@ pub mod branch_drop;
 pub mod branch_pair;
 pub mod branch_reveal;
 pub mod branch_row;
+pub mod branch_tree;
 pub mod chat;
 pub mod commands;
 pub mod commit_form;
