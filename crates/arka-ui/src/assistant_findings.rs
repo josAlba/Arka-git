@@ -20,7 +20,13 @@ pub fn visible_answer(text: &str) -> &str {
         Some(at) => text[..at].trim_end(),
         None => {
             // Al final puede haber el principio de la valla («```arka-fi…»): se oculta también.
-            let tail = text.rfind("```").filter(|&at| FENCE.starts_with(&text[at..]));
+            let tail = text
+                .rfind("```")
+                // Solo si abre un bloque (no si cierra uno: pares de vallas antes).
+                .filter(|&at| {
+                    FENCE.starts_with(&text[at..])
+                        && text[..at].matches("```").count().is_multiple_of(2)
+                });
             match tail {
                 Some(at) => text[..at].trim_end(),
                 None => text,
@@ -45,8 +51,11 @@ pub fn group_findings(findings: &[FindingDto]) -> Vec<(FindingKindDto, Vec<Findi
     FindingKindDto::ALL
         .into_iter()
         .map(|kind| {
-            let items: Vec<FindingDto> =
-                findings.iter().filter(|f| f.kind == kind).cloned().collect();
+            let items: Vec<FindingDto> = findings
+                .iter()
+                .filter(|f| f.kind == kind)
+                .cloned()
+                .collect();
             (kind, items)
         })
         .filter(|(_, items)| !items.is_empty())
@@ -146,7 +155,10 @@ mod tests {
             msg(ChatRole::Assistant, "de nada", vec![]),
         ];
         assert_eq!(latest_findings(&msgs), b);
-        assert!(latest_findings(&msgs[..1]).is_empty(), "sin datos no se abre");
+        assert!(
+            latest_findings(&msgs[..1]).is_empty(),
+            "sin datos no se abre"
+        );
     }
 
     #[test]

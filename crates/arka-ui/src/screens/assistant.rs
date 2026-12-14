@@ -8,11 +8,10 @@ use std::time::Duration;
 use arka_contract::{
     AgentModeDto, AgentProgressDto, AgentRun, AgentStepDto, AgentStepStatusDto, AiSettings, Chat,
     ChatAttachmentDto, ChatAttachmentKind, ChatContextPreview, ChatConversationSummaryDto,
-    ChatHistoryDelete, ChatHistoryGet, ChatHistoryList, ChatHistorySave, ChatIntentDto, ChatMessageDto,
-    FindingKindDto,
-    ChatPreviewDto, ChatPromptDto, ChatPrompts, ChatRole, Checkout, CurrentIdentity,
-    DeleteChatPrompt, ErrorDto, Fetch, Pull, Push, RenderChatPrompt, SaveChatPrompt, SaveMarkdown,
-    Stash, VcBranches,
+    ChatHistoryDelete, ChatHistoryGet, ChatHistoryList, ChatHistorySave, ChatIntentDto,
+    ChatMessageDto, ChatPreviewDto, ChatPromptDto, ChatPrompts, ChatRole, Checkout,
+    CurrentIdentity, DeleteChatPrompt, ErrorDto, Fetch, FindingKindDto, Pull, Push,
+    RenderChatPrompt, SaveChatPrompt, SaveMarkdown, Stash, VcBranches,
 };
 use leptos::html::{Div, Textarea};
 use leptos::prelude::*;
@@ -21,8 +20,7 @@ use wasm_bindgen::JsCast;
 use crate::ai_setup::active_provider_label;
 use crate::assistant_findings::{
     FINDINGS_WIDTH_KEY, FINDINGS_WIDTH_MAX, FINDINGS_WIDTH_MIN, clamp_width, group_findings,
-    kind_style, latest_findings, location, parse_width, regenerate_from, rewind_to,
-    visible_answer,
+    kind_style, latest_findings, location, parse_width, regenerate_from, rewind_to, visible_answer,
 };
 use crate::assistant_state::{
     ComposerMode, LivePhase, LiveRun, StepKind, Suggestion, UsageLevel, context_usage,

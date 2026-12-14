@@ -188,7 +188,11 @@ pub(crate) fn inline_nodes(text: &str) -> AnyView {
 }
 
 /// #392: tabla Markdown con scroll horizontal propio (no estira el panel que la contiene).
-pub(crate) fn table_view(header: Vec<String>, align: Vec<Align>, rows: Vec<Vec<String>>) -> AnyView {
+pub(crate) fn table_view(
+    header: Vec<String>,
+    align: Vec<Align>,
+    rows: Vec<Vec<String>>,
+) -> AnyView {
     let style = move |i: usize| match align.get(i).copied().unwrap_or(Align::None) {
         Align::None => None,
         Align::Left => Some("text-align: left"),
@@ -198,7 +202,9 @@ pub(crate) fn table_view(header: Vec<String>, align: Vec<Align>, rows: Vec<Vec<S
     let head: Vec<AnyView> = header
         .iter()
         .enumerate()
-        .map(|(i, cell)| view! { <th scope="col" style=style(i)>{inline_nodes(cell)}</th> }.into_any())
+        .map(|(i, cell)| {
+            view! { <th scope="col" style=style(i)>{inline_nodes(cell)}</th> }.into_any()
+        })
         .collect();
     let body: Vec<AnyView> = rows
         .iter()

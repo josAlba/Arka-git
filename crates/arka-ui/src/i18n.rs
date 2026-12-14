@@ -56,7 +56,6 @@ pub const DICT: &[Entry] = &[
     entry!("common.confirm", "Confirmar", "Confirm"),
     entry!("common.review", "Revisar", "Review"),
     entry!("common.refresh", "Recargar", "Reload"),
-    entry!("common.generate", "Generar", "Generate"),
     entry!("common.stop", "Detener", "Stop"),
     entry!("common.edit", "Editar", "Edit"),
     entry!("common.error", "Algo ha fallado", "Something went wrong"),
@@ -14354,11 +14353,7 @@ pub const DICT: &[Entry] = &[
         "Explica el commit `{hash}`",
         "Explain commit `{hash}`"
     ),
-    entry!(
-        "assistant.rewind",
-        "Volver a este punto",
-        "Rewind to here"
-    ),
+    entry!("assistant.rewind", "Volver a este punto", "Rewind to here"),
     entry!(
         "assistant.rewind_hint",
         "Quita los mensajes posteriores a esta respuesta",
@@ -14384,16 +14379,8 @@ pub const DICT: &[Entry] = &[
         "La IA puede equivocarse: revisa lo importante.",
         "AI can make mistakes: double-check what matters."
     ),
-    entry!(
-        "assistant.findings_title",
-        "Hallazgos",
-        "Findings"
-    ),
-    entry!(
-        "assistant.findings_bugs",
-        "Bugs",
-        "Bugs"
-    ),
+    entry!("assistant.findings_title", "Hallazgos", "Findings"),
+    entry!("assistant.findings_bugs", "Bugs", "Bugs"),
     entry!(
         "assistant.findings_risks",
         "Posibles fallos",
@@ -14409,11 +14396,7 @@ pub const DICT: &[Entry] = &[
         "Sugerencias",
         "Suggestions"
     ),
-    entry!(
-        "assistant.findings_count",
-        "{n} hallazgos",
-        "{n} findings"
-    ),
+    entry!("assistant.findings_count", "{n} hallazgos", "{n} findings"),
     entry!(
         "assistant.findings_expand",
         "Expandir hallazgos",

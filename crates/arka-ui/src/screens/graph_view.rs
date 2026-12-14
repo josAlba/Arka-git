@@ -2,11 +2,11 @@ use std::collections::{HashMap, HashSet};
 
 use crate::branch_reveal::{RevealMiss, RevealStep, reveal_miss, reveal_step, should_arm_reveal};
 use arka_contract::{
-    Checkout, CommitDetailDto, Discard, ErrorDto, FilterChipDto, FilterKey,
-    GRAPH_SCALE_MAX, GRAPH_SCALE_MIN, GetSettings, GraphAuthorModeDto, GraphColumnsDto,
-    GraphRowDto, HistoryFilterDto, MergeStrategyDto, MergesFilter, RefKind, SettingsPatch,
-    SignatureDto, StashDto, StatusDto, Unstage, UpdateSettings, VcAuthors, VcBranches,
-    VcCommitDetail, VcCommitFileDiff, VcCommitSignatures, VcHistory,
+    Checkout, CommitDetailDto, Discard, ErrorDto, FilterChipDto, FilterKey, GRAPH_SCALE_MAX,
+    GRAPH_SCALE_MIN, GetSettings, GraphAuthorModeDto, GraphColumnsDto, GraphRowDto,
+    HistoryFilterDto, MergeStrategyDto, MergesFilter, RefKind, SettingsPatch, SignatureDto,
+    StashDto, StatusDto, Unstage, UpdateSettings, VcAuthors, VcBranches, VcCommitDetail,
+    VcCommitFileDiff, VcCommitSignatures, VcHistory,
 };
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;

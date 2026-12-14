@@ -42,7 +42,10 @@ pub enum Inline {
     Code(String),
     Strong(String),
     Emphasis(String),
-    Link { text: String, url: String },
+    Link {
+        text: String,
+        url: String,
+    },
     /// #392: `<br>` (el único HTML que se respeta, como salto de línea).
     Break,
 }
@@ -90,12 +93,14 @@ fn table_align(line: &str) -> Option<Vec<Align>> {
             let left = cell.starts_with(':');
             let right = cell.ends_with(':');
             let dashes = cell.trim_matches(':');
-            (!dashes.is_empty() && dashes.chars().all(|c| c == '-')).then_some(match (left, right) {
-                (true, true) => Align::Center,
-                (true, false) => Align::Left,
-                (false, true) => Align::Right,
-                (false, false) => Align::None,
-            })
+            (!dashes.is_empty() && dashes.chars().all(|c| c == '-')).then_some(
+                match (left, right) {
+                    (true, true) => Align::Center,
+                    (true, false) => Align::Left,
+                    (false, true) => Align::Right,
+                    (false, false) => Align::None,
+                },
+            )
         })
         .collect()
 }
