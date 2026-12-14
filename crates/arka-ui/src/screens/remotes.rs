@@ -19,6 +19,10 @@ pub fn RemoteManager(
     /// aparece una sola vez en la barra lateral).
     #[prop(optional)]
     branches_of: Option<Callback<String, AnyView>>,
+    /// #384: con la búsqueda de la barra lateral, solo se muestran los remotos con ramas que
+    /// coinciden (`None` = todos).
+    #[prop(optional, into)]
+    shows: Option<Signal<Option<Vec<String>>>>,
     #[prop(into)] on_changed: Callback<()>,
 ) -> impl IntoView {
     let path = StoredValue::new(repo);
@@ -59,7 +63,9 @@ pub fn RemoteManager(
             }
             .into_any();
         }
+        let shown = shows.and_then(|s| s.get());
         list.into_iter()
+            .filter(|remote| shown.as_ref().is_none_or(|names| names.contains(&remote.name)))
             .map(|remote| {
                 let r1 = remote.clone();
                 let r2 = remote.clone();

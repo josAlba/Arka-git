@@ -56,7 +56,6 @@ pub const DICT: &[Entry] = &[
     entry!("common.confirm", "Confirmar", "Confirm"),
     entry!("common.review", "Revisar", "Review"),
     entry!("common.refresh", "Recargar", "Reload"),
-    entry!("common.generate", "Generar", "Generate"),
     entry!("common.stop", "Detener", "Stop"),
     entry!("common.edit", "Editar", "Edit"),
     entry!("common.error", "Algo ha fallado", "Something went wrong"),
@@ -1319,36 +1318,6 @@ pub const DICT: &[Entry] = &[
         "graph.explain_ai_button",
         "Explicar con IA",
         "Explain with AI"
-    ),
-    entry!(
-        "graph.explanation",
-        "Explicación del commit con IA",
-        "AI commit explanation"
-    ),
-    entry!(
-        "graph.explanation_title",
-        "Explicación con IA",
-        "AI explanation"
-    ),
-    entry!(
-        "graph.explanation_stop",
-        "Detener la explicación",
-        "Stop the explanation"
-    ),
-    entry!(
-        "graph.explanation_regenerate",
-        "Regenerar la explicación",
-        "Regenerate the explanation"
-    ),
-    entry!(
-        "graph.explanation_analyzing",
-        "Analizando el commit…",
-        "Analyzing the commit…"
-    ),
-    entry!(
-        "graph.explanation_none",
-        "Sin explicación.",
-        "No explanation."
     ),
     entry!(
         "graph.panel_hide",
@@ -2896,11 +2865,6 @@ pub const DICT: &[Entry] = &[
         "Clear all filters"
     ),
     entry!("graph.clear_filters", "Limpiar filtros", "Clear filters"),
-    entry!(
-        "graph.explain_failed",
-        "La IA no pudo explicar el commit",
-        "The AI could not explain the commit"
-    ),
     entry!(
         "graph.checkout_done",
         "Cambiado a este commit",
@@ -14311,6 +14275,157 @@ pub const DICT: &[Entry] = &[
         "pair.drag_hint",
         "Arrastra la rama sobre otra para fusionar, hacer rebase o comparar.",
         "Drag the branch onto another one to merge, rebase or compare."
+    ),
+    entry!(
+        "commands.ignore_rules",
+        "Reglas de ignorado…",
+        "Ignore rules…"
+    ),
+    entry!(
+        "sidebar.search_placeholder",
+        "Buscar ramas, tags, stashes…",
+        "Search branches, tags, stashes…"
+    ),
+    entry!(
+        "sidebar.search_label",
+        "Buscar en la barra lateral",
+        "Search the sidebar"
+    ),
+    entry!(
+        "sidebar.search_clear",
+        "Limpiar la búsqueda",
+        "Clear search"
+    ),
+    entry!("sidebar.search_results_one", "{n} resultado", "{n} result"),
+    entry!(
+        "sidebar.search_results_other",
+        "{n} resultados",
+        "{n} results"
+    ),
+    entry!(
+        "sidebar.search_none",
+        "Ningún resultado para «{query}»",
+        "No results for “{query}”"
+    ),
+    entry!(
+        "shortcuts.sidebar_search",
+        "Buscar en la barra lateral",
+        "Search the sidebar"
+    ),
+    entry!(
+        "repo.branch_in_worktree",
+        "Crear en un worktree nuevo",
+        "Create in a new worktree"
+    ),
+    entry!(
+        "repo.create_branch_wt",
+        "Crear rama y worktree",
+        "Create branch and worktree"
+    ),
+    entry!(
+        "repo.branch_wt_path_help",
+        "Carpeta sugerida según la ubicación base de los worktrees. Debe no existir o estar vacía.",
+        "Suggested folder based on the worktrees base location. It must not exist or be empty."
+    ),
+    entry!(
+        "repo.branch_wt_color",
+        "Color del worktree",
+        "Worktree color"
+    ),
+    entry!("repo.branch_wt_open", "Abrir al terminar", "Open when done"),
+    entry!(
+        "repo.branch_wt_summary",
+        "Crea la rama {name} desde {from} y un worktree en {path}. El worktree principal sigue en su rama actual: no se cambia de rama en él.",
+        "Creates branch {name} from {from} and a worktree at {path}. The main worktree keeps its current branch; nothing is checked out there."
+    ),
+    entry!(
+        "repo.branch_wt_created",
+        "Rama {name} creada en un worktree nuevo",
+        "Branch {name} created in a new worktree"
+    ),
+    entry!(
+        "repo.branch_wt_failed",
+        "No se pudo crear la rama en un worktree",
+        "Could not create the branch in a worktree"
+    ),
+    entry!(
+        "assistant.explain_commit_request",
+        "Explica el commit `{hash}`",
+        "Explain commit `{hash}`"
+    ),
+    entry!("assistant.rewind", "Volver a este punto", "Rewind to here"),
+    entry!(
+        "assistant.rewind_hint",
+        "Quita los mensajes posteriores a esta respuesta",
+        "Removes the messages after this answer"
+    ),
+    entry!(
+        "assistant.regenerate",
+        "Rehacer la respuesta",
+        "Regenerate answer"
+    ),
+    entry!(
+        "assistant.tokens_estimate",
+        "≈ {in} entrada · {out} salida",
+        "≈ {in} in · {out} out"
+    ),
+    entry!(
+        "assistant.tokens_estimate_hint",
+        "Tokens estimados: el proveedor no informa del uso real ni del coste",
+        "Estimated tokens: the provider does not report real usage or cost"
+    ),
+    entry!(
+        "assistant.may_be_wrong",
+        "La IA puede equivocarse: revisa lo importante.",
+        "AI can make mistakes: double-check what matters."
+    ),
+    entry!("assistant.findings_title", "Hallazgos", "Findings"),
+    entry!("assistant.findings_bugs", "Bugs", "Bugs"),
+    entry!(
+        "assistant.findings_risks",
+        "Posibles fallos",
+        "Possible failures"
+    ),
+    entry!(
+        "assistant.findings_strengths",
+        "Puntos fuertes",
+        "Strengths"
+    ),
+    entry!(
+        "assistant.findings_suggestions",
+        "Sugerencias",
+        "Suggestions"
+    ),
+    entry!("assistant.findings_count", "{n} hallazgos", "{n} findings"),
+    entry!(
+        "assistant.findings_expand",
+        "Expandir hallazgos",
+        "Expand findings"
+    ),
+    entry!(
+        "assistant.findings_restore",
+        "Volver al tamaño anterior",
+        "Restore size"
+    ),
+    entry!(
+        "assistant.findings_close",
+        "Cerrar hallazgos",
+        "Close findings"
+    ),
+    entry!(
+        "assistant.findings_show",
+        "Hallazgos ({n})",
+        "Findings ({n})"
+    ),
+    entry!(
+        "assistant.findings_resize",
+        "Redimensionar la columna de hallazgos",
+        "Resize the findings column"
+    ),
+    entry!(
+        "assistant.findings_copy_place",
+        "Copiar archivo y línea",
+        "Copy file and line"
     ),
 ];
 

@@ -38,11 +38,97 @@ impl RepoView {
     pub fn is_available(self, has_remote: bool) -> bool {
         has_remote || !self.requires_remote()
     }
+
+    /// #375: la pestaña no se muestra (Cambios sin cambios, GitHub sin `gh`).
+    ///
+    /// Mientras no se conoce el dato (`None`) no se oculta, para no hacerla parpadear.
+    pub fn is_hidden(self, ctx: ViewContext) -> bool {
+        match self {
+            RepoView::Changes => ctx.has_changes == Some(false),
+            RepoView::GitHub => ctx.gh_installed == Some(false),
+            _ => false,
+        }
+    }
+
+    /// #375 / #288: la pestaña se ve y se puede elegir (clic, flechas, menú, paleta).
+    pub fn is_enabled(self, ctx: ViewContext) -> bool {
+        !self.is_hidden(ctx) && self.is_available(ctx.has_remote.unwrap_or(true))
+    }
+}
+
+/// #375: lo que se sabe del repositorio para decidir qué pestañas se muestran. `None` es
+/// «todavía no se sabe» (cargando o con error): entonces no se oculta ni se redirige nada.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ViewContext {
+    pub has_remote: Option<bool>,
+    pub has_changes: Option<bool>,
+    pub gh_installed: Option<bool>,
+}
+
+/// #375: vista a la que ir si `view` no se puede mostrar (restaurada de la sesión, pedida por
+/// atajo o paleta, o porque desaparecieron los cambios). `None` si puede quedarse.
+pub fn fallback_view(view: RepoView, ctx: ViewContext) -> Option<RepoView> {
+    (!view.is_enabled(ctx)).then_some(RepoView::Graph)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::RepoView;
+    use super::{RepoView, ViewContext, fallback_view};
+
+    fn known(has_changes: bool, gh_installed: bool) -> ViewContext {
+        ViewContext {
+            has_remote: Some(true),
+            has_changes: Some(has_changes),
+            gh_installed: Some(gh_installed),
+        }
+    }
+
+    #[test]
+    fn i375_cambios_se_oculta_en_un_repositorio_limpio() {
+        assert!(RepoView::Changes.is_hidden(known(false, true)));
+        assert!(!RepoView::Changes.is_hidden(known(true, true)));
+        assert!(!RepoView::Changes.is_enabled(known(false, true)));
+    }
+
+    #[test]
+    fn i375_github_se_oculta_sin_gh() {
+        assert!(RepoView::GitHub.is_hidden(known(true, false)));
+        assert!(!RepoView::GitHub.is_hidden(known(true, true)));
+    }
+
+    #[test]
+    fn i375_mientras_no_se_sabe_no_se_oculta_ni_se_redirige() {
+        let unknown = ViewContext::default();
+        for v in [RepoView::Changes, RepoView::GitHub] {
+            assert!(!v.is_hidden(unknown), "{v:?}");
+            assert_eq!(fallback_view(v, unknown), None, "{v:?}");
+        }
+    }
+
+    #[test]
+    fn i375_una_vista_oculta_vuelve_al_historial() {
+        assert_eq!(
+            fallback_view(RepoView::Changes, known(false, true)),
+            Some(RepoView::Graph)
+        );
+        assert_eq!(
+            fallback_view(RepoView::GitHub, known(true, false)),
+            Some(RepoView::Graph)
+        );
+        assert_eq!(fallback_view(RepoView::Changes, known(true, true)), None);
+        assert_eq!(fallback_view(RepoView::Health, known(false, false)), None);
+    }
+
+    #[test]
+    fn i375_github_con_gh_y_sin_remoto_sigue_visible_pero_deshabilitado() {
+        let ctx = ViewContext {
+            has_remote: Some(false),
+            ..known(true, true)
+        };
+        assert!(!RepoView::GitHub.is_hidden(ctx));
+        assert!(!RepoView::GitHub.is_enabled(ctx));
+        assert_eq!(fallback_view(RepoView::GitHub, ctx), Some(RepoView::Graph));
+    }
 
     #[test]
     fn f13_7_la_pestana_github_necesita_un_remoto() {

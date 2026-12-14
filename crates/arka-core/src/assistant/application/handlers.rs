@@ -7,8 +7,8 @@ use arka_contract::{
     AiModelDto, AiProviderInfoDto, AiProviderKind, AiSettings, AiSettingsDto, Chat,
     ChatAttachmentDto, ChatAttachmentKind, ChatAttachmentPreviewDto, ChatContextPreview,
     ChatConversationDto, ChatConversationSummaryDto, ChatHistoryDelete, ChatHistoryGet,
-    ChatHistoryList, ChatHistorySave, ChatPreviewDto, ChatPromptDto, ChatPrompts, ChatPromptsDto,
-    ChatReplyDto, ChatRole, CommitSuggestionDto, ConfidenceDto, ConfigureProvider,
+    ChatHistoryList, ChatHistorySave, ChatIntentDto, ChatPreviewDto, ChatPromptDto, ChatPrompts,
+    ChatPromptsDto, ChatReplyDto, ChatRole, CommitSuggestionDto, ConfidenceDto, ConfigureProvider,
     ConflictConfidenceDto, ConflictFileSuggestionDto, ConflictSuggestionDto, ContextIntentDto,
     ContextScopeDto, DeleteChatPrompt, ExplainCommit, GenerateCommitMessage, GeneratePullRequest,
     LatencyDto, ListModels, MemoryRepoMap, PullRequestSuggestionDto, RemoveProviderKey,
@@ -26,7 +26,7 @@ use crate::assistant::domain::{
     AgentAction, AiProviderConfig, AiSettingsState, Attachment, ChatHistoryState, CommitPrompt,
     ConflictPrompt, MEMORY_ATTACHMENT_LABEL, Prompt, PromptBuilder, PromptLibrary, PromptMessage,
     SavedConversation, SavedPrompt, agent_final_text, attachment_block, estimate_tokens,
-    is_builtin, normalize_title, parse_agent_action, parse_commit_suggestion,
+    extract_findings, is_builtin, normalize_title, parse_agent_action, parse_commit_suggestion,
     parse_conflict_suggestion, parse_pull_request, provider_info, providers, render_template,
     validate_prompt,
 };
@@ -170,6 +170,7 @@ impl Completion {
             .complete_reporting(req, &active.key, ctx)
             .await?;
         Ok(ChatReplyDto {
+            findings: Vec::new(),
             text: done.text,
             model: done
                 .model
@@ -953,18 +954,27 @@ impl Handler<Chat> for ChatHandler {
             .last()
             .map(|m| m.content.clone())
             .unwrap_or_default();
+        // #392: «Explicar con IA» lleva siempre el commit como contexto adjunto.
+        let mut requested = p.attachments.clone();
+        if let Some(ChatIntentDto::ExplainCommit { hash }) = &p.intent
+            && !requested.iter().any(|a| {
+                a.kind == ChatAttachmentKind::Commit
+                    && a.reference.as_deref() == Some(hash.as_str())
+            })
+        {
+            requested.push(ChatAttachmentDto {
+                kind: ChatAttachmentKind::Commit,
+                reference: Some(hash.clone()),
+            });
+        }
         let mut attachments = match &p.repo {
-            Some(repo) => self.context.resolve_all(repo, &p.attachments).await?,
+            Some(repo) => self.context.resolve_all(repo, &requested).await?,
             None => Vec::new(),
         };
         if let Some(repo) = p.repo.as_deref()
-            && let Some(pending) = auto_pending_changes(
-                self.context.source.as_ref(),
-                repo,
-                &question,
-                &p.attachments,
-            )
-            .await?
+            && let Some(pending) =
+                auto_pending_changes(self.context.source.as_ref(), repo, &question, &requested)
+                    .await?
         {
             attachments.push(pending);
         }
@@ -982,12 +992,23 @@ impl Handler<Chat> for ChatHandler {
                 content: m.content,
             })
             .collect();
-        self.completion
+        let mut reply = self
+            .completion
             .run_reporting(
-                PromptBuilder::chat(repo_name(p.repo.as_deref()), messages, &attachments),
+                PromptBuilder::chat_with_intent(
+                    repo_name(p.repo.as_deref()),
+                    messages,
+                    &attachments,
+                    p.intent.as_ref(),
+                ),
                 ctx,
             )
-            .await
+            .await?;
+        // #392: el bloque de hallazgos nunca llega como texto; solo validado y estructurado.
+        let (text, findings) = extract_findings(&reply.text);
+        reply.text = text;
+        reply.findings = findings;
+        Ok(reply)
     }
 }
 
@@ -2506,8 +2527,10 @@ mod tests {
         run(
             &h,
             Chat {
+                intent: None,
                 repo: Some("/r".into()),
                 messages: vec![ChatMessageDto {
+                    findings: Vec::new(),
                     role: ChatRole::User,
                     content: "¿De qué trata este proyecto?".into(),
                     model: None,
@@ -2736,6 +2759,7 @@ mod tests {
 
     fn user(content: &str) -> ChatMessageDto {
         ChatMessageDto {
+            findings: Vec::new(),
             role: ChatRole::User,
             content: content.into(),
             model: None,
@@ -3201,6 +3225,7 @@ mod tests {
         s.configure("openrouter/free", Some(KEY), true).unwrap();
         let reply = s
             .chat(Chat {
+                intent: None,
                 repo: Some("/r".into()),
                 messages: vec![user("hola")],
                 attachments: vec![],
@@ -3209,9 +3234,36 @@ mod tests {
         assert_eq!(
             reply,
             ChatReplyDto {
+                findings: Vec::new(),
                 text: "hola".into(),
                 model: "google/gemma-3-27b-it:free".into()
             }
+        );
+    }
+
+    #[test]
+    fn i392_explicar_commit_adjunta_el_commit_y_devuelve_hallazgos_validados() {
+        let answer = "Añade la caché.\n\n```arka-findings\n{\"findings\":[{\"kind\":\"risk\",\"title\":\"Sin límite\",\"detail\":\"Crece sin tope.\",\"file\":\"src/c.rs\",\"line\":9}]}\n```";
+        let s = setup_with(FakeAi::new(Ok(answer.into())), FakeSource::default());
+        s.configure("m", Some(KEY), true).unwrap();
+        let reply = s
+            .chat(Chat {
+                intent: Some(ChatIntentDto::ExplainCommit {
+                    hash: "abc1234def".into(),
+                }),
+                repo: Some("/r/arka".into()),
+                messages: vec![user("Explica el commit `abc1234`")],
+                attachments: vec![],
+            })
+            .unwrap();
+        assert_eq!(reply.text, "Añade la caché.");
+        assert_eq!(reply.findings.len(), 1);
+        assert_eq!(reply.findings[0].line, Some(9));
+        let req = s.ai.requests()[0].0.clone();
+        assert!(req.system.contains("arka-findings"));
+        assert!(
+            req.messages[0].content.contains("Commit abc1234"),
+            "el commit va adjunto aunque la UI no lo mande"
         );
     }
 
@@ -3220,6 +3272,7 @@ mod tests {
         let s = setup();
         s.configure("m", Some(KEY), true).unwrap();
         let msg = Chat {
+            intent: None,
             repo: Some("/r/arka".into()),
             messages: vec![user("Explica")],
             attachments: vec![attachment(ChatAttachmentKind::Unstaged, None)],
@@ -3227,6 +3280,7 @@ mod tests {
         assert_eq!(
             s.chat(msg).unwrap(),
             ChatReplyDto {
+                findings: Vec::new(),
                 text: "feat(ui): añade botón\n\n- Detalle".into(),
                 model: "m".into()
             },
@@ -3243,14 +3297,17 @@ mod tests {
         let s = setup_with(FakeAi::new(Ok("ok".into())), FakeSource::default());
         s.configure("m", Some(KEY), true).unwrap();
         let empty = Chat {
+            intent: None,
             repo: None,
             messages: vec![],
             attachments: vec![],
         };
         assert_eq!(s.chat(empty).unwrap_err().code, "ai.invalid-chat");
         let from_assistant = Chat {
+            intent: None,
             repo: None,
             messages: vec![ChatMessageDto {
+                findings: Vec::new(),
                 role: ChatRole::Assistant,
                 content: "x".into(),
                 model: None,
@@ -3260,6 +3317,7 @@ mod tests {
         };
         assert_eq!(s.chat(from_assistant).unwrap_err().code, "ai.invalid-chat");
         let msg = Chat {
+            intent: None,
             repo: Some("C:\\repos\\arka".into()),
             messages: vec![user("hola")],
             attachments: vec![
@@ -3292,6 +3350,7 @@ mod tests {
         let s = setup_with(FakeAi::new(Ok("ok".into())), FakeSource::default());
         s.configure("m", Some(KEY), true).unwrap();
         let msg = Chat {
+            intent: None,
             repo: Some("/r/arka".into()),
             messages: vec![user("Revisa los cambios pendientes.")],
             attachments: vec![],
@@ -3321,6 +3380,7 @@ mod tests {
         let s = setup_with(FakeAi::new(Ok("ok".into())), source);
         s.configure("m", Some(KEY), true).unwrap();
         s.chat(Chat {
+            intent: None,
             repo: Some("/r/arka".into()),
             messages: vec![user("Revisa los cambios pendientes.")],
             attachments: vec![],
@@ -3358,6 +3418,7 @@ mod tests {
         let s = setup_with(FakeAi::new(Ok("ok".into())), sensitive_source());
         s.configure("m", Some(KEY), true).unwrap();
         s.chat(Chat {
+            intent: None,
             repo: Some("/r/arka".into()),
             messages: vec![user("Revisa mis cambios")],
             attachments: vec![],
@@ -3485,12 +3546,14 @@ mod tests {
         let s = setup_with(FakeAi::new(Ok("ok".into())), FakeSource::default());
         s.configure("m", Some(KEY), true).unwrap();
         s.chat(Chat {
+            intent: None,
             repo: Some("/r/arka".into()),
             messages: vec![user("hola")],
             attachments: vec![],
         })
         .unwrap();
         s.chat(Chat {
+            intent: None,
             repo: Some("/r/arka".into()),
             messages: vec![user("Revisa mis cambios")],
             attachments: vec![attachment(ChatAttachmentKind::Staged, None)],
@@ -3522,6 +3585,7 @@ mod tests {
         let s = setup();
         s.configure("m", Some(KEY), true).unwrap();
         let msg = Chat {
+            intent: None,
             repo: None,
             messages: vec![user("hola")],
             attachments: vec![attachment(ChatAttachmentKind::Staged, None)],
@@ -3773,6 +3837,7 @@ mod tests {
                 messages: vec![
                     user("¿Qué cambia en esta rama?"),
                     ChatMessageDto {
+                        findings: Vec::new(),
                         role: ChatRole::Assistant,
                         content: "Cambia el login".into(),
                         model: None,

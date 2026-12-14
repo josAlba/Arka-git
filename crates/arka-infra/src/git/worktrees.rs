@@ -102,6 +102,20 @@ pub fn parse_worktree_list(out: &str) -> Vec<Worktree> {
     list
 }
 
+impl GitWorktrees {
+    /// Si la rama local existe (`refs/heads/<branch>`).
+    async fn local_branch_exists(&self, repo: &str, branch: &str) -> bool {
+        let reference = format!("refs/heads/{branch}");
+        self.git
+            .exec(
+                repo,
+                &git_args!["rev-parse", "--verify", "--quiet", reference.as_str()],
+            )
+            .await
+            .is_ok()
+    }
+}
+
 #[async_trait]
 impl WorktreeGateway for GitWorktrees {
     async fn list(&self, repo: &str) -> AppResult<Vec<Worktree>> {
@@ -127,7 +141,23 @@ impl WorktreeGateway for GitWorktrees {
             args.extend(git_args!["-b", branch]);
         }
         args.extend(git_args!["--", path, reference]);
-        self.git.exec(repo, &args).await.map(drop)
+        // #370: con `-b`, git crea la rama antes de preparar la carpeta y no la deshace si
+        // falla. Solo se borra si no existía antes de esta operación.
+        let existed = match branch {
+            Some(branch) => self.local_branch_exists(repo, branch).await,
+            None => true,
+        };
+        let result = self.git.exec(repo, &args).await.map(drop);
+        if let (Err(_), Some(branch)) = (&result, branch)
+            && !existed
+            && self.local_branch_exists(repo, branch).await
+        {
+            let _ = self
+                .git
+                .exec(repo, &git_args!["branch", "-D", "--", branch])
+                .await;
+        }
+        result
     }
 
     async fn remove(&self, repo: &str, path: &str, force: bool) -> AppResult<()> {

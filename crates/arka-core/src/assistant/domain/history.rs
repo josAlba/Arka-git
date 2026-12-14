@@ -134,6 +134,7 @@ mod tests {
 
     fn msg(role: ChatRole, content: &str) -> ChatMessageDto {
         ChatMessageDto {
+            findings: Vec::new(),
             role,
             content: content.into(),
             model: None,
