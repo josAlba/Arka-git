@@ -4861,8 +4861,13 @@ aside.detail[aria-busy="true"] > .detail-head {
   background: var(--bg-1);
 }
 .settings .pane {
+  /* #373: el contenedor con scroll ocupa toda la columna, así la barra de scroll va
+     pegada al borde derecho de la ventana; el ancho de lectura lo limita el interior. */
   padding: 24px 32px;
   overflow: auto;
+  min-width: 0;
+}
+.settings-content {
   max-width: 820px;
 }
 /* #286: los desplegables llevan valores cortos; no se estiran a todo el panel. */
@@ -17994,6 +17999,10 @@ button.sig-badge:focus-visible {
 .viewtabs-bar.measuring .viewtab[hidden] {
   display: flex;
 }
+/* #375: una pestaña oculta (Cambios sin cambios, GitHub sin gh) no se mide ni ocupa sitio. */
+.viewtabs-bar.measuring .viewtab.viewtab-gone[hidden] {
+  display: none;
+}
 .viewtabs-bar.measuring .viewtabs-more[hidden] {
   display: block;
 }
@@ -18457,6 +18466,8 @@ button.sig-badge:focus-visible {
   width: 28px;
   height: 28px;
   padding: 0;
+  /* #391: el icono (y el spinner de parar) va centrado; el texto sr-only no ocupa sitio. */
+  justify-content: center;
   border-radius: var(--radius-md);
   background: transparent;
   border-color: transparent;
