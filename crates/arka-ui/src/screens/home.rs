@@ -562,6 +562,7 @@ fn HistoryPreview(repo: String) -> impl IntoView {
             };
             let mut lines = Vec::new();
             let mut nodes = Vec::new();
+            let mut visible_refs = Vec::new();
             for (i, row) in rows.iter().enumerate() {
                 let (x, y) = point(i);
                 for parent in &row.parents {
@@ -572,20 +573,23 @@ fn HistoryPreview(repo: String) -> impl IntoView {
                     lines.push(view! { <path class=format!("lane-{color}") d=format!("M{x} {y} C{mid} {y} {mid} {v} {u} {v}") pathLength="1" /> });
                 }
                 let label = format!("{} · {}",row.short_hash,row.summary);
+                let reference = row.refs.first().map(|r| r.name.chars().take(16).collect::<String>());
+                visible_refs.extend(reference.iter().cloned());
                 nodes.push(view! {
                     <g class=format!("lane-{}",row.lane % 4)>
                         <title>{label}</title>
                         <circle cx=x cy=y r="5" />
-                        {row.refs.first().map(|r| view! {
+                        {reference.map(|name| view! {
                             <text x=x y=y-14.0 text-anchor={if x>400 {"end"} else if x<100 {"start"} else {"middle"}}>
-                                {r.name.chars().take(16).collect::<String>()}
+                                {name}
                             </text>
                         })}
                     </g>
                 });
             }
+            let references = visible_refs.join(" ");
             view! {
-                <button class="history-preview" aria-label=move || t("home.open_graph")
+                <button class="history-preview" aria-label=move || format!("{} {references}", t("home.open_graph"))
                     on:click=move |_| store.open_repo_view(&path.get_value(), RepoView::Graph)>
                     <svg viewBox="0 0 500 150" aria-hidden="true">{lines}{nodes}</svg>
                 </button>

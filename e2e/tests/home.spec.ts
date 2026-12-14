@@ -25,6 +25,8 @@ test.describe('Inicio · dashboard', () => {
     await expect(page.locator('.home-repo-row')).toHaveCount(fixtures.recents.length);
     await expect(page.locator('.dash-memory')).toHaveCount(0);
     await expect(page.locator('.history-preview circle').first()).toBeVisible();
+    const preview = page.locator('.history-preview');
+    await expect(preview).toHaveAccessibleName(/Abrir grafo de commits.*develop/);
     const calls = await page.evaluate(() =>
       (window as unknown as { __ARKA_E2E__: { calls: { type: string }[] } }).__ARKA_E2E__.calls.map(c => c.type),
     );
@@ -121,9 +123,14 @@ test('si falla la foto usa Gravatar sin enviar el correo y finalmente iniciales'
   });
   await page.goto('/');
   await page.locator('.home-nav-list').getByText('Pull Requests').click();
-  await expect.poll(() => requests.some(url => url.includes('www.gravatar.com/avatar/'))).toBe(true);
-  expect(requests[0]).toContain('avatars.githubusercontent.com/ana-e2e');
-  expect(requests.join(' ')).not.toContain('ana@example.org');
+  // La cabecera también carga su propio Gravatar al iniciar la app.
+  const provider = 'https://avatars.githubusercontent.com/ana-e2e';
+  const fallback = 'https://www.gravatar.com/avatar/ee63465620787644e046e9465740f293';
+  const authorRequests = () => requests
+    .map(url => decodeURIComponent(url.split('?')[0]))
+    .filter(url => url === provider || url === fallback);
+  await expect.poll(authorRequests).toEqual([provider, fallback]);
+  expect(requests.map(decodeURIComponent).join(' ')).not.toContain('ana@example.org');
   await expect(page.locator('.inbox-avatar img')).toHaveCount(0);
   await expect(page.locator('.inbox-avatar')).toHaveText('A');
 });
