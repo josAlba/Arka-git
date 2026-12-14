@@ -65,6 +65,14 @@ const STEPS: &[Step] = &[
         expect: (".home-repo-row", 1),
     },
     Step {
+        name: "01b-inicio",
+        action: "",
+        expect: (
+            ".home:has(.home-add):not(:has(.dash-memory)) .dash-continue-item",
+            1,
+        ),
+    },
+    Step {
         name: "02-historial",
         action: "arkaClick('.home-repo-row')",
         expect: (".graph-row", 5),

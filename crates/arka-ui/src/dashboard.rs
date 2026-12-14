@@ -1,10 +1,10 @@
 //! Lógica pura de la pantalla de Inicio (dashboard): filtros de la tabla de repositorios,
-//! feed de actividad, estado de PRs, tareas sugeridas y cobertura de memoria.
+//! feed de actividad, estado de PRs y tareas sugeridas.
 //!
 //! Sin E/S ni navegador: se prueba en nativo con `cargo test -p arka-ui`.
 
 use arka_contract::{
-    MemoryStatusDto, ProjectSnapshotDto, PullRequestChecksDto, PullRequestDto, RecentRepositoryDto,
+    ProjectSnapshotDto, PullRequestChecksDto, PullRequestDto, RecentRepositoryDto,
 };
 
 use crate::repo_view::RepoView;
@@ -12,7 +12,7 @@ use crate::repo_view::RepoView;
 /// Días sin commits a partir de los cuales un repositorio se considera inactivo.
 pub const INACTIVE_DAYS: usize = 30;
 
-/// Repositorios que el dashboard consulta en GitHub/memoria (favoritos primero).
+/// Repositorios que el dashboard consulta en GitHub (favoritos primero).
 pub const REMOTE_QUERY_LIMIT: usize = 8;
 
 /// Filtro rápido de la tabla de repositorios del dashboard.
@@ -168,10 +168,6 @@ pub enum Suggestion {
         branch: Option<String>,
         upstream: Option<String>,
     },
-    IndexMemory {
-        repo_path: String,
-        repo_name: String,
-    },
 }
 
 impl Suggestion {
@@ -180,8 +176,7 @@ impl Suggestion {
             Self::ReviewPr { repo_path, .. }
             | Self::Commit { repo_path, .. }
             | Self::Pull { repo_path, .. }
-            | Self::Push { repo_path, .. }
-            | Self::IndexMemory { repo_path, .. } => repo_path,
+            | Self::Push { repo_path, .. } => repo_path,
         }
     }
 
@@ -194,7 +189,6 @@ impl Suggestion {
             Self::Commit { repo_path, .. } => format!("commit:{repo_path}"),
             Self::Pull { repo_path, .. } => format!("pull:{repo_path}"),
             Self::Push { repo_path, .. } => format!("push:{repo_path}"),
-            Self::IndexMemory { repo_path, .. } => format!("memory:{repo_path}"),
         }
     }
 
@@ -205,7 +199,6 @@ impl Suggestion {
             Self::Commit { .. } => SuggestionReason::Dirty,
             Self::Pull { .. } => SuggestionReason::Behind,
             Self::Push { .. } => SuggestionReason::Ahead,
-            Self::IndexMemory { .. } => SuggestionReason::Memory,
         }
     }
 
@@ -230,7 +223,6 @@ impl Suggestion {
             Self::Push {
                 branch, upstream, ..
             } => compare(upstream.as_ref(), head(branch).as_ref()),
-            Self::IndexMemory { .. } => SuggestionAction::Open(RepoView::Memory),
         }
     }
 }
@@ -245,7 +237,6 @@ pub enum SuggestionReason {
     Dirty,
     /// ↑ commits locales por publicar.
     Ahead,
-    Memory,
 }
 
 impl SuggestionReason {
@@ -255,7 +246,6 @@ impl SuggestionReason {
             Self::Behind => "arrow-down",
             Self::Dirty => "commit",
             Self::Ahead => "arrow-up",
-            Self::Memory => "memory",
         }
     }
 
@@ -266,7 +256,6 @@ impl SuggestionReason {
             Self::Behind => "behind",
             Self::Dirty => "dirty",
             Self::Ahead => "ahead",
-            Self::Memory => "memory",
         }
     }
 }
@@ -299,13 +288,8 @@ pub fn tasks_empty(repo_count: Option<usize>) -> TasksEmpty {
     }
 }
 
-/// Prioridad: revisar PRs → integrar cambios remotos → commitear → publicar → indexar memoria.
-pub fn suggestions(
-    snaps: &[ProjectSnapshotDto],
-    prs: &[RepoPr],
-    unindexed: &[(String, String)],
-    limit: usize,
-) -> Vec<Suggestion> {
+/// Prioridad: revisar PRs → integrar cambios remotos → commitear → publicar.
+pub fn suggestions(snaps: &[ProjectSnapshotDto], prs: &[RepoPr], limit: usize) -> Vec<Suggestion> {
     let mut out = Vec::new();
     out.extend(
         prs.iter()
@@ -340,30 +324,8 @@ pub fn suggestions(
         branch: s.branch.clone(),
         upstream: s.upstream.clone(),
     }));
-    out.extend(
-        unindexed
-            .iter()
-            .map(|(path, name)| Suggestion::IndexMemory {
-                repo_path: path.clone(),
-                repo_name: name.clone(),
-            }),
-    );
     out.truncate(limit);
     out
-}
-
-/// Memoria lista: activada, indexada alguna vez y al día con `HEAD`.
-pub fn memory_ready(status: &MemoryStatusDto) -> bool {
-    status.enabled && status.indexed_rev.is_some() && !status.stale
-}
-
-/// Porcentaje entero 0..=100; `0` si no hay nada que medir.
-pub fn coverage_percent(ready: usize, total: usize) -> u8 {
-    if total == 0 {
-        return 0;
-    }
-    let pct = ready.min(total) * 100 / total;
-    u8::try_from(pct).unwrap_or(100)
 }
 
 /// Valor intermedio del contador animado (ease-out cúbico) en el paso `step` de `steps`.
@@ -381,7 +343,7 @@ pub fn count_up(target: u32, step: u32, steps: u32) -> u32 {
 }
 
 /// #275: repositorios que enseña «Continuar».
-pub const CONTINUE_LIMIT: usize = 4;
+pub const CONTINUE_LIMIT: usize = 1;
 
 /// #275: los últimos repositorios abiertos (el más reciente primero, sin subir los favoritos) que siguen en disco.
 /// Los que aún no tienen snapshot se incluyen: su estado llega después.
@@ -617,13 +579,7 @@ mod tests {
         let mut ahead = snap("ahead");
         ahead.ahead = 1;
         let prs = vec![repo_pr("web", pr(280, "", Some("REVIEW_REQUIRED"), false))];
-        let unindexed = vec![("/r/mem".to_string(), "mem".to_string())];
-        let all = suggestions(
-            &[ahead.clone(), dirty.clone(), behind.clone()],
-            &prs,
-            &unindexed,
-            10,
-        );
+        let all = suggestions(&[ahead.clone(), dirty.clone(), behind.clone()], &prs, 10);
         assert_eq!(
             all,
             vec![
@@ -651,16 +607,9 @@ mod tests {
                     branch: Some("main".into()),
                     upstream: Some("origin/main".into()),
                 },
-                Suggestion::IndexMemory {
-                    repo_path: "/r/mem".into(),
-                    repo_name: "mem".into()
-                },
             ]
         );
-        assert_eq!(
-            suggestions(&[ahead, dirty, behind], &prs, &unindexed, 2).len(),
-            2
-        );
+        assert_eq!(suggestions(&[ahead, dirty, behind], &prs, 2).len(), 2);
         assert_eq!(all[0].key(), "pr:/r/web:280");
         assert_eq!(all[2].repo_path(), "/r/dirty");
     }
@@ -671,7 +620,7 @@ mod tests {
         s.behind = 1;
         s.ahead = 1;
         s.dirty_count = 1;
-        let icons: Vec<&str> = suggestions(&[s], &[], &[], 10)
+        let icons: Vec<&str> = suggestions(&[s], &[], 10)
             .iter()
             .map(|t| t.reason().icon())
             .collect();
@@ -686,7 +635,7 @@ mod tests {
         let mut s = snap("r");
         s.behind = 2;
         s.ahead = 1;
-        let tasks = suggestions(&[s], &[], &[], 10);
+        let tasks = suggestions(&[s], &[], 10);
         // Pull: commits del upstream que no están en la rama.
         assert_eq!(
             tasks[0].action(),
@@ -711,7 +660,7 @@ mod tests {
         detached.branch = None;
         detached.ahead = 1;
         assert_eq!(
-            suggestions(&[detached], &[], &[], 10)[0].action(),
+            suggestions(&[detached], &[], 10)[0].action(),
             SuggestionAction::Compare {
                 base: "origin/main".into(),
                 compared: "HEAD".into()
@@ -721,7 +670,7 @@ mod tests {
         no_upstream.upstream = None;
         no_upstream.behind = 1;
         assert_eq!(
-            suggestions(&[no_upstream], &[], &[], 10)[0].action(),
+            suggestions(&[no_upstream], &[], 10)[0].action(),
             SuggestionAction::Open(RepoView::Graph)
         );
     }
@@ -731,8 +680,7 @@ mod tests {
         let mut s = snap("r");
         s.dirty_count = 1;
         let prs = vec![repo_pr("web", pr(1, "", Some("REVIEW_REQUIRED"), false))];
-        let unindexed = vec![("/r/m".to_string(), "m".to_string())];
-        let actions: Vec<SuggestionAction> = suggestions(&[s], &prs, &unindexed, 10)
+        let actions: Vec<SuggestionAction> = suggestions(&[s], &prs, 10)
             .iter()
             .map(Suggestion::action)
             .collect();
@@ -741,7 +689,6 @@ mod tests {
             vec![
                 SuggestionAction::Open(RepoView::GitHub),
                 SuggestionAction::Open(RepoView::Changes),
-                SuggestionAction::Open(RepoView::Memory),
             ]
         );
     }
@@ -752,28 +699,6 @@ mod tests {
         assert!(is_first_run(Some(0)));
         assert_eq!(tasks_empty(None), TasksEmpty::Loading);
         assert_eq!(tasks_empty(Some(3)), TasksEmpty::AllDone);
-    }
-
-    #[test]
-    fn memory_ready_needs_an_up_to_date_index() {
-        let mut s = MemoryStatusDto {
-            enabled: true,
-            indexed_rev: Some("abc".into()),
-            ..MemoryStatusDto::default()
-        };
-        assert!(memory_ready(&s));
-        s.stale = true;
-        assert!(!memory_ready(&s));
-        s.stale = false;
-        s.enabled = false;
-        assert!(!memory_ready(&s));
-    }
-
-    #[test]
-    fn coverage_is_a_bounded_percentage() {
-        assert_eq!(coverage_percent(0, 0), 0);
-        assert_eq!(coverage_percent(7, 9), 77);
-        assert_eq!(coverage_percent(12, 9), 100);
     }
 
     #[test]

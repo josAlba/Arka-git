@@ -221,11 +221,6 @@ pub const DICT: &[Entry] = &[
         "AI not configured"
     ),
     entry!(
-        "home.need_repo",
-        "Añade o abre un repositorio para usar esta función.",
-        "Add or open a repository to use this feature."
-    ),
-    entry!(
         "home.missing",
         "No encontrado en el disco",
         "Not found on disk"
@@ -235,7 +230,25 @@ pub const DICT: &[Entry] = &[
         "Terminal integrada",
         "Integrated terminal"
     ),
-    entry!("home.continue", "Continuar", "Continue"),
+    entry!("home.continue", "Continuar trabajando", "Resume work"),
+    entry!(
+        "home.recent_repos",
+        "Repositorios recientes",
+        "Recent repositories"
+    ),
+    entry!("home.resume_open", "Abrir repositorio", "Open repository"),
+    entry!(
+        "home.open_graph",
+        "Abrir grafo de commits",
+        "Open commit graph"
+    ),
+    entry!(
+        "home.inbox_search",
+        "Buscar por título, número, repositorio o autor",
+        "Search by title, number, repository or author"
+    ),
+    entry!("home.list_view", "Vista de lista", "List view"),
+    entry!("home.grid_view", "Vista de cuadrícula", "Grid view"),
     entry!(
         "home.pending_dirty_one",
         "{n} cambio sin commit",
@@ -267,10 +280,6 @@ pub const DICT: &[Entry] = &[
         "↓{n} commits to pull"
     ),
     entry!("home.pending_clean", "Al día", "Up to date"),
-    entry!("home.stats_aria", "Resumen", "Summary"),
-    entry!("home.stat_repos", "Repositorios", "Repositories"),
-    entry!("home.stat_issues", "Issues abiertas", "Open issues"),
-    entry!("home.stat_dirty", "Con cambios", "With changes"),
     entry!("home.stat_review", "En revisión", "In review"),
     entry!(
         "home.gh_needed",
@@ -322,32 +331,6 @@ pub const DICT: &[Entry] = &[
         "Ver commits por publicar de {repo} (↑{n})",
         "Review outgoing commits from {repo} (↑{n})"
     ),
-    entry!(
-        "home.task_memory",
-        "Generar memoria de {repo}",
-        "Build memory for {repo}"
-    ),
-    entry!(
-        "home.memory_title",
-        "Memoria del proyecto",
-        "Project memory"
-    ),
-    entry!(
-        "home.memory_subtitle",
-        "Contexto, arquitectura y decisiones clave por repositorio.",
-        "Context, architecture and key decisions per repository."
-    ),
-    entry!(
-        "home.memory_global",
-        "Indexación global:",
-        "Global indexing:"
-    ),
-    entry!(
-        "home.memory_ready",
-        "{ready} de {total} repos al día",
-        "{ready} of {total} repos up to date"
-    ),
-    entry!("home.memory_open", "Ver memoria", "View memory"),
     entry!(
         "home.prs_subtitle",
         "PRs abiertas en tus repositorios favoritos y recientes.",
@@ -9657,6 +9640,11 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("ssh.new_connection", "Nueva conexión", "New connection"),
     entry!("ssh.clone_remote", "Clonar en remoto", "Clone on remote"),
+    entry!(
+        "ssh.search_connections",
+        "Buscar por conexión, usuario o servidor",
+        "Search by connection, user or host"
+    ),
     entry!("ssh.connections", "Conexiones", "Connections"),
     entry!("ssh.connection", "Conexión", "Connection"),
     entry!(
