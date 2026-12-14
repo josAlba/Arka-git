@@ -139,6 +139,12 @@ fn pull_request(value: &Value) -> PullRequest {
         number: number(value, "number"),
         title: text(value, "title").unwrap_or_default(),
         author: author(value),
+        author_avatar: value.get("author").and_then(|a| {
+            text(a, "avatarUrl")
+                .or_else(|| text(a, "avatar_url"))
+                .or_else(|| a.pointer("/links/avatar/href")?.as_str().map(str::to_owned))
+        }),
+        author_email: value.get("author").and_then(|a| text(a, "email")),
         head_ref: text(value, "headRefName").unwrap_or_default(),
         base_ref: text(value, "baseRefName").unwrap_or_default(),
         is_draft: value
@@ -226,6 +232,12 @@ fn issue(value: &Value) -> Issue {
         number: number(value, "number"),
         title: text(value, "title").unwrap_or_default(),
         author: author(value),
+        author_avatar: value.get("author").and_then(|a| {
+            text(a, "avatarUrl")
+                .or_else(|| text(a, "avatar_url"))
+                .or_else(|| a.pointer("/links/avatar/href")?.as_str().map(str::to_owned))
+        }),
+        author_email: value.get("author").and_then(|a| text(a, "email")),
         url: text(value, "url").unwrap_or_default(),
         updated_at: text(value, "updatedAt").unwrap_or_default(),
         labels: names(value.get("labels"), &["name"]),
@@ -855,5 +867,20 @@ mod tests {
         assert_eq!(check_state("IN_PROGRESS"), "pending");
         assert_eq!(check_state("SKIPPED"), "skipped");
         assert_eq!(check_state("raro"), "neutral");
+    }
+}
+
+#[cfg(test)]
+mod profile_tests {
+    #[test]
+    fn keeps_optional_avatar_and_email_without_inventing_an_address() {
+        let prs = super::parse_pull_requests(r#"[{"author":{"login":"ana","avatarUrl":"https://avatars.githubusercontent.com/u/123","email":"ana@example.org"}}]"#).unwrap();
+        assert_eq!(prs[0].author_email.as_deref(), Some("ana@example.org"));
+        assert_eq!(
+            prs[0].author_avatar.as_deref(),
+            Some("https://avatars.githubusercontent.com/u/123")
+        );
+        let issues = super::parse_issues(r#"[{"author":{"login":"ana"}}]"#).unwrap();
+        assert_eq!(issues[0].author_email, None);
     }
 }

@@ -434,6 +434,8 @@ mod tests {
             number,
             title: format!("PR {number}"),
             author: "ana".into(),
+            author_avatar: None,
+            author_email: None,
             head_ref: "feat".into(),
             base_ref: "main".into(),
             is_draft: draft,

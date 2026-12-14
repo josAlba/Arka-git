@@ -188,6 +188,8 @@ mod tests {
             number: 7,
             title: "t".into(),
             author: "a".into(),
+            author_avatar: None,
+            author_email: None,
             head_ref: "feature/x".into(),
             base_ref: "main".into(),
             is_draft: false,

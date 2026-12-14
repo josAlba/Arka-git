@@ -24,9 +24,13 @@ test.describe('Capturas de Inicio', () => {
     await shot('inicio-terminal');
     await page.locator('.profile-menu-backdrop').click();
     await page.locator('.home-nav').getByRole('button', { name: /^Pull Requests/ }).click();
+    await page.locator('.home-list-main').first().click();
+    await expect(page.locator('.inbox-body')).toBeVisible();
     await shot('inicio-prs');
     const nav = page.locator('.home-nav-list');
     await nav.getByText('Issues').click();
+    await page.locator('.home-list-main').first().click();
+    await expect(page.locator('.inbox-body')).toBeVisible();
     await shot('inicio-issues');
     await nav.getByText('Remotos SSH').click();
     await shot('inicio-ssh');

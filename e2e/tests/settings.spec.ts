@@ -7,7 +7,7 @@ import { historyRows, settings as defaultSettings } from '../helpers/fixtures';
 import { installTauriMock } from '../helpers/tauri-mock';
 
 const GRAVATAR_LABEL =
-  'Usar avatares de Gravatar (envía el hash del email a gravatar.com)';
+  'Mostrar avatares del proveedor y de Gravatar';
 
 /** Abre Ajustes con un documento de settings concreto, sin salir a la red. */
 async function gotoSettings(page: Page, settings: typeof defaultSettings) {

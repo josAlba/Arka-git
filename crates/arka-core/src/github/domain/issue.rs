@@ -10,6 +10,8 @@ pub struct Issue {
     pub number: u32,
     pub title: String,
     pub author: String,
+    pub author_avatar: Option<String>,
+    pub author_email: Option<String>,
     pub url: String,
     pub updated_at: String,
     pub labels: Vec<String>,

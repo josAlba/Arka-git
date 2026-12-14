@@ -171,6 +171,18 @@ pub const DICT: &[Entry] = &[
     entry!("home.nav_dashboard", "Inicio", "Home"),
     entry!("home.nav_repositories", "Repositorios", "Repositories"),
     entry!("home.nav_prs", "Pull Requests", "Pull Requests"),
+    entry!("home.reviewers", "Revisores", "Reviewers"),
+    entry!("home.assignees", "Responsables", "Assignees"),
+    entry!(
+        "home.files_changed",
+        "Archivos modificados",
+        "Files changed"
+    ),
+    entry!(
+        "home.open_source",
+        "Abrir en el proveedor",
+        "Open on provider"
+    ),
     entry!("home.nav_issues", "Issues", "Issues"),
     entry!("home.nav_ai", "Asistente IA", "AI assistant"),
     entry!(
@@ -1902,13 +1914,13 @@ pub const DICT: &[Entry] = &[
     entry!("settings.pull_rebase", "Rebase", "Rebase"),
     entry!(
         "settings.gravatar",
-        "Usar avatares de Gravatar (envía el hash del email a gravatar.com)",
-        "Use Gravatar avatars (sends the email hash to gravatar.com)"
+        "Mostrar avatares del proveedor y de Gravatar",
+        "Show provider and Gravatar avatars"
     ),
     entry!(
         "settings.gravatar_help",
-        "Activado por defecto; puedes desmarcarlo cuando quieras. Arka nunca envía el email: solo el hash MD5 que Gravatar usa para buscar la foto. Si no hay cuenta o falla la red, se muestran las iniciales.",
-        "On by default; you can uncheck it anytime. Arka never sends the email: only the MD5 hash Gravatar uses to find the photo. Without an account or if the network fails, initials are shown."
+        "Arka solicita la foto al proveedor. Si no está disponible y hay correo, envía su hash MD5 a Gravatar. Al desactivar esta opción solo se muestran iniciales.",
+        "Arka requests the profile photo from the provider. If unavailable, it sends the MD5 hash of the email to Gravatar when available. Turn this off to show initials only."
     ),
     entry!(
         "settings.auto_refresh",

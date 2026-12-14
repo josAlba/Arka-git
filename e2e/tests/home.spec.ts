@@ -84,3 +84,46 @@ test.describe('Inicio · dashboard', () => {
     );
   });
 });
+
+test('actividad cuadrada y detalles bajo demanda en ambas bandejas', async ({ page }) => {
+  await installTauriMock(page);
+  await page.goto('/');
+  const nav = page.locator('.home-nav-list');
+  await nav.getByText('Repositorios').click();
+  for (const compact of [false, true]) {
+    if (compact) await page.locator('.view-toggle').click();
+    const cell = page.locator('.mini-heat span').first();
+    await expect(cell).toBeVisible();
+    const box = await cell.boundingBox();
+    expect(box!.width).toBe(box!.height);
+  }
+  for (const section of ['Pull Requests', 'Issues']) {
+    await nav.getByText(section).click();
+    const row = page.locator('.home-list-row').first();
+    await expect(row.locator('.inbox-avatar')).toBeVisible();
+    await expect(row.locator('.inbox-body')).toHaveCount(0);
+    await row.locator('.home-list-main').click();
+    await expect(row.locator('.inbox-body')).toContainText(section === 'Issues' ? 'diccionarios' : 'Árbol de archivos');
+    await row.locator('.home-list-main').press('Enter');
+    await expect(row.locator('.inbox-body')).toHaveCount(0);
+  }
+});
+
+test('si falla la foto usa Gravatar sin enviar el correo y finalmente iniciales', async ({ page }) => {
+  const requests: string[] = [];
+  await page.route(/^https:\/\/(avatars\.githubusercontent\.com|www\.gravatar\.com)\//, async (route) => {
+    requests.push(route.request().url());
+    await route.fulfill({ status: 404, body: '' });
+  });
+  const pr = { ...fixtures.ghPullRequests[0], authorEmail: 'ana@example.org' };
+  await installTauriMock(page, {
+    fixtures: { settings: { ...fixtures.settings, gravatarEnabled: true }, ghPullRequests: [pr] },
+  });
+  await page.goto('/');
+  await page.locator('.home-nav-list').getByText('Pull Requests').click();
+  await expect.poll(() => requests.some(url => url.includes('www.gravatar.com/avatar/'))).toBe(true);
+  expect(requests[0]).toContain('avatars.githubusercontent.com/ana-e2e');
+  expect(requests.join(' ')).not.toContain('ana@example.org');
+  await expect(page.locator('.inbox-avatar img')).toHaveCount(0);
+  await expect(page.locator('.inbox-avatar')).toHaveText('A');
+});

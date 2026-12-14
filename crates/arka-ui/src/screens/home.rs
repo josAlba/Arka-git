@@ -997,8 +997,137 @@ fn InboxSearch(query: RwSignal<String>) -> impl IntoView {
 }
 
 #[component]
-fn PullRequestList(data: HomeData) -> impl IntoView {
+fn InboxAvatar(author: String, images: Vec<String>) -> impl IntoView {
+    let enabled = Store::get().gravatar_enabled;
+    let index = RwSignal::new(0usize);
+    view! {
+        <span class="avatar inbox-avatar" aria-hidden="true">
+            {crate::format::initials(&author)}
+            {move || if enabled.get() { images.get(index.get()).cloned() } else { None }.map(|url| view! {
+                <img class="avatar-img" src=url alt="" loading="lazy" referrerpolicy="no-referrer"
+                    on:error=move |_| index.update(|n| *n += 1) />
+            })}
+        </span>
+    }
+}
+
+struct InboxItem {
+    repo: String,
+    name: String,
+    number: u32,
+    title: String,
+    author: String,
+    images: Vec<String>,
+    url: String,
+    updated: String,
+    labels: Vec<String>,
+    is_pr: bool,
+}
+
+#[component]
+fn InboxDetails(repo: String, number: u32, is_pr: bool) -> impl IntoView {
+    let detail = use_async(move || {
+        let repo = repo.clone();
+        async move {
+            if is_pr {
+                let d = call(arka_contract::GhPullRequest { repo, number }).await?;
+                let stats = format!("{} · +{} −{}", d.changed_files, d.additions, d.deletions);
+                Ok((d.body, d.pull_request.reviewers, Some(stats)))
+            } else {
+                let d = call(arka_contract::GhIssue { repo, number }).await?;
+                Ok((d.body, d.issue.assignees, None))
+            }
+        }
+    });
+    view! {
+        <div class="inbox-details" aria-live="polite">
+            {move || {
+                if detail.loading.get() {
+                    return view! { <span class="dash-skeleton"></span> }.into_any();
+                }
+                if let Some(err) = detail.error.get() {
+                    return view! {
+                        <span>{err.message}</span>
+                        <button class="btn sm" on:click=move |_| detail.reload()>{move || t("common.retry")}</button>
+                    }.into_any();
+                }
+                let Some((body, people, stats)) = detail.data.get() else { return ().into_any() };
+                let names = people.into_iter().map(|name| format!("@{name}")).collect::<Vec<_>>().join(", ");
+                view! {
+                    <p class="inbox-body">{if body.trim().is_empty() { t("github.no_description") } else { body }}</p>
+                    <div class="inbox-facts">
+                        {stats.map(|stats| view! { <span><strong>{move || t("home.files_changed")}</strong> " " {stats}</span> })}
+                        {(!names.is_empty()).then(|| view! { <span><strong>{move || if is_pr {t("home.reviewers")} else {t("home.assignees")}}</strong> " " {names}</span> })}
+                    </div>
+                }.into_any()
+            }}
+        </div>
+    }
+}
+
+#[component]
+fn InboxRow(
+    item: InboxItem,
+    index: usize,
+    #[prop(optional)] children: Option<Children>,
+) -> impl IntoView {
     let store = Store::get();
+    let expanded = RwSignal::new(false);
+    let path = StoredValue::new(item.repo);
+    let number = item.number;
+    let is_pr = item.is_pr;
+    let github = item.url.starts_with("https://github.com/");
+    let open_label = move || {
+        if github {
+            t("home.open_github")
+        } else {
+            t("home.open_source")
+        }
+    };
+    view! {
+        <article class="home-list-row dash-in" class:expanded=move || expanded.get() style=format!("--i: {}", index.min(8))>
+            <div class="inbox-summary">
+                <button class="home-list-main" aria-expanded=move || expanded.get().to_string()
+                    on:click=move |_| expanded.update(|v| *v = !*v)>
+                    <InboxAvatar author=item.author.clone() images=item.images />
+                    <span class="inbox-copy">
+                        <strong class="inbox-title">
+                            <Icon name=if is_pr { "pull-request" } else { "issue" } />
+                            <span class="muted">{format!("#{number}")}</span>
+                            <span>{item.title}</span>
+                        </strong>
+                        <span class="inbox-meta">
+                            <span>{item.name}</span>
+                            <span>{format!("@{}", item.author)}</span>
+                            <span>{relative_time(&item.updated)}</span>
+                        </span>
+                        <span class="inbox-tags">
+                            {children.map(|c| c())}
+                            {item.labels.into_iter().map(|label| view! { <span class="badge">{label}</span> }).collect_view()}
+                        </span>
+                    </span>
+                    <span class="inbox-toggle"><Icon name="chevron-down" /></span>
+                </button>
+                <button class="icon-btn" title=open_label aria-label=open_label
+                    on:click=move |_| {
+                        let url = item.url.clone();
+                        spawn(async move { let _ = call(OpenExternal { url }).await; });
+                    }>
+                    <Icon name="external" />
+                </button>
+            </div>
+            <Show when=move || expanded.get()>
+                <InboxDetails repo=path.get_value() number=number is_pr=is_pr />
+                <button class="dash-link inbox-repo" on:click=move |_| store.open_repo_view(&path.get_value(), RepoView::GitHub)>
+                    {move || t("home.resume_open")} <Icon name="chevron-right" />
+                </button>
+            </Show>
+        </article>
+    }
+}
+
+#[component]
+fn PullRequestList(data: HomeData) -> impl IntoView {
     let query = RwSignal::new(String::new());
     view! {
         <div class="home-list">
@@ -1030,36 +1159,33 @@ fn PullRequestList(data: HomeData) -> impl IntoView {
                 prs.into_iter()
                     .enumerate()
                     .map(|(i, p)| {
-                        let path = p.repo_path.clone();
-                        let url = p.pr.url.clone();
-                        let state = dashboard::check_state(&p.pr.checks);
+                        let record = p.pr;
+                        let images = crate::gravatar::profile_images(&record.url, &record.author, record.author_avatar.as_deref(), record.author_email.as_deref());
+                        let needs_review = dashboard::needs_review(&record);
+                        let state = dashboard::check_state(&record.checks);
+                        let status = move || match state {
+                            CheckState::Passing => t("github.checks_ok"),
+                            CheckState::Failing => t("github.checks_failed"),
+                            CheckState::Pending => t("github.checks_running"),
+                            CheckState::None => t("github.checks_none"),
+                        };
+                        let ratio = format!("{}/{}", record.checks.passed, record.checks.total);
+                        let branches = format!("{} → {}", record.head_ref, record.base_ref);
+                        let item = InboxItem {
+                            repo: p.repo_path, name: p.repo_name, number: record.number,
+                            title: record.title, author: record.author, images, url: record.url,
+                            updated: record.updated_at, labels: record.labels, is_pr: true,
+                        };
                         view! {
-                            <div class="home-list-row dash-in" style=format!("--i: {}", i.min(12))>
-                                <span class="dash-pr-icon"><Icon name="pull-request" /></span>
-                                <button class="home-list-main" on:click=move |_| store.open_repo_view(&path, RepoView::GitHub)>
-                                    <strong class="ellipsis">{format!("#{} · {}", p.pr.number, p.pr.title)}</strong>
-                                    <span class="muted ellipsis">
-                                        {format!("{} · {} → {} · @{} · {}", p.repo_name, p.pr.head_ref, p.pr.base_ref, p.pr.author, relative_time(&p.pr.updated_at))}
-                                    </span>
-                                </button>
-                                {p.pr.is_draft.then(|| view! { <span class="badge">{move || t("home.draft")}</span> })}
-                                {dashboard::needs_review(&p.pr).then(|| view! { <span class="badge warn">{move || t("home.stat_review")}</span> })}
-                                <span class=format!("dash-check {}", state.class())>
-                                    {match state {
-                                        CheckState::Passing => view! { <Icon name="check" /> }.into_any(),
-                                        CheckState::Failing => view! { <Icon name="close" /> }.into_any(),
-                                        CheckState::Pending => view! { <Icon name="eye" /> }.into_any(),
-                                        CheckState::None => view! { <Icon name="minus" /> }.into_any(),
-                                    }}
+                            <InboxRow item=item index=i>
+                                <span class="inbox-branches"><Icon name="branch" /> {branches}</span>
+                                {record.is_draft.then(|| view! { <span class="badge">{move || t("home.draft")}</span> })}
+                                {needs_review.then(|| view! { <span class="badge warn">{move || t("home.stat_review")}</span> })}
+                                <span class=format!("badge inbox-check {}", state.class())>
+                                    {status}
+                                    {(record.checks.total > 0).then(|| format!(" {ratio}"))}
                                 </span>
-                                <button class="icon-btn" title=move || t("home.open_github") aria-label=move || t("home.open_github")
-                                    on:click=move |_| {
-                                        let url = url.clone();
-                                        spawn(async move { let _ = call(OpenExternal { url }).await; });
-                                    }>
-                                    <Icon name="external" />
-                                </button>
-                            </div>
+                            </InboxRow>
                         }
                     })
                     .collect_view()
@@ -1071,7 +1197,6 @@ fn PullRequestList(data: HomeData) -> impl IntoView {
 
 #[component]
 fn IssueList(data: HomeData) -> impl IntoView {
-    let store = Store::get();
     let query = RwSignal::new(String::new());
     view! {
         <div class="home-list">
@@ -1104,27 +1229,14 @@ fn IssueList(data: HomeData) -> impl IntoView {
                     .into_iter()
                     .enumerate()
                     .map(|(i, it)| {
-                        let path = it.repo_path.clone();
-                        let url = it.issue.url.clone();
-                        view! {
-                            <div class="home-list-row dash-in" style=format!("--i: {}", i.min(12))>
-                                <span class="dash-issue-icon"><Icon name="issue" /></span>
-                                <button class="home-list-main" on:click=move |_| store.open_repo_view(&path, RepoView::GitHub)>
-                                    <strong class="ellipsis">{format!("#{} · {}", it.issue.number, it.issue.title)}</strong>
-                                    <span class="muted ellipsis">
-                                        {format!("{} · @{} · {}", it.repo_name, it.issue.author, relative_time(&it.issue.updated_at))}
-                                    </span>
-                                </button>
-                                {it.issue.labels.iter().take(3).map(|l| view! { <span class="badge">{l.clone()}</span> }).collect_view()}
-                                <button class="icon-btn" title=move || t("home.open_github") aria-label=move || t("home.open_github")
-                                    on:click=move |_| {
-                                        let url = url.clone();
-                                        spawn(async move { let _ = call(OpenExternal { url }).await; });
-                                    }>
-                                    <Icon name="external" />
-                                </button>
-                            </div>
-                        }
+                        let record = it.issue;
+                        let images = crate::gravatar::profile_images(&record.url, &record.author, record.author_avatar.as_deref(), record.author_email.as_deref());
+                        let item = InboxItem {
+                            repo: it.repo_path, name: it.repo_name, number: record.number,
+                            title: record.title, author: record.author, images, url: record.url,
+                            updated: record.updated_at, labels: record.labels, is_pr: false,
+                        };
+                        view! { <InboxRow item=item index=i /> }
                     })
                     .collect_view()
                     .into_any()

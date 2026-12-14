@@ -1456,13 +1456,18 @@ select {
   color: var(--fg-2);
 }
 .mini-heat {
+  --heat-size: 10px;
   display: grid;
-  grid-template-columns: repeat(12, 1fr);
+  grid-template-columns: repeat(12, var(--heat-size));
+  grid-template-rows: repeat(7, var(--heat-size));
   grid-auto-flow: column;
-  grid-template-rows: repeat(7, 7px);
-  gap: 2px;
+  gap: 3px;
+  justify-content: center;
+  align-self: center;
+  margin-block: 4px;
 }
 .mini-heat span {
+  aspect-ratio: 1;
   border-radius: 2px;
 }
 
@@ -11921,18 +11926,19 @@ button.mm-chip:hover {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 40px;
-  margin: 0 0 12px;
-  border: none;
-  border-radius: 10px;
-  background: #6641d8;
-  color: white;
-  font-weight: 600;
+  min-height: 36px;
+  margin: 0 2px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--border));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+  color: var(--fg-0);
+  font-weight: 500;
   cursor: pointer;
-  transition: background var(--transition), transform var(--transition);
+  transition: background var(--transition), border-color var(--transition);
 }
-.home-add:hover { background: #7450e2; }
-.home-add:active { transform: scale(.98); }
+.home-add .icon { color: var(--accent); }
+.home-add:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); border-color: var(--accent); }
+.home-add:active { background: var(--bg-3); }
 .home-status {
   display: flex;
   flex-direction: column;
@@ -12674,35 +12680,68 @@ button.mm-chip:hover {
   margin: 0 0 18px;
 }
 .home-list-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 8px;
-  padding: 10px 12px;
+  margin-bottom: 12px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--bg-1);
-  transition: transform var(--dur-1) var(--ease-out), border-color var(--transition);
+  transition: border-color var(--transition);
 }
-.home-list-row:hover {
-  transform: translateX(3px);
-  border-color: var(--accent);
+.home-list-row:hover, .home-list-row.expanded {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
 }
+.inbox-summary { display: flex; padding-right: 14px; align-items: center; gap: 8px; }
 .home-list-main {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
   flex: 1;
   min-width: 0;
-  padding: 0;
+  padding: 18px 8px 18px 18px;
   border: 0;
-  background: none;
+  border-radius: 12px;
+  background: transparent;
+  cursor: pointer;
   color: var(--fg-0);
   text-align: left;
-  cursor: pointer;
-  font-size: var(--font-sm);
 }
-.home-list-main strong {
-  font-size: var(--font-md);
+.inbox-copy { display: grid; min-width: 0; gap: 8px; overflow-wrap: anywhere; }
+.inbox-title, .inbox-meta, .inbox-tags, .inbox-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.inbox-title { font-size: var(--font-lg); }
+.inbox-title > .icon, .inbox-meta > :first-child { color: var(--accent); }
+.inbox-meta, .inbox-facts { color: var(--fg-1); font-size: var(--font-sm); }
+.inbox-meta > :first-child { font-weight: 600; }
+.inbox-avatar.avatar {
+  width: 40px;
+  height: 40px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-1));
+  font-size: var(--font-lg);
+  align-self: start;
+}
+.inbox-tags:empty { display: none; }
+.inbox-tags .badge { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.inbox-branches { font-size: var(--font-sm); color: var(--fg-1); }
+.inbox-check.ok { color: var(--ok); }
+.inbox-check.pending { color: var(--warn); }
+.inbox-check.danger { color: var(--danger); }
+.inbox-toggle { display: flex; color: var(--fg-2); transition: transform var(--transition); }
+.expanded .inbox-toggle { transform: rotate(180deg); color: var(--accent); }
+.inbox-details { margin: 0 20px; padding: 16px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.inbox-body { margin: 0; white-space: pre-wrap; line-height: 1.65; max-width: 80ch; max-height: 16em; overflow: auto; }
+.inbox-facts:not(:empty) { margin-top: 14px; gap: 16px; }
+.inbox-repo { margin: 0 20px 16px; }
+@media (prefers-reduced-motion: no-preference) {
+  .inbox-details { animation: dash-rise var(--dur-2) var(--ease-out); }
+}
+@media (max-width: 760px) {
+  .home-list-main { gap: 8px; padding: 12px 0 12px 10px; }
+  .inbox-avatar.avatar { width: 30px; height: 30px; }
 }
 .badge.warn {
   background: color-mix(in srgb, var(--warn) 20%, transparent);
@@ -18990,19 +19029,6 @@ button.sig-badge:focus-visible {
 }
 .inbox-search input { flex: 1; min-width: 0; color: var(--fg-0); background: transparent; border: 0; }
 .inbox-search:focus-within { border-color: var(--accent); }
-.home-list-row {
-  margin: 0;
-  padding: 16px 10px;
-  background: transparent;
-  border: none;
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
-}
-.home-list-row:hover { background: var(--bg-hover); transform: none; }
-.home-list-row .badge { max-width: 14%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.home-list-main { gap: 5px; }
-.home-list-main > * { max-width: 100%; }
-.home-list-main:hover strong { color: var(--accent); }
 .home .projects-head { padding-bottom: 18px; border-bottom: 1px solid var(--border); }
 .home .project-card, .home .ssh-card { padding: 18px; gap: 14px; border-radius: 14px; box-shadow: none; }
 .home .project-card:hover, .home .ssh-card:hover { border-color: var(--accent); }
@@ -19017,7 +19043,16 @@ button.sig-badge:focus-visible {
 }
 .home .compact .project-card:hover { background: var(--bg-hover); }
 @media (min-width: 1200px) {
-  .home .compact .project-card { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); align-items: center; }
+  .home .compact .project-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(220px, .7fr);
+    gap: 8px 22px;
+    align-items: center;
+  }
+  .home .compact .card-head, .home .compact .card-commit { grid-column: 1; }
+  .home .compact .mini-heat { --heat-size: 8px; grid-column: 2; grid-row: 1 / span 2; gap: 2px; }
+  .home .compact .card-badges { grid-column: 3; grid-row: 1; }
+  .home .compact .card-actions { grid-column: 3; grid-row: 2; }
   .home .compact .card-actions { margin: 0; border: 0; flex-wrap: wrap; }
 }
 .home .ssh-section h2 { font-size: var(--font-lg); margin-bottom: 14px; }
