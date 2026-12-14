@@ -8,6 +8,7 @@ pub mod active_worktree;
 pub mod add_repo_flow;
 pub mod ai_setup;
 pub mod archive_notes;
+pub mod assistant_findings;
 pub mod assistant_state;
 pub mod autofetch;
 pub mod binary_diff;

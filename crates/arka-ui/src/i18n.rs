@@ -1326,36 +1326,6 @@ pub const DICT: &[Entry] = &[
         "Explain with AI"
     ),
     entry!(
-        "graph.explanation",
-        "Explicación del commit con IA",
-        "AI commit explanation"
-    ),
-    entry!(
-        "graph.explanation_title",
-        "Explicación con IA",
-        "AI explanation"
-    ),
-    entry!(
-        "graph.explanation_stop",
-        "Detener la explicación",
-        "Stop the explanation"
-    ),
-    entry!(
-        "graph.explanation_regenerate",
-        "Regenerar la explicación",
-        "Regenerate the explanation"
-    ),
-    entry!(
-        "graph.explanation_analyzing",
-        "Analizando el commit…",
-        "Analyzing the commit…"
-    ),
-    entry!(
-        "graph.explanation_none",
-        "Sin explicación.",
-        "No explanation."
-    ),
-    entry!(
         "graph.panel_hide",
         "Ocultar el panel de archivos",
         "Hide the files panel"
@@ -2901,11 +2871,6 @@ pub const DICT: &[Entry] = &[
         "Clear all filters"
     ),
     entry!("graph.clear_filters", "Limpiar filtros", "Clear filters"),
-    entry!(
-        "graph.explain_failed",
-        "La IA no pudo explicar el commit",
-        "The AI could not explain the commit"
-    ),
     entry!(
         "graph.checkout_done",
         "Cambiado a este commit",
@@ -14383,6 +14348,101 @@ pub const DICT: &[Entry] = &[
         "repo.branch_wt_failed",
         "No se pudo crear la rama en un worktree",
         "Could not create the branch in a worktree"
+    ),
+    entry!(
+        "assistant.explain_commit_request",
+        "Explica el commit `{hash}`",
+        "Explain commit `{hash}`"
+    ),
+    entry!(
+        "assistant.rewind",
+        "Volver a este punto",
+        "Rewind to here"
+    ),
+    entry!(
+        "assistant.rewind_hint",
+        "Quita los mensajes posteriores a esta respuesta",
+        "Removes the messages after this answer"
+    ),
+    entry!(
+        "assistant.regenerate",
+        "Rehacer la respuesta",
+        "Regenerate answer"
+    ),
+    entry!(
+        "assistant.tokens_estimate",
+        "≈ {in} entrada · {out} salida",
+        "≈ {in} in · {out} out"
+    ),
+    entry!(
+        "assistant.tokens_estimate_hint",
+        "Tokens estimados: el proveedor no informa del uso real ni del coste",
+        "Estimated tokens: the provider does not report real usage or cost"
+    ),
+    entry!(
+        "assistant.may_be_wrong",
+        "La IA puede equivocarse: revisa lo importante.",
+        "AI can make mistakes: double-check what matters."
+    ),
+    entry!(
+        "assistant.findings_title",
+        "Hallazgos",
+        "Findings"
+    ),
+    entry!(
+        "assistant.findings_bugs",
+        "Bugs",
+        "Bugs"
+    ),
+    entry!(
+        "assistant.findings_risks",
+        "Posibles fallos",
+        "Possible failures"
+    ),
+    entry!(
+        "assistant.findings_strengths",
+        "Puntos fuertes",
+        "Strengths"
+    ),
+    entry!(
+        "assistant.findings_suggestions",
+        "Sugerencias",
+        "Suggestions"
+    ),
+    entry!(
+        "assistant.findings_count",
+        "{n} hallazgos",
+        "{n} findings"
+    ),
+    entry!(
+        "assistant.findings_expand",
+        "Expandir hallazgos",
+        "Expand findings"
+    ),
+    entry!(
+        "assistant.findings_restore",
+        "Volver al tamaño anterior",
+        "Restore size"
+    ),
+    entry!(
+        "assistant.findings_close",
+        "Cerrar hallazgos",
+        "Close findings"
+    ),
+    entry!(
+        "assistant.findings_show",
+        "Hallazgos ({n})",
+        "Findings ({n})"
+    ),
+    entry!(
+        "assistant.findings_resize",
+        "Redimensionar la columna de hallazgos",
+        "Resize the findings column"
+    ),
+    entry!(
+        "assistant.findings_copy_place",
+        "Copiar archivo y línea",
+        "Copy file and line"
     ),
 ];
 

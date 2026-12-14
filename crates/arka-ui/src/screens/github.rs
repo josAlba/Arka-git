@@ -23,7 +23,7 @@ use crate::format::{basename, branch_name_problem, issue_branch_name};
 use crate::i18n::{t, tf, tp, tpf, ts};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
-use crate::markdown::{Block, Inline, parse_blocks, parse_inline};
+use crate::markdown::{Align, Block, Inline, parse_blocks, parse_inline};
 use crate::review::pr_target;
 use crate::store::Store;
 use crate::util::{copy_to_clipboard, format_date, relative_time, spawn, use_async};
@@ -167,6 +167,7 @@ pub(crate) fn inline_nodes(text: &str) -> AnyView {
             Inline::Code(text) => view! { <code class="gh-md-code">{text}</code> }.into_any(),
             Inline::Strong(text) => view! { <strong>{text}</strong> }.into_any(),
             Inline::Emphasis(text) => view! { <em>{text}</em> }.into_any(),
+            Inline::Break => view! { <br /> }.into_any(),
             Inline::Link { text, url } => {
                 let title = url.clone();
                 view! {
@@ -184,6 +185,41 @@ pub(crate) fn inline_nodes(text: &str) -> AnyView {
         })
         .collect();
     parts.into_any()
+}
+
+/// #392: tabla Markdown con scroll horizontal propio (no estira el panel que la contiene).
+pub(crate) fn table_view(header: Vec<String>, align: Vec<Align>, rows: Vec<Vec<String>>) -> AnyView {
+    let style = move |i: usize| match align.get(i).copied().unwrap_or(Align::None) {
+        Align::None => None,
+        Align::Left => Some("text-align: left"),
+        Align::Center => Some("text-align: center"),
+        Align::Right => Some("text-align: right"),
+    };
+    let head: Vec<AnyView> = header
+        .iter()
+        .enumerate()
+        .map(|(i, cell)| view! { <th scope="col" style=style(i)>{inline_nodes(cell)}</th> }.into_any())
+        .collect();
+    let body: Vec<AnyView> = rows
+        .iter()
+        .map(|row| {
+            let cells: Vec<AnyView> = row
+                .iter()
+                .enumerate()
+                .map(|(i, cell)| view! { <td style=style(i)>{inline_nodes(cell)}</td> }.into_any())
+                .collect();
+            view! { <tr>{cells}</tr> }.into_any()
+        })
+        .collect();
+    view! {
+        <div class="md-table-wrap" tabindex="0">
+            <table class="md-table">
+                <thead><tr>{head}</tr></thead>
+                <tbody>{body}</tbody>
+            </table>
+        </div>
+    }
+    .into_any()
 }
 
 fn block_view(block: Block) -> AnyView {
@@ -211,6 +247,12 @@ fn block_view(block: Block) -> AnyView {
         Block::Quote(text) => {
             view! { <blockquote class="gh-md-quote">{inline_nodes(&text)}</blockquote> }.into_any()
         }
+        Block::Table {
+            header,
+            align,
+            rows,
+        } => table_view(header, align, rows),
+        Block::Rule => view! { <hr class="md-rule" /> }.into_any(),
     }
 }
 

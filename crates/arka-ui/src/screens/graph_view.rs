@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::branch_reveal::{RevealMiss, RevealStep, reveal_miss, reveal_step, should_arm_reveal};
 use arka_contract::{
-    Checkout, CommitDetailDto, Discard, ErrorDto, ExplainCommit, FilterChipDto, FilterKey,
+    Checkout, CommitDetailDto, Discard, ErrorDto, FilterChipDto, FilterKey,
     GRAPH_SCALE_MAX, GRAPH_SCALE_MIN, GetSettings, GraphAuthorModeDto, GraphColumnsDto,
     GraphRowDto, HistoryFilterDto, MergeStrategyDto, MergesFilter, RefKind, SettingsPatch,
     SignatureDto, StashDto, StatusDto, Unstage, UpdateSettings, VcAuthors, VcBranches,
@@ -22,7 +22,6 @@ use crate::components::commit_notes::CommitNotes;
 use crate::components::file_stage_view::FileStage;
 use crate::components::graph_focus_modal::GraphFocusModal;
 use crate::components::improvements_panel::ImprovementsDialog;
-use crate::components::model_switcher::ModelSwitcher;
 use crate::components::signature::CommitSignature;
 use crate::components::ui::{
     Avatar, CommandPreview, Dialog, Empty, ErrorState, PanelClose, Splitter,
@@ -40,10 +39,9 @@ use crate::history_layout::{
 };
 use crate::i18n::{t, tf, tp};
 use crate::icons::Icon;
-use crate::ipc::{Cancel, call, stream};
+use crate::ipc::call;
 use crate::panels;
 use crate::screens::branch_pair_flow::{BranchPairFlow, PairMode};
-use crate::screens::github::MarkdownBody;
 use crate::screens::graph_multi::{MultiSelectionMenu, MultiSelectionPanel};
 use crate::screens::stash_tags::{StashActionsBar, StashCreateDialog};
 use crate::screens::wizards::merge::MergeWizard;
@@ -370,6 +368,8 @@ fn FilterBar(
 #[component]
 fn CommitDetail(
     repo: String,
+    /// #392: repo base de la pestaña, dueño del panel del asistente.
+    panel_repo: String,
     #[prop(into)] hash: Signal<String>,
     /// X de la cabecera: oculta el panel derecho del Historial.
     #[prop(into)]
@@ -388,56 +388,16 @@ fn CommitDetail(
     let detail = RwSignal::new(None::<CommitDetailDto>);
     let loading = RwSignal::new(true);
     let repo = StoredValue::new(repo);
-    let explanation = RwSignal::new(None::<String>);
-    let explaining = RwSignal::new(false);
-    let ai_cancel = StoredValue::new(None::<Cancel>);
     let detail_seq = StoredValue::new(0u64);
     let diff_seq = StoredValue::new(0u64);
+    // #392: «Explicar con IA» abre el asistente y le pide la explicación (se puede seguir
+    // preguntando allí); la respuesta ya no se vuelca en este panel estrecho.
+    let panel_repo = StoredValue::new(panel_repo);
     let explain = Callback::new(move |()| {
-        if explaining.get_untracked() {
-            return;
-        }
-        explaining.set(true);
-        explanation.set(Some(String::new()));
-        let (fut, cancel) = stream(
-            ExplainCommit {
-                repo: repo.get_value(),
-                hash: hash.get_untracked(),
-            },
-            move |chunk| {
-                explanation.try_update(|text| {
-                    if let Some(text) = text {
-                        text.push_str(&chunk);
-                    }
-                });
-            },
-        );
-        ai_cancel.set_value(Some(cancel));
-        spawn(async move {
-            let result = fut.await;
-            explaining.try_set(false);
-            ai_cancel.set_value(None);
-            match result {
-                Ok(text) => {
-                    explanation.try_set(Some(text));
-                }
-                Err(e) if e.code == "ai.not-configured" => {
-                    explanation.try_set(None);
-                    store.set_ai_wizard(true);
-                }
-                Err(e) if e.code == "ai.cancelled" => {
-                    if explanation
-                        .with(|text| text.as_deref().unwrap_or_default().trim().is_empty())
-                    {
-                        explanation.try_set(None);
-                    }
-                }
-                Err(e) => {
-                    explanation.try_set(None);
-                    store.report(&e, &t("graph.explain_failed"));
-                }
-            }
-        });
+        let full = detail
+            .with_untracked(|d| d.as_ref().map(|d| d.hash.clone()))
+            .unwrap_or_else(|| hash.get_untracked());
+        store.explain_in_assistant(&repo.get_value(), &panel_repo.get_value(), full);
     });
     // #94: al cambiar de commit se limpia la selección y el selector de padre.
     Effect::new(move |_| {
@@ -445,7 +405,6 @@ fn CommitDetail(
         file.set(None);
         diff.set(None);
         parent.set(None);
-        explanation.set(None);
     });
     // #94: el detalle se recarga al cambiar el commit o el padre elegido en un merge.
     Effect::new(move |_| {
@@ -613,7 +572,6 @@ fn CommitDetail(
                         </button>
                         {parent_nav}
                         <span class="grow"></span>
-                        <ModelSwitcher compact=true disabled=Signal::derive(move || explaining.get()) />
                         <button
                             class="btn ai sm commit-ai-trigger"
                             aria-label=move || t("graph.explain_ai")
@@ -640,82 +598,6 @@ fn CommitDetail(
                 </section>
                 <CommitSignature repo=repo.get_value() hash=hash />
                 <CommitNotes repo=repo.get_value() hash=hash />
-                {move || {
-                    (explaining.get() || explanation.with(Option::is_some))
-                        .then(|| {
-                            view! {
-                            <section
-                                class="commit-ai"
-                                aria-label=move || t("graph.explanation")
-                                aria-live="polite"
-                            >
-                                <div class="commit-ai-head">
-                                    <span class="icon"><Icon name="sparkle" /></span>
-                                    <strong>{move || t("graph.explanation_title")}</strong>
-                                    <span class="grow"></span>
-                                    {if explaining.get() {
-                                        view! {
-                                            <button
-                                                class="btn sm"
-                                                aria-label=move || t("graph.explanation_stop")
-                                                on:click=move |_| {
-                                                    if let Some(cancel) = ai_cancel.get_value() {
-                                                        cancel.cancel();
-                                                    }
-                                                }
-                                            >
-                                                <span class="spinner"></span>
-                                                {move || format!(" {}", t("common.stop"))}
-                                            </button>
-                                        }
-                                            .into_any()
-                                    } else {
-                                        view! {
-                                            <button
-                                                class="btn ghost sm"
-                                                aria-label=move || t("graph.explanation_regenerate")
-                                                on:click=move |_| explain.run(())
-                                            >
-                                                <span class="icon"><Icon name="refresh" /></span>
-                                                {move || format!(" {}", t("common.generate"))}
-                                            </button>
-                                        }
-                                            .into_any()
-                                    }}
-                                </div>
-                                {move || {
-                                    let text = explanation.get().unwrap_or_default();
-                                    if text.trim().is_empty() {
-                                        view! {
-                                            <p class="muted commit-ai-note">
-                                                {if explaining.get() {
-                                                    t("graph.explanation_analyzing")
-                                                } else {
-                                                    t("graph.explanation_none")
-                                                }}
-                                            </p>
-                                        }
-                                            .into_any()
-                                    } else {
-                                        view! {
-                                            <div class="commit-ai-body">
-                                                <MarkdownBody body=text.clone() />
-                                                {explaining
-                                                    .get()
-                                                    .then(|| {
-                                                        view! {
-                                                            <span class="assistant-cursor" aria-hidden="true"></span>
-                                                        }
-                                                    })}
-                                            </div>
-                                        }
-                                            .into_any()
-                                    }
-                                }}
-                            </section>
-                        }
-                    })
-                }}
                 <section class="commit-files-section">
                     <div class="row" style="margin-bottom: 6px">
                         <strong class="grow">{d.files.len()} " archivos"</strong>
@@ -2322,6 +2204,7 @@ pub fn GraphView(
                                 <CommitDetail
                                     top=stash_bar
                                     repo=path.get_value()
+                                    panel_repo=base.get_value()
                                     hash=Signal::derive(move || hash.clone())
                                     on_close=close_panel
                                     file=stage_file

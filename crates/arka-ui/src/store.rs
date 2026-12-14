@@ -177,6 +177,8 @@ struct RepoArc {
     compare_request: ArcRwSignal<Option<CompareRequest>>,
     /// F-30: adjunto que otra vista pide añadir al asistente.
     assistant_attachment: ArcRwSignal<Option<ChatAttachmentDto>>,
+    /// #392: hash del commit que «Explicar con IA» pide explicar en el asistente.
+    assistant_explain: ArcRwSignal<Option<String>>,
     /// F-33: revisión pedida desde la pestaña GitHub o la barra lateral.
     review_request: ArcRwSignal<Option<ReviewTargetDto>>,
     /// F-08.1: último fetch (manual o automático) para el indicador y el temporizador.
@@ -227,6 +229,7 @@ impl RepoArc {
             changes_focus: ArcRwSignal::new(None),
             compare_request: ArcRwSignal::new(None),
             assistant_attachment: ArcRwSignal::new(None),
+            assistant_explain: ArcRwSignal::new(None),
             review_request: ArcRwSignal::new(None),
             fetch_state: ArcRwSignal::new(FetchState::default()),
             network_busy: ArcRwSignal::new(false),
@@ -1246,6 +1249,17 @@ impl Store {
     /// F-30: adjunta un contexto al asistente de `repo` y abre su panel (`panel_repo`).
     pub fn attach_to_assistant(&self, repo: &str, panel_repo: &str, attachment: ChatAttachmentDto) {
         self.arc(repo).assistant_attachment.set(Some(attachment));
+        self.arc(panel_repo).assistant_open.set(true);
+    }
+
+    /// #392: commit pendiente de explicar en el asistente de `repo` (ruta activa).
+    pub fn assistant_explain(&self, repo: &str) -> RwSignal<Option<String>> {
+        RwSignal::from(self.arc(repo).assistant_explain)
+    }
+
+    /// #392: «Explicar con IA» abre el asistente (`panel_repo`) y le pide explicar `hash`.
+    pub fn explain_in_assistant(&self, repo: &str, panel_repo: &str, hash: String) {
+        self.arc(repo).assistant_explain.set(Some(hash));
         self.arc(panel_repo).assistant_open.set(true);
     }
 

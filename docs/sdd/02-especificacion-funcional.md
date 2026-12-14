@@ -598,7 +598,15 @@ Escenario: Generar título y descripción
   Y el campo Descripción se rellena con el detalle de los cambios
   Y no se hace commit hasta que pulso "Commit"
 ```
-- **F-12.3** Explicar commit/diff en lenguaje llano.
+- **F-12.3** Explicar commit/diff en lenguaje llano. Desde el detalle del commit, «Explicar con IA» abre el
+  asistente (F-12.7), adjunta el commit y envía la petición. La respuesta separa la prosa de los **hallazgos
+  estructurados**: bugs, posibles fallos, puntos fuertes y sugerencias, cada uno con título, detalle y
+  archivo:línea opcionales. El modelo los emite en un bloque `arka-findings` que se valida y se quita del texto
+  visible. Los hallazgos ocupan una columna derecha que se puede cerrar, expandir y redimensionar, y que recuerda su
+  ancho. Se pliega debajo de la conversación en paneles estrechos. Cada respuesta tiene copiar, volver a este punto
+  y rehacer. Muestra el modelo y los tokens **estimados**: el coste real queda pendiente porque los proveedores no
+  informan del uso. El selector de modelo está junto al botón de enviar. El Markdown admite tablas, separadores y
+  saltos de línea forzados.
 - **F-12.4** Generar título y descripción de PR a partir de los commits de la rama.
 - **F-12.5** Sugerir resolución de conflicto.
 - **F-12.7** **Chat con la IA** (panel lateral "✨ Asistente", `Ctrl/Cmd+I`): conversación en streaming sobre el repo

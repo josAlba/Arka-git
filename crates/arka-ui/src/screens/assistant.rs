@@ -8,7 +8,8 @@ use std::time::Duration;
 use arka_contract::{
     AgentModeDto, AgentProgressDto, AgentRun, AgentStepDto, AgentStepStatusDto, AiSettings, Chat,
     ChatAttachmentDto, ChatAttachmentKind, ChatContextPreview, ChatConversationSummaryDto,
-    ChatHistoryDelete, ChatHistoryGet, ChatHistoryList, ChatHistorySave, ChatMessageDto,
+    ChatHistoryDelete, ChatHistoryGet, ChatHistoryList, ChatHistorySave, ChatIntentDto, ChatMessageDto,
+    FindingKindDto,
     ChatPreviewDto, ChatPromptDto, ChatPrompts, ChatRole, Checkout, CurrentIdentity,
     DeleteChatPrompt, ErrorDto, Fetch, Pull, Push, RenderChatPrompt, SaveChatPrompt, SaveMarkdown,
     Stash, VcBranches,
@@ -18,6 +19,11 @@ use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
 use crate::ai_setup::active_provider_label;
+use crate::assistant_findings::{
+    FINDINGS_WIDTH_KEY, FINDINGS_WIDTH_MAX, FINDINGS_WIDTH_MIN, clamp_width, group_findings,
+    kind_style, latest_findings, location, parse_width, regenerate_from, rewind_to,
+    visible_answer,
+};
 use crate::assistant_state::{
     ComposerMode, LivePhase, LiveRun, StepKind, Suggestion, UsageLevel, context_usage,
     format_elapsed, format_tokens, short_target, status_class, step_files, summarize,
@@ -109,6 +115,12 @@ fn md_block(block: Block) -> AnyView {
         .into_any(),
         Block::Quote(text) => view! { <blockquote>{inline_nodes(&text)}</blockquote> }.into_any(),
         Block::Code { text, .. } => view! { <pre class="assistant-md-pre"><code>{text}</code></pre> }.into_any(),
+        Block::Table {
+            header,
+            align,
+            rows,
+        } => super::github::table_view(header, align, rows),
+        Block::Rule => view! { <hr class="md-rule" /> }.into_any(),
     }
 }
 
@@ -371,9 +383,19 @@ fn Bubble(
     #[prop(default = Vec::new())]
     steps: Vec<AgentStepDto>,
     #[prop(optional, into)] on_open_file: Option<Callback<String>>,
+    /// #392: volver a este punto de la conversación.
+    #[prop(default = None)]
+    on_rewind: Option<Callback<()>>,
+    /// #392: regenerar esta respuesta.
+    #[prop(default = None)]
+    on_regenerate: Option<Callback<()>>,
+    /// #392: tokens estimados de entrada y salida (el proveedor no informa del uso real).
+    #[prop(default = None)]
+    tokens: Option<(u64, u64)>,
 ) -> impl IntoView {
     let user = role == ChatRole::User;
     let store = Store::get();
+    let model_meta = model.clone();
     let avatar = if user {
         let (name, email) = me.unwrap_or_else(|| (t("assistant.you"), None));
         view! { <Avatar name=name email=email.unwrap_or_default() size=24 /> }.into_any()
@@ -400,7 +422,11 @@ fn Bubble(
                         view! { <AgentTrace steps=steps on_open_file=open_file /> }
                     })}
                 {move || {
-                    view! { <MessageContent text=content.get() on_action=on_action markdown=!user /> }
+                    // #392: el bloque de hallazgos (JSON) nunca se pinta, ni durante el streaming.
+                    let text = content.with(|c| {
+                        if user { c.clone() } else { visible_answer(c).to_string() }
+                    });
+                    view! { <MessageContent text=text on_action=on_action markdown=!user /> }
                 }}
                 {streaming.then(|| view! { <span class="assistant-cursor" aria-hidden="true"></span> })}
                 {(!user && !streaming)
@@ -419,6 +445,40 @@ fn Bubble(
                                 >
                                     <Icon name="copy" />
                                 </button>
+                                {on_rewind.map(|cb| view! {
+                                    <button
+                                        type="button"
+                                        class="icon-btn"
+                                        aria-label=move || t("assistant.rewind")
+                                        title=move || t("assistant.rewind_hint")
+                                        on:click=move |_| cb.run(())
+                                    >
+                                        <Icon name="rotate-ccw" />
+                                    </button>
+                                })}
+                                {on_regenerate.map(|cb| view! {
+                                    <button
+                                        type="button"
+                                        class="icon-btn"
+                                        aria-label=move || t("assistant.regenerate")
+                                        title=move || t("assistant.regenerate")
+                                        on:click=move |_| cb.run(())
+                                    >
+                                        <Icon name="refresh" />
+                                    </button>
+                                })}
+                                <span class="assistant-msg-meta">
+                                    {model_meta.clone().map(|m| view! { <span class="mono">{m}</span> })}
+                                    {tokens.map(|(i, o)| {
+                                        let label = tf(
+                                            "assistant.tokens_estimate",
+                                            &[("in", format_tokens(i)), ("out", format_tokens(o))],
+                                        );
+                                        view! {
+                                            <span title=move || t("assistant.tokens_estimate_hint")>{label}</span>
+                                        }
+                                    })}
+                                </span>
                             </div>
                         }
                     })}
@@ -428,6 +488,20 @@ fn Bubble(
 }
 
 // ───────────────────────── Modos del composer (#227) ─────────────────────────
+
+/// #392: título de cada categoría de hallazgos.
+fn finding_kind_label(kind: FindingKindDto) -> String {
+    match kind {
+        FindingKindDto::Bug => t("assistant.findings_bugs"),
+        FindingKindDto::Risk => t("assistant.findings_risks"),
+        FindingKindDto::Strength => t("assistant.findings_strengths"),
+        FindingKindDto::Suggestion => t("assistant.findings_suggestions"),
+    }
+}
+
+fn local_storage() -> Option<web_sys::Storage> {
+    web_sys::window().and_then(|w| w.local_storage().ok().flatten())
+}
 
 fn mode_label(mode: ComposerMode) -> String {
     match mode {
@@ -1318,25 +1392,10 @@ pub fn AssistantPanel(
         });
     };
 
-    let send = move || {
-        if running.get_untracked() {
-            return;
-        }
-        let content = draft.get_untracked().trim().to_string();
-        if content.is_empty() {
-            return;
-        }
-        let mut next = messages.get_untracked();
-        next.push(ChatMessageDto {
-            findings: Vec::new(),
-            role: ChatRole::User,
-            content,
-            model: None,
-            steps: Vec::new(),
-        });
+    // #392: envía `base` (la conversación con la pregunta al final) con una intención opcional.
+    let send_messages = move |next: Vec<ChatMessageDto>, intent: Option<ChatIntentDto>| {
         let atts = attachments.get_untracked();
         messages.set(next.clone());
-        draft.set(String::new());
         preview.set(None);
         error.set(None);
         running.set(true);
@@ -1348,7 +1407,7 @@ pub fn AssistantPanel(
         let repo = git_repo.get_untracked();
         let (fut, c) = stream(
             Chat {
-                intent: None,
+                intent,
                 repo: Some(repo),
                 messages: next.clone(),
                 attachments: atts.clone(),
@@ -1391,7 +1450,7 @@ pub fn AssistantPanel(
                     };
                     let mut all = next.clone();
                     all.push(ChatMessageDto {
-                        findings: Vec::new(),
+                        findings: reply.findings,
                         role: ChatRole::Assistant,
                         content: text,
                         // #222: el modelo que respondió (el concreto si se pidió un router)
@@ -1415,6 +1474,59 @@ pub fn AssistantPanel(
             }
         });
     };
+
+    let send = move || {
+        if running.get_untracked() {
+            return;
+        }
+        let content = draft.get_untracked().trim().to_string();
+        if content.is_empty() {
+            return;
+        }
+        let mut next = messages.get_untracked();
+        next.push(ChatMessageDto {
+            findings: Vec::new(),
+            role: ChatRole::User,
+            content,
+            model: None,
+            steps: Vec::new(),
+        });
+        draft.set(String::new());
+        send_messages(next, None);
+    };
+
+    // #392: «Explicar con IA» desde el detalle del commit: abre el asistente, adjunta el commit
+    // y envía sola una petición legible (no el prompt interno). Se puede seguir preguntando.
+    Effect::new(move |_| {
+        let pending = store.assistant_explain(&git_repo.get());
+        let Some(hash) = pending.get() else {
+            return;
+        };
+        if running.get_untracked() || agent_running.get_untracked() {
+            return;
+        }
+        pending.set(None);
+        let short: String = hash.chars().take(7).collect();
+        attachments.update(|list| {
+            let a = ChatAttachmentDto {
+                kind: ChatAttachmentKind::Commit,
+                reference: Some(hash.clone()),
+            };
+            if !list.iter().any(|x| same_attachment(x, &a)) {
+                list.push(a);
+            }
+        });
+        mode.set(ComposerMode::Context);
+        let mut next = messages.get_untracked();
+        next.push(ChatMessageDto {
+            findings: Vec::new(),
+            role: ChatRole::User,
+            content: tf("assistant.explain_commit_request", &[("hash", short)]),
+            model: None,
+            steps: Vec::new(),
+        });
+        send_messages(next, Some(ChatIntentDto::ExplainCommit { hash }));
+    });
 
     let run_agent = move |mode: AgentModeDto| {
         if running.get_untracked() || agent_running.get_untracked() {
@@ -1770,6 +1882,135 @@ pub fn AssistantPanel(
         context_usage(history + draft, context_limit.get())
     });
 
+    // #392: columna derecha con los hallazgos de la última respuesta que los tenga. Sin datos
+    // no se abre; se puede cerrar, expandir a todo el ancho y redimensionar (ancho recordado).
+    let findings = Memo::new(move |_| messages.with(|l| latest_findings(l)));
+    let has_findings = move || findings.with(|f| !f.is_empty());
+    let findings_open = RwSignal::new(true);
+    let findings_expanded = RwSignal::new(false);
+    let findings_width = RwSignal::new(parse_width(
+        local_storage()
+            .and_then(|s| s.get_item(FINDINGS_WIDTH_KEY).ok().flatten())
+            .as_deref(),
+    ));
+    let selected_finding = RwSignal::new(None::<usize>);
+    // Hallazgos nuevos: la columna se vuelve a abrir.
+    Effect::new(move |_| {
+        if findings.with(|f| !f.is_empty()) {
+            findings_open.set(true);
+            selected_finding.set(None);
+        }
+    });
+    let set_findings_width = move |w: f64| {
+        let w = clamp_width(w);
+        findings_width.set(w);
+        if let Some(s) = local_storage() {
+            let _ = s.set_item(FINDINGS_WIDTH_KEY, &w.to_string());
+        }
+    };
+    let resize_from = StoredValue::new(None::<(f64, f64)>);
+    let findings_view = move || {
+        let groups = group_findings(&findings.get());
+        let total: usize = groups.iter().map(|(_, l)| l.len()).sum();
+        let mut index = 0usize;
+        let sections = groups
+            .into_iter()
+            .map(|(kind, items)| {
+                let (icon, class) = kind_style(kind);
+                let count = items.len();
+                let title = finding_kind_label(kind);
+                let rows = items
+                    .into_iter()
+                    .map(|f| {
+                        let i = index;
+                        index += 1;
+                        let place = location(&f);
+                        let detail = f.detail.clone();
+                        view! {
+                            <li class="finding-item">
+                                <button
+                                    type="button"
+                                    class="finding-title"
+                                    aria-expanded=move || (selected_finding.get() == Some(i)).to_string()
+                                    on:click=move |_| selected_finding.update(|s| {
+                                        *s = if *s == Some(i) { None } else { Some(i) };
+                                    })
+                                >
+                                    <span class="grow">{f.title.clone()}</span>
+                                    {place.clone().map(|p| view! { <span class="finding-place mono ellipsis">{p}</span> })}
+                                </button>
+                                <Show when=move || selected_finding.get() == Some(i)>
+                                    <div class="finding-detail">
+                                        <p>{detail.clone()}</p>
+                                        {place.clone().map(|p| {
+                                            let copy = p.clone();
+                                            view! {
+                                                <button
+                                                    type="button"
+                                                    class="btn ghost sm"
+                                                    title=move || t("assistant.findings_copy_place")
+                                                    on:click=move |_| {
+                                                        copy_to_clipboard(&copy);
+                                                        store.toast(ToastKind::Info, t("assistant.copied"), None);
+                                                    }
+                                                >
+                                                    <Icon name="file" /> " " <span class="mono">{p}</span>
+                                                </button>
+                                            }
+                                        })}
+                                    </div>
+                                </Show>
+                            </li>
+                        }
+                    })
+                    .collect_view();
+                view! {
+                    <section class=format!("finding-group {class}")>
+                        <h4 class="finding-group-head">
+                            <span class="finding-icon" aria-hidden="true"><Icon name=icon /></span>
+                            <span class="grow">{title}</span>
+                            <span class="finding-count" aria-label=move || tf("assistant.findings_count", &[("n", count.to_string())])>{count}</span>
+                        </h4>
+                        <ul class="finding-list">{rows}</ul>
+                    </section>
+                }
+            })
+            .collect_view();
+        view! {
+            <header class="assistant-findings-head">
+                <strong class="grow">{move || t("assistant.findings_title")}</strong>
+                <span class="finding-count">{total}</span>
+                <button
+                    type="button"
+                    class="icon-btn"
+                    aria-pressed=move || findings_expanded.get().to_string()
+                    aria-label=move || if findings_expanded.get() { t("assistant.findings_restore") } else { t("assistant.findings_expand") }
+                    title=move || if findings_expanded.get() { t("assistant.findings_restore") } else { t("assistant.findings_expand") }
+                    on:click=move |_| findings_expanded.update(|e| *e = !*e)
+                >
+                    {move || if findings_expanded.get() {
+                        view! { <Icon name="fullscreen-exit" /> }.into_any()
+                    } else {
+                        view! { <Icon name="fullscreen" /> }.into_any()
+                    }}
+                </button>
+                <button
+                    type="button"
+                    class="icon-btn"
+                    aria-label=move || t("assistant.findings_close")
+                    title=move || t("assistant.findings_close")
+                    on:click=move |_| {
+                        findings_open.set(false);
+                        findings_expanded.set(false);
+                    }
+                >
+                    <Icon name="close" />
+                </button>
+            </header>
+            <div class="assistant-findings-body">{sections}</div>
+        }
+    };
+
     let history_items = move || {
         let list = history.get();
         if list.is_empty() {
@@ -1814,15 +2055,17 @@ pub fn AssistantPanel(
                 <div class="grow">
                     <div class="assistant-head-title">{move || t("assistant.panel_title")}</div>
                     <div class="assistant-head-sub ellipsis">{repo_label.clone()}</div>
-                    <Show when=move || provider_label.with(Option::is_some)>
-                        <div class="assistant-provider">
-                            <ModelSwitcher
-                                on_change=Callback::new(move |()| refresh_ai())
-                                disabled=Signal::derive(move || live.with(Option::is_some))
-                            />
-                        </div>
-                    </Show>
                 </div>
+                <Show when=move || has_findings() && !findings_open.get()>
+                    <button
+                        type="button"
+                        class="btn ghost sm assistant-findings-reopen"
+                        on:click=move |_| findings_open.set(true)
+                    >
+                        <Icon name="list" /> " "
+                        {move || tf("assistant.findings_show", &[("n", findings.with(Vec::len).to_string())])}
+                    </button>
+                </Show>
                 <Show when=move || !messages.with(Vec::is_empty)>
                     <button
                         class="icon-btn assistant-new"
@@ -1879,6 +2122,12 @@ pub fn AssistantPanel(
                 </div>
             </Show>
 
+            <div
+                class="assistant-body"
+                class:findings-expanded=move || findings_expanded.get() && has_findings() && findings_open.get()
+                style=move || format!("--findings-w: {}px", findings_width.get())
+            >
+            <div class="assistant-main">
             <div class="assistant-thread" node_ref=scroller aria-live="polite">
                 <Show when=move || messages.with(Vec::is_empty) && streaming.get().is_none() fallback=|| ()>
                     <div class="assistant-empty">
@@ -1925,10 +2174,31 @@ pub fn AssistantPanel(
                     </div>
                 </Show>
                 {move || {
-                    messages
-                        .get()
-                        .into_iter()
-                        .map(|m| {
+                    let list = messages.get();
+                    let mut spent = 0u64;
+                    list.iter()
+                        .cloned()
+                        .enumerate()
+                        .map(|(i, m)| {
+                            let own = estimate_tokens(&m.content);
+                            let tokens = (m.role == ChatRole::Assistant).then_some((spent, own));
+                            spent += own;
+                            let assistant = m.role == ChatRole::Assistant;
+                            // #392: rebobinar a esta respuesta y rehacerla (con la misma pregunta).
+                            let rewind = assistant.then(|| Callback::new(move |()| {
+                                if busy() {
+                                    return;
+                                }
+                                messages.update(|l| *l = rewind_to(l, i));
+                            }));
+                            let regenerate = assistant.then(|| Callback::new(move |()| {
+                                if busy() {
+                                    return;
+                                }
+                                if let Some(base) = messages.with_untracked(|l| regenerate_from(l, i)) {
+                                    send_messages(base, None);
+                                }
+                            }));
                             view! {
                                 <Bubble
                                     role=m.role
@@ -1938,6 +2208,9 @@ pub fn AssistantPanel(
                                     on_action=on_action
                                     on_open_file=open_file
                                     me=me.get()
+                                    on_rewind=rewind
+                                    on_regenerate=regenerate
+                                    tokens=tokens
                                 />
                             }
                         })
@@ -2178,6 +2451,16 @@ pub fn AssistantPanel(
                                 <Icon name="download" />
                             </button>
                         </Show>
+                        // #392: selector de proveedor/modelo junto al campo de texto.
+                        <Show when=move || provider_label.with(Option::is_some)>
+                            <div class="assistant-provider">
+                                <ModelSwitcher
+                                    compact=true
+                                    on_change=Callback::new(move |()| refresh_ai())
+                                    disabled=Signal::derive(move || live.with(Option::is_some))
+                                />
+                            </div>
+                        </Show>
                         <span class="grow"></span>
                         <div
                             class=move || {
@@ -2267,7 +2550,48 @@ pub fn AssistantPanel(
                 <div class="assistant-mode-hint" id="assistant-mode-hint">
                     <span>{move || mode_hint(mode.get())}</span>
                     <span class="assistant-keys">{move || t("assistant.keys_hint")}</span>
+                    <span class="assistant-disclaimer">{move || t("assistant.may_be_wrong")}</span>
                 </div>
+            </div>
+            </div>
+            <Show when=move || has_findings() && findings_open.get()>
+                <div
+                    class="assistant-findings-resize"
+                    role="separator"
+                    aria-orientation="vertical"
+                    tabindex="0"
+                    aria-label=move || t("assistant.findings_resize")
+                    aria-valuemin=FINDINGS_WIDTH_MIN.to_string()
+                    aria-valuemax=FINDINGS_WIDTH_MAX.to_string()
+                    aria-valuenow=move || findings_width.get().round().to_string()
+                    on:pointerdown=move |e: web_sys::PointerEvent| {
+                        if let Some(el) = e.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) {
+                            let _ = el.set_pointer_capture(e.pointer_id());
+                        }
+                        resize_from.set_value(Some((f64::from(e.client_x()), findings_width.get_untracked())));
+                    }
+                    on:pointermove=move |e: web_sys::PointerEvent| {
+                        if let Some((x0, w0)) = resize_from.get_value() {
+                            // La columna está a la derecha: arrastrar a la izquierda la ensancha.
+                            set_findings_width(w0 + x0 - f64::from(e.client_x()));
+                        }
+                    }
+                    on:pointerup=move |_| resize_from.set_value(None)
+                    on:pointercancel=move |_| resize_from.set_value(None)
+                    on:keydown=move |e: web_sys::KeyboardEvent| {
+                        let step = match e.key().as_str() {
+                            "ArrowLeft" => 16.0,
+                            "ArrowRight" => -16.0,
+                            _ => return,
+                        };
+                        e.prevent_default();
+                        set_findings_width(findings_width.get_untracked() + step);
+                    }
+                ></div>
+                <aside class="assistant-findings" aria-label=move || t("assistant.findings_title")>
+                    {findings_view}
+                </aside>
+            </Show>
             </div>
 
             {move || {

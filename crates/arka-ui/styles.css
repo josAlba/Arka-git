@@ -19214,3 +19214,233 @@ mark.search-hit {
   align-items: center;
   gap: var(--space-2);
 }
+
+/* #392: tablas y separadores del Markdown (asistente y cuerpos de issue/PR). La tabla hace
+   scroll horizontal propio en lugar de estirar el panel. */
+.md-table-wrap {
+  max-width: 100%;
+  margin: var(--space-2) 0;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.md-table-wrap:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-sm);
+}
+.md-table th,
+.md-table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+.md-table th {
+  background: var(--bg-2);
+  color: var(--fg-1);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.md-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.md-rule {
+  height: 0;
+  margin: var(--space-3) 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+/* #392: asistente en dos columnas. La conversación ocupa todo el ancho hasta que hay
+   hallazgos; entonces aparece la columna derecha (redimensionable, ancho en --findings-w).
+   En paneles estrechos la columna se pliega debajo de la conversación. */
+.assistant-panel {
+  container-type: inline-size;
+}
+.assistant-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.assistant-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.assistant-main .assistant-thread > *,
+.assistant-main .assistant-composer {
+  width: 100%;
+  max-width: 760px;
+  margin-inline: auto;
+}
+.assistant-findings-resize {
+  flex: none;
+  width: 6px;
+  cursor: col-resize;
+  background: transparent;
+  border-left: 1px solid var(--border);
+}
+.assistant-findings-resize:hover,
+.assistant-findings-resize:focus-visible {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  outline: none;
+}
+.assistant-findings {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: var(--findings-w, 300px);
+  min-height: 0;
+  background: var(--bg-1);
+  animation: findings-in var(--dur-2) var(--ease-out);
+}
+.assistant-body.findings-expanded .assistant-main,
+.assistant-body.findings-expanded .assistant-findings-resize {
+  display: none;
+}
+.assistant-body.findings-expanded .assistant-findings {
+  flex: 1 1 auto;
+  width: auto;
+}
+.assistant-findings-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+.assistant-findings-body {
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: var(--space-2) var(--space-3);
+}
+.finding-group {
+  --finding: var(--accent);
+  margin-bottom: var(--space-3);
+}
+.finding-group.finding-bug {
+  --finding: var(--danger);
+}
+.finding-group.finding-risk {
+  --finding: var(--warn);
+}
+.finding-group.finding-strength {
+  --finding: var(--ok);
+}
+.finding-group.finding-suggestion {
+  --finding: var(--accent);
+}
+.finding-group-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-1);
+  font-size: var(--font-sm);
+  color: var(--fg-0);
+}
+.finding-icon {
+  display: inline-flex;
+  color: var(--finding);
+}
+.finding-icon svg {
+  width: 16px;
+  height: 16px;
+}
+.finding-count {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--finding, var(--accent)) 18%, transparent);
+  color: var(--fg-0);
+  font-size: var(--font-xs);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.finding-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.finding-item {
+  border-left: 2px solid var(--finding);
+  margin: 0 0 var(--space-1);
+}
+.finding-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--fg-0);
+  font: inherit;
+  font-size: var(--font-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.finding-title:hover,
+.finding-title[aria-expanded='true'] {
+  background: var(--bg-hover);
+}
+.finding-place {
+  max-width: 100%;
+  color: var(--fg-2);
+  font-size: var(--font-xs);
+}
+.finding-detail {
+  padding: 0 8px 8px;
+  color: var(--fg-1);
+  font-size: var(--font-sm);
+}
+.finding-detail p {
+  margin: 0 0 var(--space-2);
+}
+.assistant-msg-meta {
+  display: inline-flex;
+  gap: var(--space-2);
+  margin-left: var(--space-2);
+  color: var(--fg-2);
+  font-size: var(--font-xs);
+}
+.assistant-disclaimer {
+  color: var(--fg-2);
+}
+.assistant-findings-reopen {
+  flex: none;
+}
+@keyframes findings-in {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .assistant-findings {
+    animation: none;
+  }
+}
+@container (max-width: 620px) {
+  .assistant-body {
+    flex-direction: column;
+  }
+  .assistant-findings-resize {
+    display: none;
+  }
+  .assistant-findings {
+    width: auto;
+    max-height: 45%;
+    border-top: 1px solid var(--border);
+  }
+}

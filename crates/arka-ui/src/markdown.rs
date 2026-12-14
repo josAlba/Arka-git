@@ -17,6 +17,23 @@ pub enum Block {
     },
     List(Vec<String>),
     Quote(String),
+    /// #392: tabla GFM (`| a | b |` + fila `|---|:--:|`). Las celdas son Markdown inline.
+    Table {
+        header: Vec<String>,
+        align: Vec<Align>,
+        rows: Vec<Vec<String>>,
+    },
+    /// #392: separador horizontal (`---`, `***`, `___`).
+    Rule,
+}
+
+/// Alineación de una columna de tabla.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Align {
+    None,
+    Left,
+    Center,
+    Right,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,6 +43,72 @@ pub enum Inline {
     Strong(String),
     Emphasis(String),
     Link { text: String, url: String },
+    /// #392: `<br>` (el único HTML que se respeta, como salto de línea).
+    Break,
+}
+
+/// Separador horizontal: tres o más `-`, `*` o `_` (con espacios opcionales).
+fn is_rule(line: &str) -> bool {
+    let t: String = line.chars().filter(|c| !c.is_whitespace()).collect();
+    t.len() >= 3
+        && ['-', '*', '_']
+            .into_iter()
+            .any(|m| t.chars().all(|c| c == m))
+}
+
+/// Celdas de una fila de tabla (`| a | b |` o `a | b`), sin las barras de los extremos.
+fn table_cells(line: &str) -> Vec<String> {
+    let t = line.trim();
+    let t = t.strip_prefix('|').unwrap_or(t);
+    let t = t.strip_suffix('|').unwrap_or(t);
+    let mut cells = Vec::new();
+    let mut cell = String::new();
+    let mut chars = t.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            // `\|` es una barra literal dentro de la celda.
+            '\\' if chars.peek() == Some(&'|') => {
+                cell.push('|');
+                chars.next();
+            }
+            '|' => cells.push(std::mem::take(&mut cell).trim().to_string()),
+            _ => cell.push(c),
+        }
+    }
+    cells.push(cell.trim().to_string());
+    cells
+}
+
+/// Fila separadora de la cabecera (`|---|:--:|`), con la alineación de cada columna.
+fn table_align(line: &str) -> Option<Vec<Align>> {
+    if !line.contains('-') || !line.contains('|') {
+        return None;
+    }
+    table_cells(line)
+        .iter()
+        .map(|cell| {
+            let left = cell.starts_with(':');
+            let right = cell.ends_with(':');
+            let dashes = cell.trim_matches(':');
+            (!dashes.is_empty() && dashes.chars().all(|c| c == '-')).then_some(match (left, right) {
+                (true, true) => Align::Center,
+                (true, false) => Align::Left,
+                (false, true) => Align::Right,
+                (false, false) => Align::None,
+            })
+        })
+        .collect()
+}
+
+/// Si en `lines[i]` empieza una tabla: cabecera con `|` y fila separadora con las mismas columnas.
+fn table_start(lines: &[&str], i: usize) -> Option<(Vec<String>, Vec<Align>)> {
+    let head = lines.get(i)?;
+    if !head.contains('|') {
+        return None;
+    }
+    let header = table_cells(head);
+    let align = table_align(lines.get(i + 1)?)?;
+    (header.len() == align.len()).then_some((header, align))
 }
 
 fn is_block_start(line: &str) -> bool {
@@ -37,6 +120,7 @@ fn is_block_start(line: &str) -> bool {
         || t == ">"
         || t.starts_with("> ")
         || heading(t).is_some()
+        || is_rule(t)
 }
 
 fn heading(line: &str) -> Option<(u8, &str)> {
@@ -83,6 +167,35 @@ pub fn parse_blocks(input: &str) -> Vec<Block> {
                 language,
                 text: code.join("\n"),
             });
+            continue;
+        }
+
+        if let Some((header, align)) = table_start(&lines, i) {
+            let width = header.len();
+            i += 2;
+            let mut rows = Vec::new();
+            // Como en GFM, la tabla sigue hasta una línea en blanco u otro bloque (una fila
+            // sin `|` también es una fila).
+            while i < lines.len()
+                && !lines[i].trim().is_empty()
+                && (lines[i].contains('|') || !is_block_start(lines[i]))
+            {
+                let mut row = table_cells(lines[i]);
+                row.resize(width, String::new());
+                rows.push(row);
+                i += 1;
+            }
+            blocks.push(Block::Table {
+                header,
+                align,
+                rows,
+            });
+            continue;
+        }
+
+        if is_rule(t) {
+            blocks.push(Block::Rule);
+            i += 1;
             continue;
         }
 
@@ -147,6 +260,24 @@ pub fn parse_blocks(input: &str) -> Vec<Block> {
     blocks
 }
 
+/// Longitud de un `<br>`, `<br/>` o `<br />` (sin distinguir mayúsculas) al principio de `rest`.
+fn line_break_len(rest: &str) -> Option<usize> {
+    let head = rest.get(..3)?;
+    if !head.eq_ignore_ascii_case("<br") {
+        return None;
+    }
+    let after = &rest[3..];
+    let trimmed = after.trim_start_matches(' ');
+    let skipped = after.len() - trimmed.len();
+    if trimmed.starts_with("/>") {
+        Some(3 + skipped + 2)
+    } else if trimmed.starts_with('>') {
+        Some(3 + skipped + 1)
+    } else {
+        None
+    }
+}
+
 /// Fragmentos inline: texto, código, negrita, énfasis y enlaces http(s).
 pub fn parse_inline(input: &str) -> Vec<Inline> {
     let mut out = Vec::new();
@@ -161,6 +292,13 @@ pub fn parse_inline(input: &str) -> Vec<Inline> {
 
     while i < input.len() {
         let rest = &input[i..];
+
+        if let Some(len) = line_break_len(rest) {
+            flush(&mut text, &mut out);
+            out.push(Inline::Break);
+            i += len;
+            continue;
+        }
 
         if let Some(after) = rest.strip_prefix('`')
             && let Some(end) = after.find('`')
@@ -218,6 +356,77 @@ pub fn parse_inline(input: &str) -> Vec<Inline> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn i392_tablas_con_alineacion_y_celdas_inline() {
+        let md = "Antes\n\n| Sección | Color |\n|:---|---:|\n| **Bugs** | rojo |\n| Ideas | `azul` |\n\nDespués";
+        let blocks = parse_blocks(md);
+        assert_eq!(blocks[0], Block::Paragraph("Antes".into()));
+        assert_eq!(
+            blocks[1],
+            Block::Table {
+                header: vec!["Sección".into(), "Color".into()],
+                align: vec![Align::Left, Align::Right],
+                rows: vec![
+                    vec!["**Bugs**".into(), "rojo".into()],
+                    vec!["Ideas".into(), "`azul`".into()],
+                ],
+            }
+        );
+        assert_eq!(blocks[2], Block::Paragraph("Después".into()));
+    }
+
+    #[test]
+    fn i392_tabla_con_filas_cortas_o_largas_se_ajusta_a_la_cabecera() {
+        let blocks = parse_blocks("a | b\n--- | ---\nuno\n1 | 2 | 3");
+        let Block::Table { rows, .. } = &blocks[0] else {
+            panic!("{blocks:?}");
+        };
+        assert_eq!(rows[0], vec!["uno".to_string(), String::new()]);
+        assert_eq!(rows[1], vec!["1".to_string(), "2".to_string()]);
+    }
+
+    #[test]
+    fn i392_sin_fila_separadora_no_es_tabla() {
+        assert_eq!(
+            parse_blocks("a | b\nc | d"),
+            vec![Block::Paragraph("a | b\nc | d".into())]
+        );
+    }
+
+    #[test]
+    fn i392_separadores_horizontales() {
+        assert_eq!(
+            parse_blocks("uno\n\n---\n\ndos\n***\n___"),
+            vec![
+                Block::Paragraph("uno".into()),
+                Block::Rule,
+                Block::Paragraph("dos".into()),
+                Block::Rule,
+                Block::Rule,
+            ]
+        );
+    }
+
+    #[test]
+    fn i392_br_es_un_salto_de_linea_y_el_resto_del_html_sigue_siendo_texto() {
+        assert_eq!(
+            parse_inline("uno<br>dos<br/>tres<BR />cuatro"),
+            vec![
+                Inline::Text("uno".into()),
+                Inline::Break,
+                Inline::Text("dos".into()),
+                Inline::Break,
+                Inline::Text("tres".into()),
+                Inline::Break,
+                Inline::Text("cuatro".into()),
+            ]
+        );
+        assert_eq!(
+            parse_inline("<b>x</b>"),
+            vec![Inline::Text("<b>x</b>".into())]
+        );
+    }
 
     #[test]
     fn f_13_5_renderiza_bloques_sin_interpretar_html() {
