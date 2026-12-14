@@ -82,6 +82,12 @@ pub const DICT: &[Entry] = &[
     entry!("app.tabs", "Pestañas", "Tabs"),
     entry!("app.home", "Inicio", "Home"),
     entry!("app.close_tab", "Cerrar pestaña", "Close tab"),
+    // #396: botón «›» con las pestañas de repositorio que no caben.
+    entry!(
+        "app.tabs_more",
+        "Más repositorios abiertos",
+        "More open repositories"
+    ),
     entry!("app.notifications", "Notificaciones", "Notifications"),
     entry!(
         "app.no_notifications",

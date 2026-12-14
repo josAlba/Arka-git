@@ -354,8 +354,19 @@ select {
   user-select: none;
   -webkit-user-select: none;
 }
+/* #396: las pestañas ocupan el hueco libre; las que no caben van al listado «›». */
 .titlebar-tabs {
-  display: contents;
+  display: flex;
+  align-items: stretch;
+  flex: 1 1 0;
+  min-width: 0;
+}
+.titlebar-tabs > .home-tab {
+  flex: none;
+}
+.titlebar-gap {
+  flex: none;
+  width: 12px;
 }
 :root[data-platform='win32'] .titlebar,
 :root[data-platform='linux'] .titlebar {
@@ -19404,3 +19415,169 @@ mark.search-hit {
 .home .ssh-card { transition: border-color var(--transition); }
 .home .remote-repo { padding: 14px; border-radius: 10px; }
 .home .remote-repo.current { background: color-mix(in srgb, var(--accent) 10%, var(--bg-1)); }
+
+/* ───────── #396: pestañas de repositorio que no caben → botón «›» con listado ───────── */
+/* Se ven las pestañas que caben enteras (nunca cortadas ni empujando el buscador fuera de
+   la ventana). `.measuring` lo muestra todo un instante (en el mismo frame, sin pintar)
+   para medir los anchos. */
+.repo-strip {
+  display: flex;
+  align-items: stretch;
+  flex: 1 1 0;
+  min-width: 0;
+}
+.repo-strip-list {
+  display: flex;
+  align-items: stretch;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+.repo-strip-list > .repo-tab {
+  flex: none;
+}
+.repo-strip .repo-tab[hidden],
+.repo-strip-more[hidden] {
+  display: none;
+}
+.repo-strip.measuring .repo-tab[hidden] {
+  display: flex;
+}
+.repo-strip.measuring .repo-strip-more[hidden] {
+  display: flex;
+}
+.repo-strip-more {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: none;
+  margin: 0 2px;
+}
+.repo-strip-tail {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+.repo-strip-more-btn {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding: 0 8px 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--fg-1);
+  font: inherit;
+  font-size: var(--font-sm);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
+}
+.repo-strip-more-btn:hover,
+.repo-strip-more.open .repo-strip-more-btn {
+  background: var(--bg-2);
+  color: var(--fg-0);
+}
+.repo-strip-more.open .repo-strip-more-btn {
+  border-color: var(--border);
+}
+.repo-strip-more-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.repo-strip-more-btn .caret-icon {
+  display: inline-grid;
+  place-items: center;
+  transition: transform var(--transition);
+}
+.repo-strip-more-btn .icon {
+  width: 16px;
+  height: 16px;
+}
+/* Abierto, el «›» apunta hacia el listado. */
+.repo-strip-more-btn[aria-expanded='true'] .caret-icon {
+  transform: rotate(90deg);
+}
+.repo-strip-count {
+  min-width: 1ch;
+  font-variant-numeric: tabular-nums;
+}
+.repo-strip-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 220px;
+  max-width: 320px;
+  max-height: min(70vh, 480px);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-2);
+  box-shadow: var(--shadow-md);
+}
+/* Cada fila es la misma píldora que la pestaña: punto, nombre y aspa al pasar el ratón. */
+.repo-strip-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  transition: background var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out);
+}
+.repo-strip-item:hover,
+.repo-strip-item:focus-within {
+  background: var(--bg-3);
+}
+.repo-strip-item-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  min-height: 30px;
+  padding: 0 8px 0 10px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--fg-0);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.repo-strip-item-main:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.repo-strip-item:has(.repo-strip-item-main[aria-checked='true']) {
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.repo-strip-item .close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--fg-1);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--dur-1) var(--ease-out), background var(--dur-1) var(--ease-out);
+}
+.repo-strip-item:hover .close,
+.repo-strip-item:focus-within .close {
+  opacity: 0.6;
+}
+.repo-strip-item .close:hover {
+  opacity: 1;
+  background: var(--bg-2);
+}
