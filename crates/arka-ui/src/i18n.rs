@@ -14317,6 +14317,37 @@ pub const DICT: &[Entry] = &[
         "Reglas de ignorado…",
         "Ignore rules…"
     ),
+    entry!(
+        "sidebar.search_placeholder",
+        "Buscar ramas, tags, stashes…",
+        "Search branches, tags, stashes…"
+    ),
+    entry!(
+        "sidebar.search_label",
+        "Buscar en la barra lateral",
+        "Search the sidebar"
+    ),
+    entry!(
+        "sidebar.search_clear",
+        "Limpiar la búsqueda",
+        "Clear search"
+    ),
+    entry!("sidebar.search_results_one", "{n} resultado", "{n} result"),
+    entry!(
+        "sidebar.search_results_other",
+        "{n} resultados",
+        "{n} results"
+    ),
+    entry!(
+        "sidebar.search_none",
+        "Ningún resultado para «{query}»",
+        "No results for “{query}”"
+    ),
+    entry!(
+        "shortcuts.sidebar_search",
+        "Buscar en la barra lateral",
+        "Search the sidebar"
+    ),
 ];
 
 fn index() -> &'static HashMap<&'static str, &'static Entry> {

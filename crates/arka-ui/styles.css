@@ -19111,3 +19111,82 @@ button.sig-badge:focus-visible {
   margin: 0 3px;
   border-radius: 50%;
 }
+
+/* #384: buscador de la barra lateral, fijo arriba mientras se desplaza la lista. */
+.sidebar-search {
+  position: sticky;
+  top: -8px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0 8px 6px;
+  padding: 6px 0;
+  background: var(--bg-1);
+}
+.sidebar-search-icon {
+  position: absolute;
+  left: 8px;
+  display: flex;
+  color: var(--fg-2);
+  pointer-events: none;
+}
+.sidebar-search-icon svg {
+  width: 14px;
+  height: 14px;
+}
+.sidebar-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 28px 0 28px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-2);
+  color: var(--fg-0);
+  font-size: var(--font-sm);
+}
+.sidebar-search-input::placeholder {
+  color: var(--fg-2);
+}
+.sidebar-search-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+/* El ✕ propio sustituye al del navegador. */
+.sidebar-search-input::-webkit-search-cancel-button {
+  display: none;
+}
+.sidebar-search-clear {
+  position: absolute;
+  right: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-2);
+  cursor: pointer;
+}
+.sidebar-search-clear:hover {
+  background: var(--bg-3);
+  color: var(--fg-0);
+}
+.sidebar-search-clear svg {
+  width: 12px;
+  height: 12px;
+}
+.sidebar-search-empty {
+  margin: 4px 12px;
+}
+mark.search-hit {
+  padding: 0;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--warn) 35%, transparent);
+  color: inherit;
+  font-weight: 600;
+}

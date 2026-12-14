@@ -371,6 +371,20 @@ Escenario: Push tras commit
   una sola rama no se crea (la rama se ve con su nombre completo). Primero las carpetas y después las ramas
   sueltas, por nombre. Cada rama lleva un punto con el color de su carril en el grafo (respaldo estable por nombre
   si aún no se ha cargado). Lógica pura en `branch_tree.rs`.
+- **Remotas en árbol (#390):** bajo cada remoto (también los que ya no están configurados) sus ramas se agrupan en
+  carpetas igual que las locales; el prefijo se calcula sin el remoto (`origin/codex/x` → carpeta `codex`). El
+  plegado es independiente por remoto y respecto a las locales (`fold_key`). El nombre accesible y el `title` de
+  cada fila llevan la rama completa. Las remotas conservan clic, doble clic (checkout), menú contextual, arrastrar
+  y soltar, filtrar el grafo e icono de «tiene rama local».
+- **Buscador (#384):** campo fijo arriba de la barra lateral (lupa, ✕ para limpiar, `role="searchbox"`) que filtra
+  al escribir ramas locales y remotas, tags, stashes y worktrees, sin distinguir mayúsculas ni acentos, por
+  coincidencia parcial del nombre completo (`feature/commit-search` sale con `commit` y con `feat/com`: cada trozo
+  separado por `/`, en orden, en un segmento). La coincidencia se resalta (`mark.search-hit`). Las secciones y
+  carpetas sin coincidencias se ocultan; las demás se despliegan solas con el contador filtrado. Al limpiar vuelve el
+  plegado anterior (no se modifica mientras se busca). Sin resultados: «Ningún resultado para «…»». El total se
+  anuncia en una región `role="status"`. Teclado: `Mod+Shift+B` (o `/` con la barra enfocada) enfoca el buscador;
+  `↑`/`↓` recorren los resultados, `Enter` hace checkout de la rama (o abre el elemento) y `Esc` limpia y devuelve el
+  foco al buscador. Lógica pura en `sidebar_search.rs`.
 - La barra lateral se pliega con la ✕ de su cabecera y se vuelve a abrir desde el carril de iconos o el botón de
   panel de la barra de herramientas.
 - Un clic en una rama local o remota selecciona su commit `head` en el grafo completo (sin filtrarlo), abre el

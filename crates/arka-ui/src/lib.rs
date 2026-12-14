@@ -64,6 +64,7 @@ pub mod review;
 pub mod session_state;
 pub mod settings_layout;
 pub mod shortcuts;
+pub mod sidebar_search;
 pub mod sparse_view;
 pub mod ssh;
 pub mod ssh_keys;

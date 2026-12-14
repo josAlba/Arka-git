@@ -55,6 +55,8 @@ pub enum ShortcutAction {
     Push,
     /// #361: «Añadir repositorio» (abrir, clonar, crear…).
     AddRepository,
+    /// #384: enfocar el buscador de la barra lateral.
+    SidebarSearch,
 }
 
 impl ShortcutAction {
@@ -174,6 +176,13 @@ pub const REGISTRY: &[ShortcutSpec] = &[
         chord: "Mod+Shift+P",
         label_key: "shortcuts.push",
         group_key: "shortcuts.group_repository",
+    },
+    // #384: Mod+Shift+B (de «barra»); Mod+Shift+F ya es Traer y Mod+F, la búsqueda del grafo.
+    ShortcutSpec {
+        action: ShortcutAction::SidebarSearch,
+        chord: "Mod+Shift+B",
+        label_key: "shortcuts.sidebar_search",
+        group_key: "shortcuts.group_navigation",
     },
     ShortcutSpec {
         action: ShortcutAction::GraphFocus,

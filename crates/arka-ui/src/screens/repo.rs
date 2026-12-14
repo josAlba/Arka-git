@@ -38,10 +38,13 @@ use crate::autofetch::{self, Blockers};
 use crate::branch_checkout::can_switch_to;
 use crate::branch_pair::{BranchRef, drop_hint};
 use crate::branch_row::branch_row_label;
-use crate::branch_tree::{TreeRow, branch_hue, branch_tree};
+use crate::branch_tree::{
+    TreeRow, branch_hue, branch_tree, closed_in, fold_key, remote_branch_tree,
+};
 use crate::compare::default_base;
 use crate::components::archive_wizard::ArchiveWizard;
 use crate::components::audit_panel::AuditPanel;
+use crate::components::highlight::Highlighted;
 use crate::components::split_tool::SplitTool;
 use crate::components::terminal_panel::TerminalPanel;
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Splitter, Toggle, Wizard};
@@ -52,12 +55,13 @@ use crate::i18n::{t, tf, tpf, ts};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
 use crate::panels;
-use crate::repo_bars::{group_remote_branches, remote_branch_label};
+use crate::repo_bars::group_remote_branches;
 use crate::review::branch_target;
 use crate::screens::branch_pair_flow::{
     BranchPairFlow, PairMenuItems, PairMode, pair_blocker_text,
 };
 use crate::screens::worktrees::WorktreeBar;
+use crate::sidebar_search;
 use crate::store::{RepoCommand, RepoView, Store, ToastKind, ViewContext, fallback_view};
 use crate::sync_rules::{SyncDecision, SyncRequest, SyncState, decide_sync};
 use crate::tab_status::tab_dot;
@@ -291,8 +295,15 @@ fn Sidebar(
     let open_local = RwSignal::new(true);
     let open_remote = RwSignal::new(true);
     let branch_colors = store.repo(&repo).branch_colors;
-    // #382: carpetas plegadas del árbol de ramas locales.
+    // #382 / #390: carpetas plegadas de los árboles de ramas (locales y de cada remoto, con
+    // claves de `fold_key` para que el plegado no se comparta entre ámbitos).
     let closed_folders = RwSignal::new(Vec::<String>::new());
+    // #384: búsqueda de la barra lateral. Mientras hay texto las carpetas con coincidencias se
+    // despliegan solas; el plegado guardado no se toca, así que al limpiar vuelve tal cual.
+    let query = RwSignal::new(String::new());
+    let searching = move || !query.with(|q| q.trim().is_empty());
+    let hit = move |name: &str| query.with(|q| sidebar_search::matches(name, q));
+    let query_signal = Signal::derive(move || query.get());
     let add_remote = RwSignal::new(false);
     let base = StoredValue::new(repo);
     // #328: ruta activa reactiva; las secciones la reciben como señal y no se recrean.
@@ -526,7 +537,8 @@ fn Sidebar(
             let bd = b.clone();
             let head_click = b.head.clone();
             let (ahead, behind, counterpart) = (b.ahead, b.behind, b.counterpart);
-            let label_name = label.clone();
+            // #390: en el árbol la fila muestra solo el final; el nombre accesible, la rama entera.
+            let label_name = short.clone();
             // F-05: el nombre accesible reúne lo que la fila enseña con iconos.
             let aria = move || {
                 let state = if current {
@@ -555,6 +567,8 @@ fn Sidebar(
                 <button
                     type="button"
                     class=if current { "side-item branch current" } else { "side-item branch" }
+                    data-search-result=""
+                    data-checkout=(!current).then(|| short.clone())
                     aria-label=aria
                     aria-describedby="side-drag-hint"
                     draggable="true"
@@ -582,7 +596,9 @@ fn Sidebar(
                     </span>
                     // Los " " no se pintan (flex), pero separan las palabras del texto visible
                     // para que coincida con el nombre accesible (WCAG 2.5.3).
-                    <span class="grow ellipsis" title=short.clone()>{label}</span>
+                    <span class="grow ellipsis" title=short.clone()>
+                        <Highlighted full=short.clone() label=label query=query_signal />
+                    </span>
                     " "
                     <span class="side-ico" title=move || if counterpart { t("repo.branch_remote_too") } else { t("repo.branch_local_only") }>
                         {counterpart.then(|| view! { <Icon name="cloud" /> })}
@@ -611,11 +627,79 @@ fn Sidebar(
         }
     };
 
+    // #382 / #390: fila de carpeta del árbol. `scope` es `None` (locales) o el remoto.
+    let folder_row = move |scope: Option<String>,
+                           path: String,
+                           label: String,
+                           depth: usize,
+                           count: usize,
+                           open: bool| {
+        let toggle = fold_key(scope.as_deref(), &path);
+        // Con búsqueda las carpetas se despliegan solas y no se pliegan (#384).
+        let can_toggle = !searching();
+        let title = match &scope {
+            Some(remote) => format!("{remote}/{path}"),
+            None => path.clone(),
+        };
+        view! {
+            <button
+                type="button"
+                class="side-item branch-folder"
+                style=format!("--depth: {depth}")
+                aria-expanded=open.to_string()
+                aria-label=format!("{title} ({count})")
+                title=title
+                on:click=move |_| {
+                    if can_toggle {
+                        closed_folders.update(|c| {
+                            if let Some(i) = c.iter().position(|p| p == &toggle) {
+                                c.remove(i);
+                            } else {
+                                c.push(toggle.clone());
+                            }
+                        });
+                    }
+                }
+            >
+                <span class="side-ico folder-chevron">
+                    {if open {
+                        view! { <Icon name="chevron-down" /> }.into_any()
+                    } else {
+                        view! { <Icon name="chevron-right" /> }.into_any()
+                    }}
+                </span>
+                <span class="grow ellipsis">{label}</span>
+                " "
+                <span class="folder-count">{count}</span>
+            </button>
+        }
+        .into_any()
+    };
+    // Carpetas plegadas de un ámbito; con búsqueda, ninguna (#384).
+    let closed_for = move |scope: Option<&str>| {
+        if searching() {
+            Vec::new()
+        } else {
+            closed_folders.with(|keys| closed_in(scope, keys))
+        }
+    };
+    let local_matches = move || {
+        branches.with(|b| {
+            b.as_ref()
+                .map_or(0, |b| b.local.iter().filter(|x| hit(&x.short_name)).count())
+        })
+    };
     // #382: ramas locales en árbol por prefijo (`claude/…` → carpeta `claude`).
     let local = move || {
-        let list = branches.get().map(|b| b.local).unwrap_or_default();
+        let list: Vec<BranchDto> = branches
+            .get()
+            .map(|b| b.local)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|b| hit(&b.short_name))
+            .collect();
         let names: Vec<&str> = list.iter().map(|b| b.short_name.as_str()).collect();
-        let rows = branch_tree(&names, &closed_folders.get());
+        let rows = branch_tree(&names, &closed_for(None));
         rows.into_iter()
             .map(|row| match row {
                 TreeRow::Folder {
@@ -624,37 +708,7 @@ fn Sidebar(
                     depth,
                     count,
                     open,
-                } => {
-                    let toggle = path.clone();
-                    view! {
-                        <button
-                            type="button"
-                            class="side-item branch-folder"
-                            style=format!("--depth: {depth}")
-                            aria-expanded=open.to_string()
-                            title=path.clone()
-                            on:click=move |_| closed_folders.update(|c| {
-                                if let Some(i) = c.iter().position(|p| p == &toggle) {
-                                    c.remove(i);
-                                } else {
-                                    c.push(toggle.clone());
-                                }
-                            })
-                        >
-                            <span class="side-ico folder-chevron">
-                                {if open {
-                                    view! { <Icon name="chevron-down" /> }.into_any()
-                                } else {
-                                    view! { <Icon name="chevron-right" /> }.into_any()
-                                }}
-                            </span>
-                            <span class="grow ellipsis">{label}</span>
-                            " "
-                            <span class="folder-count">{count}</span>
-                        </button>
-                    }
-                    .into_any()
-                }
+                } => folder_row(None, path, label, depth, count, open),
                 TreeRow::Branch {
                     index,
                     label,
@@ -685,17 +739,17 @@ fn Sidebar(
                 .collect::<Vec<(String, bool, Vec<BranchDto>)>>()
         })
     };
-    let remote_items = move |remote: String, list: Vec<BranchDto>| {
-        list.into_iter()
-            .map(|b| {
+    let remote_row = move |b: BranchDto, label: String, depth: usize| {
+        {
+            {
                 let short = b.short_name.clone();
-                let label = remote_branch_label(&remote, &short).to_string();
                 let (s1, s2, s3) = (short.clone(), short.clone(), short.clone());
                 let s4 = short.clone();
                 let (d1, d2, d3, d4, d5, d6) = (short.clone(), short.clone(), short.clone(), short.clone(), short.clone(), short.clone());
                 let head_click = b.head.clone();
                 let has_local = b.counterpart;
-                let label_aria = label.clone();
+                // #390: en el árbol la fila muestra solo el final; el nombre accesible, la rama entera.
+                let label_aria = short.clone();
                 // F-05: el nombre accesible empieza por el texto visible (`origin/rama`).
                 let aria = move || {
                     let local = if has_local { t("repo.branch_has_local") } else { String::new() };
@@ -704,6 +758,7 @@ fn Sidebar(
                 view! {
                     <div
                         class=move || row_class("branch-row", &d1)
+                        style=format!("--depth: {depth}")
                         data-branch=d2
                         on:dragover=move |e: web_sys::DragEvent| drag_enter(d3.clone(), e)
                         on:dragleave=move |_| drag_leave(d4.clone())
@@ -712,6 +767,8 @@ fn Sidebar(
                     <button
                         type="button"
                         class="side-item branch remote"
+                        data-search-result=""
+                        data-checkout=short.clone()
                         aria-label=aria
                         aria-describedby="side-drag-hint"
                         draggable="true"
@@ -727,7 +784,9 @@ fn Sidebar(
                         title=move || t("repo.branch_tracks_remote")
                     >
                         <span class="side-ico"><Icon name="branch" /></span>
-                        <span class="grow ellipsis">{label}</span>
+                        <span class="grow ellipsis" title=short.clone()>
+                            <Highlighted full=short.clone() label=label query=query_signal />
+                        </span>
                         {has_local.then(|| view! { <span class="side-ico" title=move || t("repo.branch_has_local")><Icon name="computer" /></span> })}
                     </button>
                         <span class="actions">
@@ -737,6 +796,30 @@ fn Sidebar(
                         </span>
                     </div>
                 }
+            }
+        }
+        .into_any()
+    };
+    // #390: ramas de un remoto en árbol por prefijo (sin el remoto) y, con búsqueda, solo las
+    // que coinciden (#384).
+    let remote_items = move |remote: String, list: Vec<BranchDto>| {
+        let list: Vec<BranchDto> = list.into_iter().filter(|b| hit(&b.short_name)).collect();
+        let names: Vec<&str> = list.iter().map(|b| b.short_name.as_str()).collect();
+        let rows = remote_branch_tree(&remote, &names, &closed_for(Some(&remote)));
+        rows.into_iter()
+            .map(|row| match row {
+                TreeRow::Folder {
+                    path,
+                    label,
+                    depth,
+                    count,
+                    open,
+                } => folder_row(Some(remote.clone()), path, label, depth, count, open),
+                TreeRow::Branch {
+                    index,
+                    label,
+                    depth,
+                } => remote_row(list[index].clone(), label, depth),
             })
             .collect_view()
     };
@@ -783,12 +866,130 @@ fn Sidebar(
     });
     let show_tag = Callback::new(show_only);
 
+    // #384: coincidencias por sección (para ocultar las vacías y anunciar el total).
+    let remote_matches = move || {
+        branches.with(|b| {
+            b.as_ref().map_or(0, |b| {
+                b.remote.iter().filter(|x| hit(&x.short_name)).count()
+            })
+        })
+    };
+    let remotes_shown = Signal::derive(move || {
+        searching().then(|| {
+            remote_groups()
+                .into_iter()
+                .filter(|(_, _, list)| list.iter().any(|b| hit(&b.short_name)))
+                .map(|(name, ..)| name)
+                .collect::<Vec<String>>()
+        })
+    });
+    let worktree_name = |w: &arka_contract::WorktreeDto| {
+        w.branch
+            .clone()
+            .unwrap_or_else(|| basename(&w.path).to_string())
+    };
+    let worktree_matches = move || {
+        worktrees.data.with(|l| {
+            l.as_ref().map_or(0, |l| {
+                l.iter()
+                    .filter(|w| hit(&worktree_name(w)) || hit(&w.path))
+                    .count()
+            })
+        })
+    };
+    let stash_matches = move || {
+        stashes.data.with(|l| {
+            l.as_ref().map_or(0, |l| {
+                l.iter()
+                    .filter(|x| hit(&x.message) || hit(&format!("stash@{{{}}}", x.index)))
+                    .count()
+            })
+        })
+    };
+    let tag_matches = move || {
+        tags.data.with(|l| {
+            l.as_ref()
+                .map_or(0, |l| l.iter().filter(|x| hit(&x.name)).count())
+        })
+    };
+    let total_matches = move || {
+        local_matches() + remote_matches() + worktree_matches() + stash_matches() + tag_matches()
+    };
+    let search_input = NodeRef::<leptos::html::Input>::new();
+    let focus_search = move || {
+        if let Some(input) = search_input.get_untracked() {
+            let _ = input.focus();
+        }
+    };
+    let clear_search = move || {
+        query.set(String::new());
+        focus_search();
+    };
+    // #384: con búsqueda, ↑/↓ recorren los resultados, Enter cambia a la rama y Esc limpia.
+    // `/` con la barra enfocada lleva al buscador.
+    let on_sidebar_keydown = move |e: web_sys::KeyboardEvent| {
+        let key = e.key();
+        let target = e
+            .target()
+            .and_then(|t| t.dyn_into::<web_sys::HtmlElement>().ok());
+        let in_input = target
+            .as_ref()
+            .is_some_and(|t| matches!(t.tag_name().as_str(), "INPUT" | "TEXTAREA"));
+        if key == "/" && !in_input && !e.ctrl_key() && !e.meta_key() && !e.alt_key() {
+            e.prevent_default();
+            focus_search();
+            return;
+        }
+        if !searching() {
+            return;
+        }
+        let results: Vec<web_sys::HtmlElement> = document()
+            .query_selector_all("#repo-sidebar [data-search-result]")
+            .ok()
+            .map(|nodes| {
+                (0..nodes.length())
+                    .filter_map(|i| nodes.item(i))
+                    .filter_map(|n| n.dyn_into::<web_sys::HtmlElement>().ok())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let current = target.as_ref().and_then(|t| {
+            results
+                .iter()
+                .position(|r| r.is_same_node(Some(t.as_ref())))
+        });
+        match key.as_str() {
+            "Escape" => {
+                e.prevent_default();
+                clear_search();
+            }
+            "Enter" if current.is_some() => {
+                if let Some(name) = target
+                    .as_ref()
+                    .and_then(|t| t.get_attribute("data-checkout"))
+                {
+                    e.prevent_default();
+                    checkout(name);
+                }
+            }
+            _ => {
+                if let Some(next) = sidebar_search::result_key_target(&key, current, results.len())
+                {
+                    e.prevent_default();
+                    let _ = results[next].focus();
+                }
+            }
+        }
+    };
+
     view! {
         <aside
             id="repo-sidebar"
             class="sidebar"
+            class:searching=searching
             aria-label=move || t("repo.sidebar_title")
             inert=move || (!store.sidebar_open.get()).then_some("")
+            on:keydown=on_sidebar_keydown
         >
             // Cabecera con la ✕ que pliega la barra (se reabre desde el carril o la barra de herramientas).
             <div class="sidebar-head">
@@ -804,6 +1005,55 @@ fn Sidebar(
                     <Icon name="close" />
                 </button>
             </div>
+            // #384: buscador fijo arriba de la barra lateral.
+            <div class="sidebar-search">
+                <span class="sidebar-search-icon" aria-hidden="true"><Icon name="search" /></span>
+                <input
+                    id="sidebar-search"
+                    type="search"
+                    role="searchbox"
+                    class="sidebar-search-input"
+                    node_ref=search_input
+                    placeholder=move || t("sidebar.search_placeholder")
+                    aria-label=move || t("sidebar.search_label")
+                    aria-describedby="sidebar-search-status"
+                    aria-keyshortcuts="Control+Shift+B Meta+Shift+B"
+                    autocomplete="off"
+                    spellcheck="false"
+                    prop:value=move || query.get()
+                    on:input=move |e| query.set(event_target_value(&e))
+                />
+                <Show when=searching>
+                    <button
+                        type="button"
+                        class="sidebar-search-clear"
+                        aria-label=move || t("sidebar.search_clear")
+                        title=move || t("sidebar.search_clear")
+                        on:click=move |_| clear_search()
+                    >
+                        <Icon name="close" />
+                    </button>
+                </Show>
+            </div>
+            <p id="sidebar-search-status" class="sr-only" role="status" aria-live="polite">
+                {move || {
+                    if searching() {
+                        tpf(
+                            "sidebar.search_results_one",
+                            "sidebar.search_results_other",
+                            total_matches(),
+                            &[("n", total_matches().to_string())],
+                        )
+                    } else {
+                        String::new()
+                    }
+                }}
+            </p>
+            <Show when=move || { searching() && total_matches() == 0 }>
+                <div class="side-empty sidebar-search-empty">
+                    {move || tf("sidebar.search_none", &[("query", query.get().trim().to_string())])}
+                </div>
+            </Show>
             <p id="side-drag-hint" class="sr-only">{move || t("pair.drag_hint")}</p>
             <p class="sr-only side-drag-status" role="status" aria-live="polite">
                 {move || if drag_src.get().is_some() { drag_status.get() } else { String::new() }}
@@ -811,6 +1061,7 @@ fn Sidebar(
             <StashesSection
                 repo=active_repo
                 stashes=stashes
+                query=query_signal
                 has_changes=has_changes
                 on_changed=on_changed
                 on_reveal=move |commit: String| {
@@ -818,9 +1069,11 @@ fn Sidebar(
                     store.reveal_commit(&current(), commit);
                 }
             />
+            <Show when=move || { !searching() || local_matches() > 0 }>
             <div class="side-section">
                 <button
                     class="side-section-toggle"
+                    aria-expanded=move || (open_local.get() || searching()).to_string()
                     on:click=move |_| open_local.update(|o| *o = !*o)
                 >
                     <span class="icon chevron">
@@ -833,7 +1086,7 @@ fn Sidebar(
                     <span class="icon"><Icon name="computer" /></span>
                     <span class="grow sec-label">{move || t("repo.local")}</span>
                     <span class="sec-count">
-                        {move || branches.get().map(|b| b.local.len()).unwrap_or(0)}
+                        {move || if searching() { local_matches() } else { branches.get().map(|b| b.local.len()).unwrap_or(0) }}
                     </span>
                 </button>
                 <button
@@ -847,13 +1100,16 @@ fn Sidebar(
                     <Icon name="plus" />
                 </button>
             </div>
-            <Show when=move || open_local.get() fallback=|| ()>
+            <Show when=move || open_local.get() || searching() fallback=|| ()>
                 {local}
             </Show>
+            </Show>
 
+            <Show when=move || { !searching() || remote_matches() > 0 }>
             <div class="side-section">
                 <button
                     class="side-section-toggle"
+                    aria-expanded=move || (open_remote.get() || searching()).to_string()
                     on:click=move |_| open_remote.update(|o| *o = !*o)
                 >
                     <span class="icon chevron">
@@ -866,7 +1122,7 @@ fn Sidebar(
                     <span class="icon"><Icon name="cloud" /></span>
                     <span class="grow sec-label">{move || t("repo.remote")}</span>
                     <span class="sec-count">
-                        {move || branches.get().map(|b| b.remote.len()).unwrap_or(0)}
+                        {move || if searching() { remote_matches() } else { branches.get().map(|b| b.remote.len()).unwrap_or(0) }}
                     </span>
                 </button>
                 <button
@@ -878,15 +1134,17 @@ fn Sidebar(
                     <Icon name="plus" />
                 </button>
             </div>
-            <Show when=move || open_remote.get() fallback=|| ()>
+            <Show when=move || open_remote.get() || searching() fallback=|| ()>
                 <RemoteManager
                     repo=current()
                     remotes=Signal::derive(move || branches.get().map(|b| b.remotes))
                     add_open=add_remote
                     branches_of=branches_of
+                    shows=remotes_shown
                     on_changed=on_changed
                 />
                 {orphan_remotes}
+            </Show>
             </Show>
 
             <TagsSection
@@ -895,12 +1153,15 @@ fn Sidebar(
                 tags=tags
                 branches=branch_names
                 has_remote=has_remote
+                query=query_signal
                 on_show=show_tag
                 on_changed=on_changed
             />
+            <Show when=move || { !searching() || worktree_matches() > 0 }>
             <div class="side-section">
                 <button
                     class="side-section-toggle"
+                    aria-expanded=move || (worktrees_open.get() || searching()).to_string()
                     on:click=move |_| worktrees_open.update(|o| *o = !*o)
                 >
                     <span class="icon chevron">
@@ -913,11 +1174,11 @@ fn Sidebar(
                     <span class="icon"><Icon name="layers" /></span>
                     <span class="grow sec-label">{move || t("repo.worktrees")}</span>
                     <span class="sec-count">
-                        {move || worktrees.data.with(|w| w.as_ref().map(Vec::len).unwrap_or(0))}
+                        {move || if searching() { worktree_matches() } else { worktrees.data.with(|w| w.as_ref().map(Vec::len).unwrap_or(0)) }}
                     </span>
                 </button>
             </div>
-            <Show when=move || worktrees_open.get() fallback=|| ()>
+            <Show when=move || worktrees_open.get() || searching() fallback=|| ()>
                 <div class="side-worktrees">
                     {move || {
                         worktrees
@@ -927,8 +1188,10 @@ fn Sidebar(
                                     .map(|items| {
                                         items
                                             .iter()
+                                            .filter(|w| hit(&worktree_name(w)) || hit(&w.path))
                                             .map(|w| {
                                                 let path = w.path.clone();
+                                                let full_label = branch_label(w.branch.as_deref());
                                                 let select_path = w.path.clone();
                                                 let dto = w.clone();
                                                 let selected = Signal::derive(move || {
@@ -944,6 +1207,7 @@ fn Sidebar(
                                                             if selected.get() { "side-item current worktree-row" } else { "side-item worktree-row" }
                                                         }
                                                         type="button"
+                                                        data-search-result=""
                                                         title=w.path.clone()
                                                         on:click=move |_| {
                                                             store.set_worktree(&base.get_value(), Some(select_path.clone()));
@@ -951,7 +1215,7 @@ fn Sidebar(
                                                     >
                                                         <span class="worktree-dot" style=format!("background: {color}")></span>
                                                         <span class="grow ellipsis">
-                                                            {branch_label(w.branch.as_deref())}
+                                                            <Highlighted full=full_label.clone() label=full_label query=query_signal />
                                                         </span>
                                                         {w.is_main.then(|| view! { <span class="worktab-main">{move || t("worktrees.main")}</span> })}
                                                         {dirty_badge(w.dirty_count)
@@ -974,6 +1238,7 @@ fn Sidebar(
                             })
                     }}
                 </div>
+            </Show>
             </Show>
             {move || {
                 new_from

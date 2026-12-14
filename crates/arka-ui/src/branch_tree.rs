@@ -98,6 +98,37 @@ fn push_level(
     }
 }
 
+/// #390: árbol de las ramas de un remoto. El prefijo se calcula sin el remoto
+/// (`origin/codex/x` → carpeta `codex`); `closed` son las carpetas plegadas de ese remoto,
+/// independientes de las locales y de las de otros remotos.
+pub fn remote_branch_tree(remote: &str, short_names: &[&str], closed: &[String]) -> Vec<TreeRow> {
+    let labels: Vec<&str> = short_names
+        .iter()
+        .map(|n| crate::repo_bars::remote_branch_label(remote, n))
+        .collect();
+    branch_tree(&labels, closed)
+}
+
+/// #390: clave de plegado de una carpeta de un ámbito (`None` = ramas locales, `Some(remoto)`).
+/// Así plegar `codex` en LOCAL no pliega `codex` en `origin`.
+pub fn fold_key(scope: Option<&str>, path: &str) -> String {
+    match scope {
+        None => path.to_string(),
+        Some(remote) => format!("{remote}\u{1f}{path}"),
+    }
+}
+
+/// #390: carpetas plegadas de un ámbito, a partir de todas las claves guardadas.
+pub fn closed_in(scope: Option<&str>, keys: &[String]) -> Vec<String> {
+    keys.iter()
+        .filter_map(|k| match (scope, k.split_once('\u{1f}')) {
+            (None, None) => Some(k.clone()),
+            (Some(remote), Some((r, path))) if r == remote => Some(path.to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Color de carril de cada rama local en el grafo (`GraphRowDto.color` de la fila de su
 /// cabeza), para pintar su punto igual en la barra lateral.
 pub fn local_branch_colors<'a>(
@@ -138,6 +169,38 @@ mod tests {
             label: label.into(),
             depth,
         }
+    }
+
+    #[test]
+    fn i390_las_remotas_se_agrupan_sin_el_prefijo_del_remoto() {
+        let names = ["origin/main", "origin/codex/x", "origin/codex/y"];
+        assert_eq!(
+            remote_branch_tree("origin", &names, &[]),
+            vec![
+                folder("codex", 0, 2, true),
+                branch(1, "x", 1),
+                branch(2, "y", 1),
+                branch(0, "main", 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn i390_el_plegado_no_se_comparte_entre_locales_y_remotos() {
+        let keys = vec![
+            fold_key(None, "codex"),
+            fold_key(Some("origin"), "claude"),
+            fold_key(Some("upstream"), "codex"),
+        ];
+        assert_eq!(closed_in(None, &keys), vec!["codex".to_string()]);
+        assert_eq!(closed_in(Some("origin"), &keys), vec!["claude".to_string()]);
+        assert_eq!(
+            closed_in(Some("upstream"), &keys),
+            vec!["codex".to_string()]
+        );
+        let names = ["origin/codex/x", "origin/codex/y"];
+        let rows = remote_branch_tree("origin", &names, &closed_in(Some("origin"), &keys));
+        assert_eq!(rows[0], folder("codex", 0, 2, true));
     }
 
     #[test]

@@ -205,6 +205,22 @@ pub fn App() -> impl IntoView {
                     store.add_repo_dir.set(None);
                     store.open_add_repo(AddRepoStep::Menu);
                 }
+                // #384: abre la barra lateral (si estaba plegada) y enfoca su buscador.
+                ShortcutAction::SidebarSearch => {
+                    if active_repo().is_some() {
+                        store.set_sidebar_open(true);
+                        request_animation_frame(|| {
+                            if let Some(input) = document()
+                                .get_element_by_id("sidebar-search")
+                                .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok())
+                            {
+                                let _ = input.focus();
+                            }
+                        });
+                    } else {
+                        repo_required(store);
+                    }
+                }
                 // #280: las mismas órdenes que los botones de la barra y la paleta.
                 ShortcutAction::Fetch | ShortcutAction::Pull | ShortcutAction::Push => {
                     let command = match action {
