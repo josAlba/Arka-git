@@ -1,8 +1,7 @@
 //! Inicio: dashboard del espacio de trabajo con navegación lateral.
 //!
 //! Reúne en una pantalla el estado real de los repositorios recientes (snapshots perezosos
-//! de F-19.7), las PRs e issues abiertas en GitHub (`gh`), la cobertura de la memoria (F-21)
-//! y el estado del MCP y de la IA. La lógica de agregación vive en [`crate::dashboard`].
+//! de F-19.7), las PRs e issues abiertas en GitHub (`gh`), y el estado del MCP y de la IA. La lógica de agregación vive en [`crate::dashboard`].
 
 use std::cell::Cell;
 use std::collections::HashSet;
@@ -11,9 +10,8 @@ use std::time::Duration;
 
 use arka_contract::{
     AiSettings, AiSettingsDto, Fetch, GetSettings, GhIssues, GhPullRequests, GhStatus, IssueDto,
-    McpStatus, McpStatusDto, MemoryStatus, MemoryStatusDto, OpenExternal, OpenSystemTerminal,
-    ProjectSnapshotDto, Pull, PullMode, RecentRepositoryDto, RemoveRecent, ShowInFolder,
-    ToggleFavorite, WorkspaceRecents,
+    McpStatus, McpStatusDto, OpenExternal, OpenSystemTerminal, ProjectSnapshotDto, Pull, PullMode,
+    RecentRepositoryDto, RemoveRecent, ShowInFolder, ToggleFavorite, VcHistory, WorkspaceRecents,
 };
 use leptos::prelude::*;
 
@@ -31,7 +29,7 @@ use crate::i18n::{t, tf, tp};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::project_cards::{HeaderAction, empty_actions};
-use crate::store::{HomeSection, RepoView, Store, ToastKind};
+use crate::store::{HomeSection, RepoView, Store};
 use crate::util::{Async, relative_time, spawn, use_async};
 
 /// Issue abierta de un repositorio del espacio de trabajo.
@@ -51,12 +49,10 @@ struct HomeData {
     prs: RwSignal<Vec<RepoPr>>,
     issues: RwSignal<Vec<RepoIssue>>,
     remote_loading: RwSignal<bool>,
-    memory: RwSignal<Vec<(String, String, MemoryStatusDto)>>,
-    memory_loading: RwSignal<bool>,
     mcp: Async<McpStatusDto>,
     ai: Async<AiSettingsDto>,
     pull_rebase: Signal<bool>,
-    /// Filtro de la tabla (lo cambian también las tarjetas de métricas).
+    /// Filtro de la tabla.
     filter: RwSignal<RepoFilter>,
 }
 
@@ -65,11 +61,6 @@ impl HomeData {
         self.recents
             .data
             .with(|r| dashboard::order_repos(r.as_deref().unwrap_or_default()))
-    }
-
-    /// Repositorio «principal» para los accesos directos: el primer favorito o el más reciente.
-    fn primary(&self) -> Option<String> {
-        self.ordered().first().map(|r| r.path.clone())
     }
 }
 
@@ -148,17 +139,6 @@ fn ActivityBars(days: Vec<u32>) -> impl IntoView {
     }
 }
 
-fn require_repo(store: Store, repo: Option<String>) -> Option<String> {
-    if repo.is_none() {
-        store.toast(
-            ToastKind::Info,
-            t("app.repo_required_title"),
-            Some(t("home.need_repo")),
-        );
-    }
-    repo
-}
-
 // ───────────────────────────── Barra lateral ─────────────────────────────
 
 #[component]
@@ -208,6 +188,9 @@ fn HomeNav(data: HomeData, #[prop(into)] on_add: Callback<()>) -> impl IntoView 
                 <img class="home-brand-logo" src="/logo.png" alt="" />
                 <span class="home-brand-name">"Arka " <span class="home-brand-accent">"Git"</span></span>
             </div>
+            <button class="home-add" aria-label=move || t("home.add_repository") title=move || t("home.add_repository") on:click=move |_| on_add.run(())>
+                <Icon name="plus" /> <span>{move || t("home.add_repository")}</span>
+            </button>
             <nav class="home-nav-list">
                 {move || item(HomeSection::Dashboard, "home", t("home.nav_dashboard"), None)}
                 {move || item(HomeSection::Repositories, "layers", t("home.nav_repositories"), Some(repo_count))}
@@ -242,6 +225,7 @@ fn HomeNav(data: HomeData, #[prop(into)] on_add: Callback<()>) -> impl IntoView 
                             .enumerate()
                             .map(|(i, r)| {
                                 let path = r.path.clone();
+                                let snapshot = store.snapshot_value(&path);
                                 view! {
                                     <button
                                         class="home-fav"
@@ -249,8 +233,13 @@ fn HomeNav(data: HomeData, #[prop(into)] on_add: Callback<()>) -> impl IntoView 
                                         title=r.path.clone()
                                         on:click=move |_| store.open_repo(&path)
                                     >
-                                        <span class="home-fav-dot" style=format!("background: {}", hash_color(&r.name))></span>
-                                        <span class="ellipsis">{r.name.clone()}</span>
+                                        <span class="fav-initial" style=format!("--c: {}", hash_color(&r.name))>{dashboard::initial(&r.name)}</span>
+                                        <span class="fav-name">
+                                            <strong class="ellipsis">{r.name.clone()}</strong>
+                                            {move || snapshot.with(|s| s.as_ref().and_then(|s| s.branch.clone())).map(|branch| view! {
+                                                <small class="ellipsis"><Icon name="branch" /> {branch}</small>
+                                            })}
+                                        </span>
                                     </button>
                                 }
                             })
@@ -260,9 +249,6 @@ fn HomeNav(data: HomeData, #[prop(into)] on_add: Callback<()>) -> impl IntoView 
                 </div>
             </Show>
             <div class="grow"></div>
-            <button class="home-add" on:click=move |_| on_add.run(())>
-                <Icon name="plus" /> {move || t("home.add_repository")}
-            </button>
             <div class="home-status">
                 {move || {
                     let running = data.mcp.data.with(|m| m.as_ref().is_some_and(|m| m.running));
@@ -547,12 +533,76 @@ fn RepoRow(repo: RecentRepositoryDto, index: usize, data: HomeData) -> impl Into
 
 /// Un repositorio reciente con su rama y lo que tiene pendiente.
 #[component]
+fn HistoryPreview(repo: String) -> impl IntoView {
+    let store = Store::get();
+    let path = StoredValue::new(repo);
+    let history = use_async(move || {
+        store.project_tick().track();
+        call(VcHistory {
+            repo: path.get_value(),
+            filter: Default::default(),
+            skip: 0,
+            limit: 12,
+        })
+    });
+    view! {
+        {move || {
+            if history.loading.get() && history.data.with(Option::is_none) {
+                return view! { <span class="dash-skeleton block"></span> }.into_any();
+            }
+            let Some(page) = history.data.get().filter(|p| !p.rows.is_empty()) else {
+                return ().into_any();
+            };
+            let rows = &page.rows[..page.rows.len().min(12)];
+            let lanes = rows.iter().map(|r| r.lane).max().unwrap_or_default();
+            let point = |index: usize| {
+                let x = 480 - index * 440 / rows.len().saturating_sub(1).max(1);
+                let y = 75.0 + (rows[index].lane as f64 - lanes as f64 / 2.0) * (96.0 / lanes.max(2) as f64);
+                (x, y)
+            };
+            let mut lines = Vec::new();
+            let mut nodes = Vec::new();
+            let mut visible_refs = Vec::new();
+            for (i, row) in rows.iter().enumerate() {
+                let (x, y) = point(i);
+                for parent in &row.parents {
+                    let Some(j) = rows.iter().position(|r| &r.hash == parent) else { continue };
+                    let (u, v) = point(j);
+                    let mid = (x + u) / 2;
+                    let color = row.lane.max(rows[j].lane) % 4;
+                    lines.push(view! { <path class=format!("lane-{color}") d=format!("M{x} {y} C{mid} {y} {mid} {v} {u} {v}") pathLength="1" /> });
+                }
+                let label = format!("{} · {}",row.short_hash,row.summary);
+                let reference = row.refs.first().map(|r| r.name.chars().take(16).collect::<String>());
+                visible_refs.extend(reference.iter().cloned());
+                nodes.push(view! {
+                    <g class=format!("lane-{}",row.lane % 4)>
+                        <title>{label}</title>
+                        <circle cx=x cy=y r="5" />
+                        {reference.map(|name| view! {
+                            <text x=x y=y-14.0 text-anchor={if x>400 {"end"} else if x<100 {"start"} else {"middle"}}>
+                                {name}
+                            </text>
+                        })}
+                    </g>
+                });
+            }
+            let references = visible_refs.join(" ");
+            view! {
+                <button class="history-preview" aria-label=move || format!("{} {references}", t("home.open_graph"))
+                    on:click=move |_| store.open_repo_view(&path.get_value(), RepoView::Graph)>
+                    <svg viewBox="0 0 500 150" aria-hidden="true">{lines}{nodes}</svg>
+                </button>
+            }.into_any()
+        }}
+    }
+}
+
+#[component]
 fn ContinueItem(repo: RecentRepositoryDto) -> impl IntoView {
     let store = Store::get();
     let snap = store.snapshot_value(&repo.path);
     let path = StoredValue::new(repo.path.clone());
-    let color = hash_color(&repo.name);
-    let initial = dashboard::initial(&repo.name);
     let badge = |class: &'static str, text: String| {
         view! { <span class=format!("dash-pending {class}")>{text}</span> }
     };
@@ -563,10 +613,10 @@ fn ContinueItem(repo: RecentRepositoryDto) -> impl IntoView {
                 title=repo.path.clone()
                 on:click=move |_| store.open_repo(&path.get_value())
             >
-                <span class="dash-avatar" style=format!("--c: {color}") aria-hidden="true">{initial}</span>
                 <span class="dash-continue-text">
+                    <span class="muted">{move || t("home.continue")}</span>
                     <strong class="ellipsis">{repo.name.clone()}</strong>
-                    <span class="dash-continue-branch ellipsis mono">
+                    <span class="dash-continue-branch ellipsis mono"><Icon name="branch" /> " "
                         {move || snap.with(|s| s.as_ref().and_then(|s| s.branch.clone())).unwrap_or_default()}
                     </span>
                 </span>
@@ -586,7 +636,9 @@ fn ContinueItem(repo: RecentRepositoryDto) -> impl IntoView {
                             .into_any()
                     }}
                 </span>
+                <span class="resume-open">{move || t("home.resume_open")} <Icon name="chevron-right" /></span>
             </button>
+            <HistoryPreview repo=repo.path />
         </div>
     }
 }
@@ -646,23 +698,6 @@ fn Dashboard(
     let new_open = RwSignal::new(false);
     let done = RwSignal::new(HashSet::<String>::new());
 
-    let count_dirty = Signal::derive(move || {
-        data.snaps
-            .with(|s| s.iter().filter(|s| s.exists && s.dirty_count > 0).count() as u32)
-    });
-    let count_repos = Signal::derive(move || {
-        data.recents
-            .data
-            .with(|r| r.as_ref().map_or(0, Vec::len) as u32)
-    });
-    let count_prs = Signal::derive(move || data.prs.with(Vec::len) as u32);
-    let count_issues = Signal::derive(move || data.issues.with(Vec::len) as u32);
-    let count_review = Signal::derive(move || {
-        data.prs
-            .with(|p| p.iter().filter(|p| dashboard::needs_review(&p.pr)).count() as u32)
-    });
-    let gh_ok = move || data.gh_ready.get() == Some(true);
-
     let rows = move || {
         let filter = data.filter.get();
         data.ordered()
@@ -687,16 +722,6 @@ fn Dashboard(
         })
     });
 
-    let memory_pct = Signal::derive(move || {
-        data.memory.with(|m| {
-            let ready = m
-                .iter()
-                .filter(|(_, _, s)| dashboard::memory_ready(s))
-                .count();
-            dashboard::coverage_percent(ready, m.len())
-        })
-    });
-
     let filter_chip = move |target: RepoFilter, label: String, dot: Option<&'static str>| {
         view! {
             <button
@@ -712,13 +737,8 @@ fn Dashboard(
 
     view! {
         <div class="home-dash">
-            <h1 class="sr-only">{move || t("home.nav_dashboard")}</h1>
-
-            // ── Continuar (#275): los últimos repositorios y lo que tienen pendiente ──
-            <section class="dash-panel dash-continue dash-in" style="--i: 0" aria-labelledby="dash-continue-title">
-                <header class="dash-panel-head">
-                    <h2 id="dash-continue-title">{move || t("home.continue")}</h2>
-                </header>
+            <h1 class="workspace-title">{move || t("home.nav_dashboard")}</h1>
+            <section class="dash-panel dash-continue dash-in" aria-label=move || t("home.continue")>
                 <div class="dash-continue-list" role="list">
                     {move || {
                         continue_list
@@ -730,41 +750,13 @@ fn Dashboard(
                 </div>
             </section>
 
-            // ── Estadísticas en una fila ──
-            <div class="dash-stats dash-in" style="--i: 1" role="group" aria-label=move || t("home.stats_aria")>
-                <button class="dash-stat" on:click=move |_| section.set(HomeSection::Repositories)>
-                    <span class="dash-stat-icon"><Icon name="layers" /></span>
-                    <strong><CountUp value=count_repos /></strong>
-                    <span class="dash-stat-label">{move || t("home.stat_repos")}</span>
-                </button>
-                <button class="dash-stat" on:click=move |_| section.set(HomeSection::PullRequests)
-                    title=move || if gh_ok() { String::new() } else { t("home.gh_needed") }>
-                    <span class="dash-stat-icon"><Icon name="pull-request" /></span>
-                    <strong>{move || if gh_ok() { view! { <CountUp value=count_prs /> }.into_any() } else { view! { <span>"—"</span> }.into_any() }}</strong>
-                    <span class="dash-stat-label">{move || t("home.nav_prs")}</span>
-                </button>
-                <button class="dash-stat" on:click=move |_| section.set(HomeSection::Issues)
-                    title=move || if gh_ok() { String::new() } else { t("home.gh_needed") }>
-                    <span class="dash-stat-icon"><Icon name="issue" /></span>
-                    <strong>{move || if gh_ok() { view! { <CountUp value=count_issues /> }.into_any() } else { view! { <span>"—"</span> }.into_any() }}</strong>
-                    <span class="dash-stat-label">{move || t("home.stat_issues")}</span>
-                </button>
-                <button class="dash-stat warn" on:click=move |_| data.filter.set(RepoFilter::Dirty)>
-                    <span class="dash-stat-icon"><Icon name="refresh" /></span>
-                    <strong><CountUp value=count_dirty /></strong>
-                    <span class="dash-stat-label">{move || t("home.stat_dirty")}</span>
-                </button>
-                <button class="dash-stat" on:click=move |_| section.set(HomeSection::PullRequests)>
-                    <span class="dash-stat-icon"><Icon name="rocket" /></span>
-                    <strong>{move || if gh_ok() { view! { <CountUp value=count_review /> }.into_any() } else { view! { <span>"—"</span> }.into_any() }}</strong>
-                    <span class="dash-stat-label">{move || t("home.stat_review")}</span>
-                </button>
-            </div>
-
             // ── Repositorios ──
-            <section class="dash-panel dash-repos dash-in" style="--i: 6">
+            <section class="dash-panel dash-repos dash-in" style="--i: 1">
                 <header class="dash-panel-head">
-                    <h2>{move || t("home.nav_repositories")}</h2>
+                    <h2>{move || t("home.recent_repos")}</h2>
+                    <button class="dash-link" on:click=move |_| section.set(HomeSection::Repositories)>
+                        {move || t("home.see_all")} <Icon name="chevron-right" />
+                    </button>
                     <div class="dash-chips" role="group" aria-label=move || t("projects.quick_filters_aria")>
                         {move || filter_chip(RepoFilter::All, t("projects.quick_all"), None)}
                         {move || filter_chip(RepoFilter::Favorites, t("projects.favorites"), None)}
@@ -833,7 +825,7 @@ fn Dashboard(
                         <h2>{move || t("home.activity")}</h2>
                     </header>
                     {move || {
-                        let feed: Vec<ActivityItem> = data.snaps.with(|s| dashboard::activity_feed(s, 5));
+                        let feed: Vec<ActivityItem> = data.snaps.with(|s| dashboard::activity_feed(s, 3));
                         if feed.is_empty() {
                             return view! { <p class="dash-muted-block">{move || t("home.activity_empty")}</p> }.into_any();
                         }
@@ -886,13 +878,7 @@ fn Dashboard(
                         <h2 class="dash-ai-title"><Icon name="lightbulb" /> {move || t("home.tasks")}</h2>
                     </header>
                     {move || {
-                        let unindexed: Vec<(String, String)> = data.memory.with(|m| {
-                            m.iter()
-                                .filter(|(_, _, s)| s.enabled && s.indexed_rev.is_none())
-                                .map(|(p, n, _)| (p.clone(), n.clone()))
-                                .collect()
-                        });
-                        let tasks = data.snaps.with(|s| data.prs.with(|p| dashboard::suggestions(s, p, &unindexed, 5)));
+                        let tasks = data.snaps.with(|s| data.prs.with(|p| dashboard::suggestions(s, p, 4)));
                         if tasks.is_empty() {
                             let repos = data.recents.data.with(|r| r.as_ref().map(Vec::len));
                             return match dashboard::tasks_empty(repos) {
@@ -905,48 +891,6 @@ fn Dashboard(
                 </section>
             </aside>
 
-            // ── Memoria ──
-            <section class="dash-panel dash-memory dash-in" style="--i: 7">
-                <span class="dash-memory-icon"><Icon name="memory" /></span>
-                <div class="dash-memory-text">
-                    <h2>{move || t("home.memory_title")}</h2>
-                    <p class="muted">{move || t("home.memory_subtitle")}</p>
-                </div>
-                <div class="dash-memory-progress">
-                    <div class="row">
-                        <span class="muted">{move || t("home.memory_global")}</span>
-                        <strong>{move || format!("{} %", memory_pct.get())}</strong>
-                        <span class="grow"></span>
-                        <span class="muted">
-                            {move || {
-                                data.memory.with(|m| {
-                                    let ready = m.iter().filter(|(_, _, s)| dashboard::memory_ready(s)).count();
-                                    tf("home.memory_ready", &[("ready", ready.to_string()), ("total", m.len().to_string())])
-                                })
-                            }}
-                        </span>
-                    </div>
-                    <div class=move || if data.memory_loading.get() { "dash-progress loading" } else { "dash-progress" }>
-                        <span style=move || format!("width: {}%", memory_pct.get())></span>
-                    </div>
-                </div>
-                <button
-                    class="btn dash-memory-btn"
-                    on:click=move |_| {
-                        let target = data.memory.with(|m| {
-                            m.iter()
-                                .find(|(_, _, s)| !dashboard::memory_ready(s))
-                                .or_else(|| m.first())
-                                .map(|(p, _, _)| p.clone())
-                        });
-                        if let Some(repo) = require_repo(store, target.or_else(|| data.primary())) {
-                            store.open_repo_view(&repo, RepoView::Memory);
-                        }
-                    }
-                >
-                    {move || t("home.memory_open")} <Icon name="chevron-right" />
-                </button>
-            </section>
         </div>
     }
 }
@@ -1007,9 +951,6 @@ fn TaskItem(task: Suggestion, index: usize, done: RwSignal<HashSet<String>>) -> 
             "home.task_push",
             &[("n", ahead.to_string()), ("repo", repo_name.clone())],
         ),
-        Suggestion::IndexMemory { repo_name, .. } => {
-            tf("home.task_memory", &[("repo", repo_name.clone())])
-        }
     };
     // #272: pull y push no se ejecutan desde aquí: se abre la vista previa de sus commits.
     let act = {
@@ -1049,13 +990,155 @@ fn TaskItem(task: Suggestion, index: usize, done: RwSignal<HashSet<String>>) -> 
 // ───────────────────────────── Listas de PRs e issues ─────────────────────────────
 
 #[component]
-fn PullRequestList(data: HomeData) -> impl IntoView {
+fn InboxSearch(query: RwSignal<String>) -> impl IntoView {
+    view! {
+        <label class="inbox-search">
+            <Icon name="search" />
+            <input type="search" placeholder=move || t("home.inbox_search") aria-label=move || t("home.inbox_search")
+                prop:value=move || query.get() on:input=move |ev| query.set(event_target_value(&ev)) />
+        </label>
+    }
+}
+
+#[component]
+fn InboxAvatar(author: String, images: Vec<String>) -> impl IntoView {
+    let enabled = Store::get().gravatar_enabled;
+    let index = RwSignal::new(0usize);
+    view! {
+        <span class="avatar inbox-avatar" aria-hidden="true">
+            {crate::format::initials(&author)}
+            {move || if enabled.get() { images.get(index.get()).cloned() } else { None }.map(|url| view! {
+                <img class="avatar-img" src=url alt="" loading="lazy" referrerpolicy="no-referrer"
+                    on:error=move |_| index.update(|n| *n += 1) />
+            })}
+        </span>
+    }
+}
+
+struct InboxItem {
+    repo: String,
+    name: String,
+    number: u32,
+    title: String,
+    author: String,
+    images: Vec<String>,
+    url: String,
+    updated: String,
+    labels: Vec<String>,
+    is_pr: bool,
+}
+
+#[component]
+fn InboxDetails(repo: String, number: u32, is_pr: bool) -> impl IntoView {
+    let detail = use_async(move || {
+        let repo = repo.clone();
+        async move {
+            if is_pr {
+                let d = call(arka_contract::GhPullRequest { repo, number }).await?;
+                let stats = format!("{} · +{} −{}", d.changed_files, d.additions, d.deletions);
+                Ok((d.body, d.pull_request.reviewers, Some(stats)))
+            } else {
+                let d = call(arka_contract::GhIssue { repo, number }).await?;
+                Ok((d.body, d.issue.assignees, None))
+            }
+        }
+    });
+    view! {
+        <div class="inbox-details" aria-live="polite">
+            {move || {
+                if detail.loading.get() {
+                    return view! { <span class="dash-skeleton"></span> }.into_any();
+                }
+                if let Some(err) = detail.error.get() {
+                    return view! {
+                        <span>{err.message}</span>
+                        <button class="btn sm" on:click=move |_| detail.reload()>{move || t("common.retry")}</button>
+                    }.into_any();
+                }
+                let Some((body, people, stats)) = detail.data.get() else { return ().into_any() };
+                let names = people.into_iter().map(|name| format!("@{name}")).collect::<Vec<_>>().join(", ");
+                view! {
+                    <p class="inbox-body">{if body.trim().is_empty() { t("github.no_description") } else { body }}</p>
+                    <div class="inbox-facts">
+                        {stats.map(|stats| view! { <span><strong>{move || t("home.files_changed")}</strong> " " {stats}</span> })}
+                        {(!names.is_empty()).then(|| view! { <span><strong>{move || if is_pr {t("home.reviewers")} else {t("home.assignees")}}</strong> " " {names}</span> })}
+                    </div>
+                }.into_any()
+            }}
+        </div>
+    }
+}
+
+#[component]
+fn InboxRow(
+    item: InboxItem,
+    index: usize,
+    #[prop(optional)] children: Option<Children>,
+) -> impl IntoView {
     let store = Store::get();
+    let expanded = RwSignal::new(false);
+    let path = StoredValue::new(item.repo);
+    let number = item.number;
+    let is_pr = item.is_pr;
+    let github = item.url.starts_with("https://github.com/");
+    let open_label = move || {
+        if github {
+            t("home.open_github")
+        } else {
+            t("home.open_source")
+        }
+    };
+    view! {
+        <article class="home-list-row dash-in" class:expanded=move || expanded.get() style=format!("--i: {}", index.min(8))>
+            <div class="inbox-summary">
+                <button class="home-list-main" aria-expanded=move || expanded.get().to_string()
+                    on:click=move |_| expanded.update(|v| *v = !*v)>
+                    <InboxAvatar author=item.author.clone() images=item.images />
+                    <span class="inbox-copy">
+                        <strong class="inbox-title">
+                            <Icon name=if is_pr { "pull-request" } else { "issue" } />
+                            <span class="muted">{format!("#{number}")}</span>
+                            <span>{item.title}</span>
+                        </strong>
+                        <span class="inbox-meta">
+                            <span>{item.name}</span>
+                            <span>{format!("@{}", item.author)}</span>
+                            <span>{relative_time(&item.updated)}</span>
+                        </span>
+                        <span class="inbox-tags">
+                            {children.map(|c| c())}
+                            {item.labels.into_iter().map(|label| view! { <span class="badge">{label}</span> }).collect_view()}
+                        </span>
+                    </span>
+                    <span class="inbox-toggle"><Icon name="chevron-down" /></span>
+                </button>
+                <button class="icon-btn" title=open_label aria-label=open_label
+                    on:click=move |_| {
+                        let url = item.url.clone();
+                        spawn(async move { let _ = call(OpenExternal { url }).await; });
+                    }>
+                    <Icon name="external" />
+                </button>
+            </div>
+            <Show when=move || expanded.get()>
+                <InboxDetails repo=path.get_value() number=number is_pr=is_pr />
+                <button class="dash-link inbox-repo" on:click=move |_| store.open_repo_view(&path.get_value(), RepoView::GitHub)>
+                    {move || t("home.resume_open")} <Icon name="chevron-right" />
+                </button>
+            </Show>
+        </article>
+    }
+}
+
+#[component]
+fn PullRequestList(data: HomeData) -> impl IntoView {
+    let query = RwSignal::new(String::new());
     view! {
         <div class="home-list">
             <header class="home-list-head dash-in">
                 <h1>{move || t("home.nav_prs")}</h1>
                 <p class="muted">{move || t("home.prs_subtitle")}</p>
+                <InboxSearch query=query />
             </header>
             {move || {
                 if data.gh_ready.get() == Some(false) {
@@ -1069,39 +1152,44 @@ fn PullRequestList(data: HomeData) -> impl IntoView {
                         view! { <div class="dash-empty"><Icon name="pull-request" /><span>{move || t("home.no_prs")}</span></div> }.into_any()
                     };
                 }
+                let needle = query.get().trim().to_lowercase();
+                let mut prs = prs;
+                if !needle.is_empty() {
+                    prs.retain(|p| format!("{} #{} {} {} {} {}",p.repo_name,p.pr.number,p.pr.title,p.pr.author,p.pr.head_ref,p.pr.base_ref).to_lowercase().contains(&needle));
+                    if prs.is_empty() {
+                        return view! { <p class="dash-empty" role="status">{move || t("projects.empty_filtered")}</p> }.into_any();
+                    }
+                }
                 prs.into_iter()
                     .enumerate()
                     .map(|(i, p)| {
-                        let path = p.repo_path.clone();
-                        let url = p.pr.url.clone();
-                        let state = dashboard::check_state(&p.pr.checks);
+                        let record = p.pr;
+                        let images = crate::gravatar::profile_images(&record.url, &record.author, record.author_avatar.as_deref(), record.author_email.as_deref());
+                        let needs_review = dashboard::needs_review(&record);
+                        let state = dashboard::check_state(&record.checks);
+                        let status = move || match state {
+                            CheckState::Passing => t("github.checks_ok"),
+                            CheckState::Failing => t("github.checks_failed"),
+                            CheckState::Pending => t("github.checks_running"),
+                            CheckState::None => t("github.checks_none"),
+                        };
+                        let ratio = format!("{}/{}", record.checks.passed, record.checks.total);
+                        let branches = format!("{} → {}", record.head_ref, record.base_ref);
+                        let item = InboxItem {
+                            repo: p.repo_path, name: p.repo_name, number: record.number,
+                            title: record.title, author: record.author, images, url: record.url,
+                            updated: record.updated_at, labels: record.labels, is_pr: true,
+                        };
                         view! {
-                            <div class="home-list-row dash-in" style=format!("--i: {}", i.min(12))>
-                                <span class="dash-pr-icon"><Icon name="pull-request" /></span>
-                                <button class="home-list-main" on:click=move |_| store.open_repo_view(&path, RepoView::GitHub)>
-                                    <strong class="ellipsis">{format!("#{} · {}", p.pr.number, p.pr.title)}</strong>
-                                    <span class="muted ellipsis">
-                                        {format!("{} · {} → {} · @{} · {}", p.repo_name, p.pr.head_ref, p.pr.base_ref, p.pr.author, relative_time(&p.pr.updated_at))}
-                                    </span>
-                                </button>
-                                {p.pr.is_draft.then(|| view! { <span class="badge">{move || t("home.draft")}</span> })}
-                                {dashboard::needs_review(&p.pr).then(|| view! { <span class="badge warn">{move || t("home.stat_review")}</span> })}
-                                <span class=format!("dash-check {}", state.class())>
-                                    {match state {
-                                        CheckState::Passing => view! { <Icon name="check" /> }.into_any(),
-                                        CheckState::Failing => view! { <Icon name="close" /> }.into_any(),
-                                        CheckState::Pending => view! { <Icon name="eye" /> }.into_any(),
-                                        CheckState::None => view! { <Icon name="minus" /> }.into_any(),
-                                    }}
+                            <InboxRow item=item index=i>
+                                <span class="inbox-branches"><Icon name="branch" /> {branches}</span>
+                                {record.is_draft.then(|| view! { <span class="badge">{move || t("home.draft")}</span> })}
+                                {needs_review.then(|| view! { <span class="badge warn">{move || t("home.stat_review")}</span> })}
+                                <span class=format!("badge inbox-check {}", state.class())>
+                                    {status}
+                                    {(record.checks.total > 0).then(|| format!(" {ratio}"))}
                                 </span>
-                                <button class="icon-btn" title=move || t("home.open_github") aria-label=move || t("home.open_github")
-                                    on:click=move |_| {
-                                        let url = url.clone();
-                                        spawn(async move { let _ = call(OpenExternal { url }).await; });
-                                    }>
-                                    <Icon name="external" />
-                                </button>
-                            </div>
+                            </InboxRow>
                         }
                     })
                     .collect_view()
@@ -1113,12 +1201,13 @@ fn PullRequestList(data: HomeData) -> impl IntoView {
 
 #[component]
 fn IssueList(data: HomeData) -> impl IntoView {
-    let store = Store::get();
+    let query = RwSignal::new(String::new());
     view! {
         <div class="home-list">
             <header class="home-list-head dash-in">
                 <h1>{move || t("home.nav_issues")}</h1>
                 <p class="muted">{move || t("home.issues_subtitle")}</p>
+                <InboxSearch query=query />
             </header>
             {move || {
                 if data.gh_ready.get() == Some(false) {
@@ -1132,31 +1221,26 @@ fn IssueList(data: HomeData) -> impl IntoView {
                         view! { <div class="dash-empty"><Icon name="issue" /><span>{move || t("home.no_issues")}</span></div> }.into_any()
                     };
                 }
+                let needle = query.get().trim().to_lowercase();
+                let mut issues = issues;
+                if !needle.is_empty() {
+                    issues.retain(|p| format!("{} #{} {} {} {}",p.repo_name,p.issue.number,p.issue.title,p.issue.author,p.issue.labels.join(" ")).to_lowercase().contains(&needle));
+                    if issues.is_empty() {
+                        return view! { <p class="dash-empty" role="status">{move || t("projects.empty_filtered")}</p> }.into_any();
+                    }
+                }
                 issues
                     .into_iter()
                     .enumerate()
                     .map(|(i, it)| {
-                        let path = it.repo_path.clone();
-                        let url = it.issue.url.clone();
-                        view! {
-                            <div class="home-list-row dash-in" style=format!("--i: {}", i.min(12))>
-                                <span class="dash-issue-icon"><Icon name="issue" /></span>
-                                <button class="home-list-main" on:click=move |_| store.open_repo_view(&path, RepoView::GitHub)>
-                                    <strong class="ellipsis">{format!("#{} · {}", it.issue.number, it.issue.title)}</strong>
-                                    <span class="muted ellipsis">
-                                        {format!("{} · @{} · {}", it.repo_name, it.issue.author, relative_time(&it.issue.updated_at))}
-                                    </span>
-                                </button>
-                                {it.issue.labels.iter().take(3).map(|l| view! { <span class="badge">{l.clone()}</span> }).collect_view()}
-                                <button class="icon-btn" title=move || t("home.open_github") aria-label=move || t("home.open_github")
-                                    on:click=move |_| {
-                                        let url = url.clone();
-                                        spawn(async move { let _ = call(OpenExternal { url }).await; });
-                                    }>
-                                    <Icon name="external" />
-                                </button>
-                            </div>
-                        }
+                        let record = it.issue;
+                        let images = crate::gravatar::profile_images(&record.url, &record.author, record.author_avatar.as_deref(), record.author_email.as_deref());
+                        let item = InboxItem {
+                            repo: it.repo_path, name: it.repo_name, number: record.number,
+                            title: record.title, author: record.author, images, url: record.url,
+                            updated: record.updated_at, labels: record.labels, is_pr: false,
+                        };
+                        view! { <InboxRow item=item index=i /> }
                     })
                     .collect_view()
                     .into_any()
@@ -1206,8 +1290,6 @@ pub fn Home() -> impl IntoView {
         prs: RwSignal::new(Vec::new()),
         issues: RwSignal::new(Vec::new()),
         remote_loading: RwSignal::new(false),
-        memory: RwSignal::new(Vec::new()),
-        memory_loading: RwSignal::new(false),
         mcp,
         ai,
         pull_rebase: Signal::derive(move || {
@@ -1218,7 +1300,7 @@ pub fn Home() -> impl IntoView {
         filter: RwSignal::new(RepoFilter::All),
     };
 
-    // PRs, issues y memoria de los repos más relevantes (favoritos primero).
+    // PRs e issues de los repos más relevantes (favoritos primero).
     let generation = StoredValue::new(0u64);
     let targets_key = Memo::new(move |_| {
         data.ordered()
@@ -1235,21 +1317,6 @@ pub fn Home() -> impl IntoView {
         let id = generation.with_value(|g| g + 1);
         generation.set_value(id);
         let current = move || generation.try_with_value(|g| *g) == Some(id);
-
-        let memory_targets = targets.clone();
-        data.memory_loading.set(true);
-        spawn(async move {
-            let mut out = Vec::new();
-            for (path, name) in memory_targets {
-                if let Ok(status) = call(MemoryStatus { repo: path.clone() }).await {
-                    out.push((path, name, status));
-                }
-            }
-            if current() {
-                data.memory.try_set(out);
-                data.memory_loading.try_set(false);
-            }
-        });
 
         data.remote_loading.set(true);
         spawn(async move {

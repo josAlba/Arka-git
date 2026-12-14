@@ -170,6 +170,18 @@ pub const DICT: &[Entry] = &[
     entry!("home.nav_dashboard", "Inicio", "Home"),
     entry!("home.nav_repositories", "Repositorios", "Repositories"),
     entry!("home.nav_prs", "Pull Requests", "Pull Requests"),
+    entry!("home.reviewers", "Revisores", "Reviewers"),
+    entry!("home.assignees", "Responsables", "Assignees"),
+    entry!(
+        "home.files_changed",
+        "Archivos modificados",
+        "Files changed"
+    ),
+    entry!(
+        "home.open_source",
+        "Abrir en el proveedor",
+        "Open on provider"
+    ),
     entry!("home.nav_issues", "Issues", "Issues"),
     entry!("home.nav_ai", "Asistente IA", "AI assistant"),
     entry!(
@@ -220,11 +232,6 @@ pub const DICT: &[Entry] = &[
         "AI not configured"
     ),
     entry!(
-        "home.need_repo",
-        "Añade o abre un repositorio para usar esta función.",
-        "Add or open a repository to use this feature."
-    ),
-    entry!(
         "home.missing",
         "No encontrado en el disco",
         "Not found on disk"
@@ -234,7 +241,25 @@ pub const DICT: &[Entry] = &[
         "Terminal integrada",
         "Integrated terminal"
     ),
-    entry!("home.continue", "Continuar", "Continue"),
+    entry!("home.continue", "Continuar trabajando", "Resume work"),
+    entry!(
+        "home.recent_repos",
+        "Repositorios recientes",
+        "Recent repositories"
+    ),
+    entry!("home.resume_open", "Abrir repositorio", "Open repository"),
+    entry!(
+        "home.open_graph",
+        "Abrir grafo de commits",
+        "Open commit graph"
+    ),
+    entry!(
+        "home.inbox_search",
+        "Buscar por título, número, repositorio o autor",
+        "Search by title, number, repository or author"
+    ),
+    entry!("home.list_view", "Vista de lista", "List view"),
+    entry!("home.grid_view", "Vista de cuadrícula", "Grid view"),
     entry!(
         "home.pending_dirty_one",
         "{n} cambio sin commit",
@@ -266,10 +291,6 @@ pub const DICT: &[Entry] = &[
         "↓{n} commits to pull"
     ),
     entry!("home.pending_clean", "Al día", "Up to date"),
-    entry!("home.stats_aria", "Resumen", "Summary"),
-    entry!("home.stat_repos", "Repositorios", "Repositories"),
-    entry!("home.stat_issues", "Issues abiertas", "Open issues"),
-    entry!("home.stat_dirty", "Con cambios", "With changes"),
     entry!("home.stat_review", "En revisión", "In review"),
     entry!(
         "home.gh_needed",
@@ -321,32 +342,6 @@ pub const DICT: &[Entry] = &[
         "Ver commits por publicar de {repo} (↑{n})",
         "Review outgoing commits from {repo} (↑{n})"
     ),
-    entry!(
-        "home.task_memory",
-        "Generar memoria de {repo}",
-        "Build memory for {repo}"
-    ),
-    entry!(
-        "home.memory_title",
-        "Memoria del proyecto",
-        "Project memory"
-    ),
-    entry!(
-        "home.memory_subtitle",
-        "Contexto, arquitectura y decisiones clave por repositorio.",
-        "Context, architecture and key decisions per repository."
-    ),
-    entry!(
-        "home.memory_global",
-        "Indexación global:",
-        "Global indexing:"
-    ),
-    entry!(
-        "home.memory_ready",
-        "{ready} de {total} repos al día",
-        "{ready} of {total} repos up to date"
-    ),
-    entry!("home.memory_open", "Ver memoria", "View memory"),
     entry!(
         "home.prs_subtitle",
         "PRs abiertas en tus repositorios favoritos y recientes.",
@@ -1888,13 +1883,13 @@ pub const DICT: &[Entry] = &[
     entry!("settings.pull_rebase", "Rebase", "Rebase"),
     entry!(
         "settings.gravatar",
-        "Usar avatares de Gravatar (envía el hash del email a gravatar.com)",
-        "Use Gravatar avatars (sends the email hash to gravatar.com)"
+        "Mostrar avatares del proveedor y de Gravatar",
+        "Show provider and Gravatar avatars"
     ),
     entry!(
         "settings.gravatar_help",
-        "Activado por defecto; puedes desmarcarlo cuando quieras. Arka nunca envía el email: solo el hash MD5 que Gravatar usa para buscar la foto. Si no hay cuenta o falla la red, se muestran las iniciales.",
-        "On by default; you can uncheck it anytime. Arka never sends the email: only the MD5 hash Gravatar uses to find the photo. Without an account or if the network fails, initials are shown."
+        "Arka solicita la foto al proveedor. Si no está disponible y hay correo, envía su hash MD5 a Gravatar. Al desactivar esta opción solo se muestran iniciales.",
+        "Arka requests the profile photo from the provider. If unavailable, it sends the MD5 hash of the email to Gravatar when available. Turn this off to show initials only."
     ),
     entry!(
         "settings.auto_refresh",
@@ -9621,6 +9616,11 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("ssh.new_connection", "Nueva conexión", "New connection"),
     entry!("ssh.clone_remote", "Clonar en remoto", "Clone on remote"),
+    entry!(
+        "ssh.search_connections",
+        "Buscar por conexión, usuario o servidor",
+        "Search by connection, user or host"
+    ),
     entry!("ssh.connections", "Conexiones", "Connections"),
     entry!("ssh.connection", "Conexión", "Connection"),
     entry!(

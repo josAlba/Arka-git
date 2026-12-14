@@ -220,3 +220,14 @@ test.describe('F-24.5 E2E · Terminal remota', () => {
     expect(opened[0].payload).toEqual({ connectionId: 'ssh-dev', path: '/home/ana/src/api' });
   });
 });
+
+test('filtra las conexiones por servidor y permite recuperar la lista', async ({ page }) => {
+  await gotoSsh(page);
+  const search = page.locator('.ssh-screen input[type=search]');
+  await search.fill('dev.example.com');
+  await expect(page.locator('.ssh-card')).toHaveCount(1);
+  await search.fill('servidor-inexistente');
+  await expect(page.locator('.ssh-card')).toHaveCount(0);
+  await search.clear();
+  await expect(page.locator('.ssh-card')).toHaveCount(1);
+});
