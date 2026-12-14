@@ -72,6 +72,20 @@ jobs:
         timeout-minutes: 15
         run: trunk build
 
+      - name: Capturas de la vista de inicio
+        working-directory: e2e
+        env:
+          SCREENSHOTS: "1"
+        run: npx playwright test home-shots.spec.ts home.spec.ts
+
+      - name: Adjuntar capturas de la interfaz
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: inicio
+          path: docs/images/inicio*.png
+          retention-days: 1
+
       - name: E2E y axe (WCAG 2.1 AA)
         working-directory: e2e
         env:
