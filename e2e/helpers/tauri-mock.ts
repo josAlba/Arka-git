@@ -510,6 +510,11 @@ export async function installTauriMock(
               : [];
           case 'gh.pullRequest':
             return pullRequestDetail(Number(payload.number ?? 42));
+          case 'gh.issue':
+            return {
+              issue: data.ghIssues.find((issue) => issue.number === payload.number),
+              body: 'Mover las cadenas de la interfaz a los diccionarios de español e inglés y comprobar ambos idiomas.',
+            };
           case 'gh.issues':
             return !payload.repo ||
               payload.repo === (data.recents as Array<{ path: string }>)[0]?.path

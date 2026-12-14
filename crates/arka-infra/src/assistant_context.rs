@@ -129,6 +129,8 @@ mod tests {
                 number: 42,
                 title: "Arregla el login".into(),
                 author: "monalisa".into(),
+                author_avatar: None,
+                author_email: None,
                 head_ref: "feature/login".into(),
                 base_ref: "main".into(),
                 is_draft: false,

@@ -27,6 +27,8 @@ pub struct PullRequest {
     pub number: u32,
     pub title: String,
     pub author: String,
+    pub author_avatar: Option<String>,
+    pub author_email: Option<String>,
     pub head_ref: String,
     pub base_ref: String,
     pub is_draft: bool,

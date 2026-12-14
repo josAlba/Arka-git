@@ -5072,6 +5072,10 @@ pub struct PullRequestDto {
     pub number: u32,
     pub title: String,
     pub author: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author_avatar: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author_email: Option<String>,
     pub head_ref: String,
     pub base_ref: String,
     pub is_draft: bool,
@@ -5133,6 +5137,10 @@ pub struct IssueDto {
     pub number: u32,
     pub title: String,
     pub author: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author_avatar: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author_email: Option<String>,
     pub url: String,
     pub updated_at: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -9367,6 +9375,8 @@ mod tests {
             number: 42,
             title: "Arregla el login".into(),
             author: "monalisa".into(),
+            author_avatar: None,
+            author_email: None,
             head_ref: "feature/login".into(),
             base_ref: "main".into(),
             is_draft: false,
@@ -9402,6 +9412,8 @@ mod tests {
                 number: 7,
                 title: "Bug".into(),
                 author: "hubot".into(),
+                author_avatar: None,
+                author_email: None,
                 url: "https://github.com/o/r/issues/7".into(),
                 updated_at: "2026-12-04T10:00:00Z".into(),
                 labels: vec!["bug".into()],

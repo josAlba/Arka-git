@@ -490,6 +490,7 @@ pub fn SshScreen() -> impl IntoView {
             .with(|c| c.as_ref().is_some_and(|c| !c.is_empty()))
     };
 
+    let query = RwSignal::new(String::new());
     let connection_cards = move || {
         let list = connections.data.get().unwrap_or_default();
         if list.is_empty() {
@@ -499,6 +500,18 @@ pub fn SshScreen() -> impl IntoView {
                 </Empty>
             }
             .into_any();
+        }
+        let needle = query.get().trim().to_lowercase();
+        let mut list = list;
+        if !needle.is_empty() {
+            list.retain(|c| {
+                format!("{} {}", c.name, c.label)
+                    .to_lowercase()
+                    .contains(&needle)
+            });
+            if list.is_empty() {
+                return view! { <p class="muted" role="status">{move || t("projects.empty_filtered")}</p> }.into_any();
+            }
         }
         list.into_iter()
             .map(|c| {
@@ -588,6 +601,14 @@ pub fn SshScreen() -> impl IntoView {
             {move || connections.error.get().map(|e| view! { <Callout kind="danger">{e.message}</Callout> })}
             <section class="ssh-section" aria-label=move || t("ssh.connections")>
                 <h2>{move || t("ssh.connections")}</h2>
+                <Show when=has_connections>
+                    <label class="inbox-search">
+                        <Icon name="search" />
+                        <input type="search" placeholder=move || t("ssh.search_connections")
+                            aria-label=move || t("ssh.search_connections") prop:value=move || query.get()
+                            on:input=move |ev| query.set(event_target_value(&ev)) />
+                    </label>
+                </Show>
                 <div class="ssh-grid">{connection_cards}</div>
             </section>
             <section class="ssh-section" aria-label=move || t("ssh.remote_repos")>
