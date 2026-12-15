@@ -8497,7 +8497,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "conflict_wizard.abort_discard",
-        "Se descartan las resoluciones: {done} archivo(s) marcados y {pending} pendientes.",
+        "Se descartan las resoluciones · archivos marcados: {done} · pendientes: {pending}.",
         "Resolutions are discarded: {done} marked file(s) and {pending} pending."
     ),
     entry!("conflict_wizard.abort_do", "Abortar {name}", "Abort {name}"),
@@ -8518,7 +8518,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "conflict_wizard.continue_merge",
-        "Continuar merge",
+        "Continuar fusión",
         "Continue merge"
     ),
     entry!(
@@ -8540,7 +8540,7 @@ pub const DICT: &[Entry] = &[
     entry!("conflict_wizard.finish", "Terminar", "Finish"),
     entry!(
         "conflict_wizard.ours_merge",
-        "Tu rama actual, la que recibe el merge.",
+        "Tu rama actual, la que recibe la fusión.",
         "Your current branch, the one receiving the merge."
     ),
     entry!(

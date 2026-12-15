@@ -14,8 +14,8 @@ use crate::components::conflict_editor::ConflictEditor;
 use crate::components::diff_view::DiffView;
 use crate::components::ui::{Callout, Wizard};
 use crate::conflict_wizard::{
-    STEP_FILES, STEP_FINISH, STEP_REVIEW, STEP_SUMMARY, can_finish, continue_key,
-    next_with_markers, operation_name, pick_file, progress, sides_keys, step_label, total_blocks,
+    STEP_FILES, STEP_FINISH, STEP_REVIEW, STEP_SUMMARY, can_finish, continue_label,
+    next_with_markers, operation_name, pick_file, progress, sides_text, step_label, total_blocks,
     track_files,
 };
 use crate::i18n::{t, tf, tp, ts};
@@ -186,7 +186,7 @@ pub fn ConflictWizard(
         let Some(s) = session.get() else {
             return view! { <div class="row muted"><span class="spinner"></span>{move || t("conflict_wizard.loading")}</div> }.into_any();
         };
-        let (ours_key, theirs_key) = sides_keys(s.operation, s.sides_swapped);
+        let (operation_kind, swapped) = (s.operation, s.sides_swapped);
         let ours = s.ours.clone().unwrap_or_else(|| "HEAD".into());
         let theirs = s.theirs.clone().unwrap_or_else(|| "—".into());
         let blocks = total_blocks(&s.files) as usize;
@@ -200,12 +200,12 @@ pub fn ConflictWizard(
                     <div class="conflict-side-card ours">
                         <strong>{move || t("conflict.ours")}</strong>
                         <span class="mono">{ours.clone()}</span>
-                        <span class="muted">{move || t(ours_key)}</span>
+                        <span class="muted">{move || sides_text(operation_kind, swapped).0}</span>
                     </div>
                     <div class="conflict-side-card theirs">
                         <strong>{move || t("conflict.theirs")}</strong>
                         <span class="mono">{theirs.clone()}</span>
-                        <span class="muted">{move || t(theirs_key)}</span>
+                        <span class="muted">{move || sides_text(operation_kind, swapped).1}</span>
                     </div>
                 </div>
                 {commit.map(|c| view! {
@@ -485,7 +485,7 @@ pub fn ConflictWizard(
                     STEP_SUMMARY => t("conflict_wizard.start"),
                     STEP_FILES => t("conflict_wizard.step_review"),
                     STEP_REVIEW => t("common.next"),
-                    _ => t(continue_key(op())),
+                    _ => continue_label(op()).to_string(),
                 })
             })
             busy=Signal::derive(move || busy.get())

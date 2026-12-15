@@ -3,6 +3,7 @@
 //! Decide textos según la operación, el progreso archivo a archivo, los atajos del editor y
 //! cuándo abrir el wizard solo. Toda la lógica de git vive en el backend.
 
+use crate::i18n::ts;
 use arka_contract::{ConflictSessionDto, ConflictSessionFileDto, OperationStepDto, RepoOperation};
 
 /// Pasos del wizard: resumen → archivo a archivo → revisión → continuar.
@@ -23,48 +24,52 @@ pub fn operation_name(operation: Option<RepoOperation>) -> &'static str {
     }
 }
 
-/// Clave i18n del botón final («Continuar merge», «Continuar rebase»…). Sin operación (p. ej.
+/// Texto del botón final («Continuar merge», «Continuar rebase»…). Sin operación (p. ej.
 /// tras un `stash pop`) no hay nada que continuar: basta con marcar los archivos.
-pub fn continue_key(operation: Option<RepoOperation>) -> &'static str {
+pub fn continue_label(operation: Option<RepoOperation>) -> &'static str {
     match operation {
-        Some(RepoOperation::Merge) => "conflict_wizard.continue_merge",
-        Some(RepoOperation::Rebase) => "conflict_wizard.continue_rebase",
-        Some(RepoOperation::CherryPick) => "conflict_wizard.continue_cherry_pick",
-        Some(RepoOperation::Revert) => "conflict_wizard.continue_revert",
-        Some(RepoOperation::Am) => "conflict_wizard.continue_am",
-        None => "conflict_wizard.finish",
+        Some(RepoOperation::Merge) => ts("conflict_wizard.continue_merge"),
+        Some(RepoOperation::Rebase) => ts("conflict_wizard.continue_rebase"),
+        Some(RepoOperation::CherryPick) => ts("conflict_wizard.continue_cherry_pick"),
+        Some(RepoOperation::Revert) => ts("conflict_wizard.continue_revert"),
+        Some(RepoOperation::Am) => ts("conflict_wizard.continue_am"),
+        None => ts("conflict_wizard.finish"),
     }
 }
 
-/// Claves i18n que explican «nuestro» y «suyo» en lenguaje claro. En un rebase están
+/// Textos que explican «nuestro» y «suyo» en lenguaje claro. En un rebase están
 /// invertidos: «nuestro» es la base nueva y «suyo» tu propio commit.
-pub fn sides_keys(operation: Option<RepoOperation>, swapped: bool) -> (&'static str, &'static str) {
+pub fn sides_text(operation: Option<RepoOperation>, swapped: bool) -> (&'static str, &'static str) {
     if swapped {
         return (
-            "conflict_wizard.ours_rebase",
-            "conflict_wizard.theirs_rebase",
+            ts("conflict_wizard.ours_rebase"),
+            ts("conflict_wizard.theirs_rebase"),
         );
     }
     match operation {
-        Some(RepoOperation::Merge) => {
-            ("conflict_wizard.ours_merge", "conflict_wizard.theirs_merge")
-        }
+        Some(RepoOperation::Merge) => (
+            ts("conflict_wizard.ours_merge"),
+            ts("conflict_wizard.theirs_merge"),
+        ),
         Some(RepoOperation::CherryPick) => (
-            "conflict_wizard.ours_branch",
-            "conflict_wizard.theirs_cherry_pick",
+            ts("conflict_wizard.ours_branch"),
+            ts("conflict_wizard.theirs_cherry_pick"),
         ),
         Some(RepoOperation::Revert) => (
-            "conflict_wizard.ours_branch",
-            "conflict_wizard.theirs_revert",
+            ts("conflict_wizard.ours_branch"),
+            ts("conflict_wizard.theirs_revert"),
         ),
-        Some(RepoOperation::Am) => ("conflict_wizard.ours_branch", "conflict_wizard.theirs_am"),
+        Some(RepoOperation::Am) => (
+            ts("conflict_wizard.ours_branch"),
+            ts("conflict_wizard.theirs_am"),
+        ),
         Some(RepoOperation::Rebase) => (
-            "conflict_wizard.ours_rebase",
-            "conflict_wizard.theirs_rebase",
+            ts("conflict_wizard.ours_rebase"),
+            ts("conflict_wizard.theirs_rebase"),
         ),
         None => (
-            "conflict_wizard.ours_branch",
-            "conflict_wizard.theirs_stash",
+            ts("conflict_wizard.ours_branch"),
+            ts("conflict_wizard.theirs_stash"),
         ),
     }
 }
@@ -215,14 +220,14 @@ mod tests {
     #[test]
     fn f_07_6_el_boton_final_nombra_la_operacion() {
         assert_eq!(
-            continue_key(Some(RepoOperation::Merge)),
-            "conflict_wizard.continue_merge"
+            continue_label(Some(RepoOperation::Merge)),
+            "Continuar fusión"
         );
         assert_eq!(
-            continue_key(Some(RepoOperation::Rebase)),
-            "conflict_wizard.continue_rebase"
+            continue_label(Some(RepoOperation::Rebase)),
+            "Continuar rebase"
         );
-        assert_eq!(continue_key(None), "conflict_wizard.finish");
+        assert_eq!(continue_label(None), "Terminar");
         assert_eq!(
             operation_name(Some(RepoOperation::CherryPick)),
             "cherry-pick"
@@ -232,17 +237,23 @@ mod tests {
     #[test]
     fn f_07_6_en_un_rebase_se_explican_los_lados_invertidos() {
         assert_eq!(
-            sides_keys(Some(RepoOperation::Rebase), true),
+            sides_text(Some(RepoOperation::Rebase), true),
             (
-                "conflict_wizard.ours_rebase",
-                "conflict_wizard.theirs_rebase"
+                "La base nueva sobre la que se reaplican tus commits.",
+                "Tu commit, que se está reaplicando."
             )
         );
         assert_eq!(
-            sides_keys(Some(RepoOperation::Merge), false),
-            ("conflict_wizard.ours_merge", "conflict_wizard.theirs_merge")
+            sides_text(Some(RepoOperation::Merge), false),
+            (
+                ts("conflict_wizard.ours_merge"),
+                ts("conflict_wizard.theirs_merge")
+            )
         );
-        assert_eq!(sides_keys(None, false).1, "conflict_wizard.theirs_stash");
+        assert_eq!(
+            sides_text(None, false).1,
+            ts("conflict_wizard.theirs_stash")
+        );
     }
 
     #[test]
