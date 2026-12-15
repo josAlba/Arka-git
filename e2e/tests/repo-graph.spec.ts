@@ -248,6 +248,7 @@ test.describe('#154/#156 · selección desde ramas y panel derecho', () => {
 
   test('clic en una rama remota selecciona su tip', async ({ page }) => {
     // #281: las ramas de origin cuelgan de su fila de remoto (el nombre sale una vez).
+    await page.locator('.sidebar .side-section-toggle').filter({ hasText: 'Remoto' }).click();
     const remoteGroup = page.locator('.sidebar .remote-group', {
       has: page.locator('.remote-name', { hasText: /^origin$/ }),
     });

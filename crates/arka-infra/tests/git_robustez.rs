@@ -12,6 +12,12 @@ use arka_core::version_control::application::ports::RepositoryMaintenance;
 use arka_infra::GitTimeouts;
 use arka_infra::{GitRepositoryMaintenance, GitRunner};
 use tempfile::TempDir;
+use tokio::sync::{Mutex, MutexGuard};
+
+/// Los tests de este archivo se ejecutan de uno en uno: `clear_stale_lock` mira los procesos
+/// de git de todo el sistema y en Windows el cwd de otro proceso a menudo no es legible, así
+/// que el git de un test paralelo haría creer a otro que su repositorio está en uso.
+static SERIAL: Mutex<()> = Mutex::const_new(());
 
 fn canonical(p: &Path) -> PathBuf {
     let c = std::fs::canonicalize(p).expect("canonicalize");
@@ -26,10 +32,12 @@ struct Sandbox {
     _tmp: TempDir,
     dir: PathBuf,
     git: GitRunner,
+    _serial: MutexGuard<'static, ()>,
 }
 
 impl Sandbox {
     async fn new() -> Self {
+        let serial = SERIAL.lock().await;
         let tmp = tempfile::Builder::new()
             .prefix("arka-329-")
             .tempdir()
@@ -50,6 +58,7 @@ impl Sandbox {
             _tmp: tmp,
             dir: work,
             git,
+            _serial: serial,
         };
         sb.sh(&["init", "-q", "-b", "main"]).await;
         sb.sh(&["config", "user.name", "Test"]).await;

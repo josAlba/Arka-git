@@ -89,9 +89,32 @@ pub fn App() -> impl IntoView {
         }
     });
 
+    let notif_open = RwSignal::new(false);
+    let bell = NodeRef::<leptos::html::Button>::new();
+    // Cerrar sin interceptar el clic destinado a otro control de la barra.
+    let outside = window_event_listener(ev::pointerdown, move |event| {
+        if notif_open.get_untracked()
+            && !event
+                .target()
+                .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+                .is_some_and(|el| el.closest(".notification-center").ok().flatten().is_some())
+        {
+            notif_open.set(false);
+        }
+    });
+    on_cleanup(move || outside.remove());
+
     // F-53: un único listener global resuelve los atajos con el registro central.
     let shortcut_handle =
         window_event_listener(ev::keydown, move |event: web_sys::KeyboardEvent| {
+            if event.key() == "Escape" && notif_open.get_untracked() {
+                event.prevent_default();
+                notif_open.set(false);
+                if let Some(button) = bell.get_untracked() {
+                    let _ = button.focus();
+                }
+                return;
+            }
             let typing = event
                 .target()
                 .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
@@ -248,7 +271,6 @@ pub fn App() -> impl IntoView {
     let prefill_email = RwSignal::new(None::<String>);
     let profile_setup_open = RwSignal::new(false);
     let profile_menu_open = RwSignal::new(false);
-    let notif_open = RwSignal::new(false);
     let terminal_open = RwSignal::new(false);
     let terminal_repos = RwSignal::new(Vec::<RecentRepositoryDto>::new());
     // Terminal: con un repo activo despliega su panel integrado; en Inicio deja elegir repo.
@@ -461,9 +483,12 @@ pub fn App() -> impl IntoView {
                             </div>
                         </Show>
                     </div>
-                    <div class="notif-wrap">
+                    <div class="notif-wrap notification-center">
                         <button
                             class=move || if notif_open.get() { "icon-btn active" } else { "icon-btn " }
+                            node_ref=bell
+                            aria-haspopup="dialog"
+                            aria-expanded=move || notif_open.get().to_string()
                             on:click=move |_| notif_open.update(|o| *o = !*o)
                             aria-label=move || t("app.notifications")
                             title=move || t("app.notifications")

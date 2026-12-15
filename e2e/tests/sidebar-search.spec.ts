@@ -43,3 +43,31 @@ test.describe('#384 buscador de la barra lateral', () => {
     await expect(page.locator('.sidebar [data-search-result]').first()).toBeFocused();
   });
 });
+
+test('Remoto y Tags se pliegan al inicio y se restauran tras buscar', async ({ page }) => {
+  await gotoProjects(page);
+  await openMainRepo(page);
+  const search = page.getByRole('searchbox', { name: 'Buscar en la barra lateral' });
+  for (const [section, text] of [['Remoto', 'main'], ['Tags', 'v0.5.0']]) {
+    const toggle = page.locator('.sidebar .side-section-toggle').filter({ hasText: section });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await search.fill(text);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await search.clear();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  }
+});
+
+test('Git ausente produce un único aviso con acceso a Ajustes', async ({ page }) => {
+  const error = { code: 'git.not-installed', message: 'No se encuentra git.' };
+  await gotoProjects(page, { reject: { 'vc.stashes': error, 'vc.tags': error, 'vc.remotes': error } });
+  await openMainRepo(page);
+  const sidebar = page.locator('.repo .sidebar');
+  for (const section of ['Remoto', 'Tags']) {
+    await sidebar.locator('.side-section-toggle').filter({ hasText: section }).click();
+  }
+  await expect(sidebar.getByRole('alert')).toHaveCount(1);
+  await expect(sidebar.getByText(/No hay remotos configurados/)).toHaveCount(0);
+  await sidebar.getByRole('button', { name: 'Ajustes' }).click();
+  await expect(page.locator('.topbar-actions .tab.active')).toBeVisible();
+});

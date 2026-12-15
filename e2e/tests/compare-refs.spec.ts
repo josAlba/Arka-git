@@ -115,6 +115,7 @@ test.describe('F-30 E2E · Comparar ramas, tags o commits', () => {
     await openMainRepo(page);
 
     // Menú contextual de la rama remota origin/develop.
+    await page.locator('.sidebar .side-section-toggle').filter({ hasText: 'Remoto' }).click();
     const remoteGroup = page.locator('.sidebar .remote-group', {
       has: page.locator('.remote-name', { hasText: /^origin$/ }),
     });

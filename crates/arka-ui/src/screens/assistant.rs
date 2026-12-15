@@ -613,7 +613,8 @@ fn LiveIndicator(
                                         _ => None,
                                     };
                                     view! {
-                                        <span>{live_verb(&p)}</span>
+                                        <span class="assistant-thinking">{t("assistant.live_thinking")}</span>
+                                        {(!matches!(p, LivePhase::Thinking | LivePhase::Waiting)).then(|| format!(" · {} ", live_verb(&p)))}
                                         {target
                                             .map(|t| {
                                                 let full = t.clone();
@@ -1180,6 +1181,25 @@ pub fn AssistantPanel(
     let conversation_id = RwSignal::new(None::<String>);
     let conversation_title = RwSignal::new(None::<String>);
     let history = RwSignal::new(Vec::<ChatConversationSummaryDto>::new());
+    let tabs = RwSignal::new(Vec::<(String, String)>::new());
+    let switching = RwSignal::new(false);
+    let saving = RwSignal::new(false);
+    let busy = move || running.get() || agent_running.get() || switching.get() || saving.get();
+    let drafts = StoredValue::new(std::collections::HashMap::<
+        Option<String>,
+        (String, ComposerMode, Option<String>, Vec<ChatAttachmentDto>),
+    >::new());
+    Effect::new(move |_| {
+        if let (Some(id), Some(title)) = (conversation_id.get(), conversation_title.get()) {
+            tabs.update(|items| {
+                if let Some(tab) = items.iter_mut().find(|tab| tab.0 == id) {
+                    tab.1 = title;
+                } else {
+                    items.push((id, title));
+                }
+            });
+        }
+    });
     let history_open = RwSignal::new(false);
     let prompts_open = RwSignal::new(false);
     let attach_open = RwSignal::new(false);
@@ -1281,16 +1301,18 @@ pub fn AssistantPanel(
             let repo = repo_sv.get_value();
             let id = conversation_id.get_untracked();
             let title = conversation_title.get_untracked();
+            saving.set(true);
             spawn(async move {
-                match call(ChatHistorySave {
+                let result = call(ChatHistorySave {
                     repo,
                     id,
                     title,
                     messages: msgs,
                     attachments: atts,
                 })
-                .await
-                {
+                .await;
+                saving.try_set(false);
+                match result {
                     Ok(saved) => {
                         conversation_id.try_set(Some(saved.id));
                         conversation_title.try_set(Some(saved.title));
@@ -1646,34 +1668,60 @@ pub fn AssistantPanel(
         });
     };
 
-    let reset = move || {
-        cancel_run();
-        messages.set(Vec::new());
-        attachments.set(Vec::new());
-        draft.set(String::new());
+    // Cada pestaña conserva su propio borrador, adjuntos, modo y plan.
+    let activate = move |id: Option<String>,
+                         title: Option<String>,
+                         msgs: Vec<ChatMessageDto>,
+                         atts: Vec<ChatAttachmentDto>| {
+        let previous = conversation_id.get_untracked();
+        drafts.update_value(|items| {
+            items.insert(
+                previous,
+                (
+                    draft.get_untracked(),
+                    mode.get_untracked(),
+                    last_plan.get_untracked(),
+                    attachments.get_untracked(),
+                ),
+            );
+        });
+        let (text, selected, plan, context) = drafts
+            .try_update_value(|items| items.remove(&id))
+            .flatten()
+            .unwrap_or_else(|| (String::new(), ComposerMode::default(), None, atts));
+        messages.set(msgs);
+        attachments.set(context);
+        draft.set(text);
+        mode.set(selected);
+        last_plan.set(plan);
         streaming.set(None);
         error.set(None);
-        conversation_id.set(None);
-        conversation_title.set(None);
+        conversation_id.set(id);
+        conversation_title.set(title);
         preview.set(None);
+        attach_open.set(false);
         history_open.set(false);
     };
-
+    let reset = move || {
+        if conversation_id.get_untracked().is_some() {
+            activate(None, None, Vec::new(), Vec::new());
+        }
+        history_open.set(false);
+    };
     let load_conversation = Callback::new(move |id: String| {
-        cancel_run();
-        running.set(false);
+        if conversation_id.get_untracked().as_ref() == Some(&id) {
+            history_open.set(false);
+            return;
+        }
+        switching.set(true);
         let repo = repo_sv.get_value();
         spawn(async move {
-            match call(ChatHistoryGet { repo, id }).await {
-                Ok(Some(c)) => {
-                    messages.set(c.messages);
-                    attachments.set(c.attachments);
-                    conversation_id.set(Some(c.id));
-                    conversation_title.set(Some(c.title));
-                    streaming.set(None);
-                    error.set(None);
-                    history_open.set(false);
-                }
+            let result = call(ChatHistoryGet { repo, id }).await;
+            if switching.try_set(false).is_some() {
+                return;
+            }
+            match result {
+                Ok(Some(c)) => activate(Some(c.id), Some(c.title), c.messages, c.attachments),
                 Ok(None) => {
                     store.toast(ToastKind::Error, t("assistant.conversation_missing"), None)
                 }
@@ -1681,13 +1729,26 @@ pub fn AssistantPanel(
             }
         });
     });
+    let close_tab = Callback::new(move |id: String| {
+        let active = conversation_id.get_untracked().as_ref() == Some(&id);
+        tabs.update(|items| items.retain(|tab| tab.0 != id));
+        if active {
+            reset();
+            if let Some(next) = tabs.with_untracked(|items| items.last().map(|tab| tab.0.clone())) {
+                load_conversation.run(next);
+            }
+        }
+    });
 
     // F-42.5: la conversación abierta se recuerda (y se recupera al relanzar Arka).
     let saved_conversation = store.assistant_conversation(&repo_sv.get_value());
     if let Some(id) = saved_conversation.get_untracked() {
+        switching.set(true);
         let repo = repo_sv.get_value();
         spawn(async move {
-            match call(ChatHistoryGet { repo, id }).await {
+            let restored = call(ChatHistoryGet { repo, id }).await;
+            switching.try_set(false);
+            match restored {
                 Ok(Some(c)) if messages.with_untracked(Vec::is_empty) => {
                     messages.try_set(c.messages);
                     attachments.try_set(c.attachments);
@@ -1711,25 +1772,22 @@ pub fn AssistantPanel(
 
     let delete_conversation = Callback::new(move |id: String| {
         let repo = repo_sv.get_value();
-        let current = conversation_id.get_untracked();
-        if current.as_deref() == Some(id.as_str()) {
-            cancel_run();
-            running.set(false);
-        }
+        switching.set(true);
         spawn(async move {
-            match call(ChatHistoryDelete {
+            let result = call(ChatHistoryDelete {
                 repo,
                 id: id.clone(),
             })
-            .await
-            {
+            .await;
+            if switching.try_set(false).is_some() {
+                return;
+            }
+            match result {
                 Ok(()) => {
-                    if current.as_deref() == Some(id.as_str()) {
-                        messages.try_set(Vec::new());
-                        attachments.try_set(Vec::new());
-                        conversation_id.try_set(None);
-                        conversation_title.try_set(None);
-                    }
+                    close_tab.run(id.clone());
+                    drafts.update_value(|items| {
+                        items.remove(&Some(id));
+                    });
                     refresh_history.run(());
                 }
                 Err(e) => store.report(&e, &t("assistant.conversation_delete_failed")),
@@ -1783,7 +1841,6 @@ pub fn AssistantPanel(
         store.set_view(&repo_sv.get_value(), crate::store::RepoView::Changes);
     });
 
-    let busy = move || running.get() || agent_running.get();
     let can_send = move || !draft.with(|t| t.trim().is_empty()) && !busy();
     let submit = move || match mode.get_untracked() {
         ComposerMode::Context => send(),
@@ -2023,7 +2080,7 @@ pub fn AssistantPanel(
                 let delete_id = c.id.clone();
                 view! {
                     <div class="assistant-history-item">
-                        <button class="assistant-history-load" on:click=move |_| load_conversation.run(load_id.clone())>
+                        <button class="assistant-history-load" disabled=busy on:click=move |_| load_conversation.run(load_id.clone())>
                             <span class="grow ellipsis">{c.title.clone()}</span>
                             <span class="muted">{format_date(&c.updated_at)}</span>
                             <span class="badge">{c.message_count}</span>
@@ -2032,9 +2089,9 @@ pub fn AssistantPanel(
                             class="btn ghost sm"
                             aria-label=move || tf("assistant.delete_conversation_aria", &[("name", c.title.clone())])
                             title=move || t("assistant.delete_conversation_hint")
-                            on:click=move |_| delete_conversation.run(delete_id.clone())
+                            disabled=busy on:click=move |_| delete_conversation.run(delete_id.clone())
                         >
-                            <Icon name="close" />
+                            <Icon name="trash" />
                         </button>
                     </div>
                 }
@@ -2049,6 +2106,14 @@ pub fn AssistantPanel(
             aria-label=move || t("assistant.title")
         >
             <header class="assistant-head">
+                <button
+                    class="icon-btn assistant-history-toggle" aria-expanded=move || history_open.get().to_string()
+                    aria-label=move || t("assistant.history_aria")
+                    title=move || t("assistant.history_aria")
+                    on:click=move |_| history_open.update(|o| *o = !*o)
+                >
+                    <Icon name="list" />
+                </button>
                 <span class="assistant-mark"><Icon name="sparkle" /></span>
                 <div class="grow">
                     <div class="assistant-head-title">{move || t("assistant.panel_title")}</div>
@@ -2058,30 +2123,13 @@ pub fn AssistantPanel(
                     <button
                         type="button"
                         class="btn ghost sm assistant-findings-reopen"
+                        title=move || tf("assistant.findings_show", &[("n", findings.with(Vec::len).to_string())])
                         on:click=move |_| findings_open.set(true)
                     >
                         <Icon name="list" /> " "
                         {move || tf("assistant.findings_show", &[("n", findings.with(Vec::len).to_string())])}
                     </button>
                 </Show>
-                <Show when=move || !messages.with(Vec::is_empty)>
-                    <button
-                        class="icon-btn assistant-new"
-                        aria-label=move || t("assistant.new_conversation")
-                        title=move || t("assistant.new_conversation")
-                        on:click=move |_| reset()
-                    >
-                        <Icon name="plus" />
-                    </button>
-                </Show>
-                <button
-                    class="icon-btn"
-                    aria-label=move || t("assistant.history_aria")
-                    title=move || t("assistant.history_aria")
-                    on:click=move |_| history_open.update(|o| *o = !*o)
-                >
-                    <Icon name="list" />
-                </button>
                 <button
                     class="icon-btn"
                     aria-label=move || t("assistant.prompt_library")
@@ -2108,11 +2156,12 @@ pub fn AssistantPanel(
                 </button>
             </header>
 
+            <div class="assistant-workspace">
             <Show when=move || history_open.get() fallback=|| ()>
-                <div class="assistant-history" role="menu" aria-label=move || t("assistant.saved")>
+                <div class="assistant-history" role="navigation" aria-label=move || t("assistant.saved")>
                     <div class="assistant-history-head">
                         <strong>{move || t("assistant.history")}</strong>
-                        <button class="btn ghost sm" on:click=move |_| reset()>
+                        <button class="btn ghost sm" disabled=busy on:click=move |_| reset()>
                             <Icon name="plus" /> " " {move || t("assistant.new")}
                         </button>
                     </div>
@@ -2120,6 +2169,24 @@ pub fn AssistantPanel(
                 </div>
             </Show>
 
+            <div class="assistant-content">
+                <nav class="assistant-tabs" aria-label=move || t("app.tabs")>
+                    {move || tabs.get().into_iter().map(|(id, title)| {
+                        let select = id.clone();
+                        let close = id.clone();
+                        view! {
+                            <div class="assistant-tab" class:active=move || conversation_id.with(|current| current.as_ref() == Some(&id))>
+                                <button class="ellipsis" disabled=busy title=title.clone() on:click=move |_| load_conversation.run(select.clone())>{title.clone()}</button>
+                                <button class="icon-btn" disabled=busy aria-label=move || t("app.close_tab") on:click=move |_| close_tab.run(close.clone())><Icon name="close" /></button>
+                            </div>
+                        }
+                    }).collect_view()}
+                    <button class="icon-btn assistant-new" disabled=busy
+                        aria-label=move || t("assistant.new_conversation") title=move || t("assistant.new_conversation")
+                        on:click=move |_| reset()><Icon name="plus" />
+                        <Show when=move || conversation_id.get().is_none()>{move || t("assistant.new")}</Show>
+                    </button>
+                </nav>
             <div
                 class="assistant-body"
                 class:findings-expanded=move || findings_expanded.get() && has_findings() && findings_open.get()
@@ -2366,6 +2433,7 @@ pub fn AssistantPanel(
                                     }
                                     aria-checked=move || (mode.get() == m).to_string()
                                     tabindex=move || if mode.get() == m { "0" } else { "-1" }
+                                    aria-label=move || mode_label(m)
                                     title=move || mode_hint(m)
                                     on:click=move |_| mode.set(m)
                                     on:keydown=move |e| {
@@ -2391,7 +2459,7 @@ pub fn AssistantPanel(
                                     }
                                 >
                                     <Icon name=m.icon() />
-                                    <span>{move || mode_label(m)}</span>
+                                    <span aria-hidden="true">{move || mode_label(m)}</span>
                                 </button>
                             }
                         })
@@ -2400,7 +2468,7 @@ pub fn AssistantPanel(
                 <div class="assistant-box">
                     <div class="assistant-chips">{chips}</div>
                     <textarea
-                        class="textarea assistant-input"
+                        class="textarea assistant-input" disabled=move || switching.get()
                         node_ref=input_ref
                         aria-label=move || t("assistant.message_label")
                         aria-describedby="assistant-mode-hint"
@@ -2499,8 +2567,9 @@ pub fn AssistantPanel(
                                 )
                             }
                         >
-                            <span class="assistant-context-bar" aria-hidden="true">
-                                <span style=move || format!("width: {}%", context_usage.get().percent.max(2))></span>
+                            <span class="assistant-context-ring" aria-hidden="true"
+                                style=move || format!("--usage: {}%", context_usage.get().percent)>
+                                <span>{move || format!("{}%", context_usage.get().percent)}</span>
                             </span>
                             <span class="assistant-context-text" aria-hidden="true">
                                 {move || {
@@ -2546,7 +2615,6 @@ pub fn AssistantPanel(
                     </div>
                 </div>
                 <div class="assistant-mode-hint" id="assistant-mode-hint">
-                    <span>{move || mode_hint(mode.get())}</span>
                     <span class="assistant-keys">{move || t("assistant.keys_hint")}</span>
                     <span class="assistant-disclaimer">{move || t("assistant.may_be_wrong")}</span>
                 </div>
@@ -2592,6 +2660,8 @@ pub fn AssistantPanel(
             </Show>
             </div>
 
+            </div>
+            </div>
             {move || {
                 command_block
                     .get()

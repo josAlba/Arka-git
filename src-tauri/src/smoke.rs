@@ -78,6 +78,14 @@ const STEPS: &[Step] = &[
         expect: (".graph-row", 5),
     },
     Step {
+        name: "02a-asistente",
+        action: "arkaClick('.panels-group .tool'); setTimeout(() => arkaClick('.panels-group .tool'), 3500)",
+        expect: (
+            ".assistant-panel.open:has(.assistant-tabs) .assistant-context-ring",
+            1,
+        ),
+    },
+    Step {
         name: "02b-pull-menu",
         action: "arkaClick('.tool-caret'); setTimeout(() => arkaClick('.tool-menu-backdrop'), 3500)",
         expect: (".tool-menu", 1),

@@ -66,3 +66,36 @@ test.describe('F-13.1 E2E · Centro de notificaciones GitHub', () => {
       .toBe(true);
   });
 });
+
+test('la campana se cierra fuera y con Escape sin bloquear la siguiente acción', async ({ page }) => {
+  await gotoProjects(page);
+  const actions = page.locator('.topbar-actions');
+  const bell = actions.getByRole('button', { name: 'Notificaciones', exact: true });
+  const popup = actions.getByRole('dialog', { name: 'Notificaciones' });
+  const settings = actions.getByRole('button', { name: 'Ajustes', exact: true });
+  for (const width of [1280, 600]) {
+    await page.setViewportSize({ width, height: 700 });
+    for (const btn of [actions.getByRole('button', { name: 'Terminal', exact: true }), bell, settings]) {
+      const box = (await btn.boundingBox())!;
+      expect(box.width).toBe(32);
+      expect(box.height).toBe(32);
+      const icon = (await btn.locator('svg').first().boundingBox())!;
+      expect(Math.abs(icon.y + icon.height / 2 - box.y - box.height / 2)).toBeLessThan(1);
+    }
+    await bell.click();
+    await expect(bell).toHaveAttribute('aria-expanded', 'true');
+    await popup.locator('.popover-head').click();
+    await expect(popup).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(popup).toBeHidden();
+    await expect(bell).toBeFocused();
+    await bell.click();
+    await page.locator('.statusbar').click();
+    await expect(popup).toBeHidden();
+    await expect(bell).toHaveAttribute('aria-expanded', 'false');
+  }
+  await bell.click();
+  await settings.click();
+  await expect(popup).toBeHidden();
+  await expect(settings).toHaveClass(/active/);
+});

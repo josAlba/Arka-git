@@ -3,7 +3,6 @@
 use arka_contract::{RemoteDto, VcRemotes};
 use leptos::prelude::*;
 
-use crate::components::ui::Callout;
 use crate::i18n::{t, tf};
 use crate::icons::Icon;
 use crate::screens::wizards::force_push::ForcePushWizard;
@@ -15,6 +14,7 @@ pub fn RemoteManager(
     repo: String,
     #[prop(into)] remotes: Signal<Option<Vec<RemoteDto>>>,
     add_open: RwSignal<bool>,
+    git_missing: Memo<bool>,
     /// #281: ramas de cada remoto, que se pintan bajo su fila (así el nombre del remoto
     /// aparece una sola vez en la barra lateral).
     #[prop(optional)]
@@ -55,6 +55,10 @@ pub fn RemoteManager(
             .get()
             .or_else(|| remotes.get())
             .unwrap_or_default();
+        if list.is_empty() && (remote_list.loading.get() || remote_list.error.with(Option::is_some))
+        {
+            return ().into_any();
+        }
         if list.is_empty() {
             return view! {
                 <div class="side-empty">
@@ -183,8 +187,8 @@ pub fn RemoteManager(
                 }}
             </Show>
             {move || {
-                remote_list.error.get().map(|e| {
-                    view! { <Callout kind="danger">{e.message}</Callout> }
+                remote_list.error.get().filter(|e| e.code != "git.not-installed" || !git_missing.get()).map(|e| {
+                    view! { <div class="side-error" role="alert"><Icon name="warn" /> {e.message}</div> }
                 })
             }}
         </div>
