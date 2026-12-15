@@ -19750,3 +19750,130 @@ mark.search-hit {
   .assistant-main .assistant-thread { gap: 16px; padding-block: 12px; }
   .assistant-msg-actions .assistant-msg-meta { width: 100%; margin-left: 0; }
 }
+
+/* El logo y los controles comparten el eje del carril plegado. */
+@media (max-width: 1100px) {
+  .home-nav-icon .icon { width: 17px; height: 17px; }
+  .home-brand, .home-nav-item, .home-status-row, .home-ai {
+    padding-inline: 0;
+    justify-content: center;
+  }
+}
+
+/* El ancho del panel cambia también al arrastrar su divisor. */
+.assistant-head-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@container (max-width: 405px) {
+  .assistant-head { gap: 5px; padding-inline: 8px; }
+  .assistant-head .assistant-findings-reopen {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    gap: 0;
+    font-size: 0;
+    color: var(--accent);
+  }
+  .assistant-findings-reopen .icon { font-size: var(--font-md); }
+}
+@container (max-width: 300px) {
+  .assistant-head .assistant-mark { display: none; }
+}
+.assistant-tabs { scrollbar-width: none; }
+.assistant-tabs .assistant-new { box-shadow: -6px 0 6px var(--bg-1); }
+
+/* Los menús de Git deben poder salir de la barra sin recortarse. */
+.toolbar .worktree-switch { max-width: min(240px, 100%); }
+.toolbar > .worktree-switch-wrap { min-width: 124px; }
+@media (max-width: 1220px) {
+  .repo > .toolbar { padding-inline: 8px; gap: 5px; }
+  .toolbar > .muted, .toolbar > .badge { display: none; }
+  .toolbar .sep { margin-inline: 2px; }
+  .toolbar .tool-group { gap: 5px; }
+  .toolbar .tool {
+    font-size: 0;
+    gap: 0;
+    min-width: 32px;
+    height: 32px;
+    justify-content: center;
+  }
+  .toolbar .tool:has(.badge) { min-width: 42px; }
+  .toolbar .tool .badge { top: -3px; }
+}
+@media (max-width: 800px) {
+  .repo { grid-template-rows: 84px auto minmax(0, 1fr) auto; }
+  .repo > .toolbar {
+    flex-wrap: wrap;
+    justify-content: center;
+    align-content: center;
+    gap: 4px 8px;
+  }
+  .toolbar > strong { max-width: 15vw; }
+  .toolbar > .worktree-switch-wrap { max-width: 30vw; }
+  .toolbar > .panels-group { margin-left: auto; }
+  .toolbar::after { content: ''; flex: 0 0 100%; height: 0; order: 1; }
+  .toolbar > :is(.undo-tool, .sep, .tool-group:not(.panels-group), .split-tool, .tool:not(.icon-tool)) {
+    order: 2;
+  }
+  .toolbar > .sep:last-of-type { display: none; }
+  .titlebar-search { width: 26vw; min-width: 0; }
+  .titlebar-search kbd { display: none; }
+}
+@media (max-width: 860px) {
+  .repo.sidebar-hidden.assistant-open { grid-template-columns: minmax(0, 1fr) 320px; }
+}
+@media (max-width: 680px) {
+  .titlebar .titlebar-search { width: 30px; padding: 0; justify-content: center; }
+  .titlebar-search-text, .home-tab .tab-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .titlebar-gap { width: 4px; }
+  .repo.assistant-open, .repo.sidebar-hidden.assistant-open { grid-template-columns: minmax(0, 1fr); }
+  .repo.assistant-open .main { display: none; }
+  .repo.assistant-open .assistant-panel { grid-column: 1; border: 0; }
+}
+@media (max-width: 520px) {
+  .toolbar > strong, .toolbar > .sep { display: none; }
+  .repo > .toolbar { column-gap: 4px; }
+  .toolbar > .worktree-switch-wrap { min-width: 105px; }
+  .titlebar .topbar-actions { padding: 0 4px; }
+}
+
+/* El detalle puede tener menos espacio que el indicado por el ancho de ventana. */
+.wip-panel { container: pending / inline-size; }
+.wip-section-head, .wip-section-actions { flex-wrap: wrap; }
+.wip-section-actions { margin-left: auto; }
+@container pending (max-width: 360px) {
+  .wip-head-branch { display: none; }
+  .wip-head-title { overflow: hidden; text-overflow: ellipsis; }
+  .wip-section-rule { display: none; }
+  .wip-section-head { row-gap: 2px; }
+  .wip-section-actions { width: 100%; justify-content: flex-start; padding-left: 4px; }
+}
+@media (max-width: 760px) {
+  .repo:not(.sidebar-hidden):not(.assistant-open) {
+    grid-template-columns: clamp(174px, 29vw, 220px) minmax(0, 1fr);
+  }
+  .graph-layout:not(.detail-drawer) > .detail-panel > .detail {
+    width: min(var(--detail-w, 420px), 100%);
+  }
+  .graph-layout:not(.detail-drawer) > .detail-splitter { display: none; }
+}
+.repo > .sidebar { container: branches / inline-size; }
+@container branches (max-width: 230px) {
+  .side-section { flex-wrap: wrap; }
+  .side-section-toggle { flex: 1 0 106px; padding-inline: 5px; gap: 4px; }
+  .side-section-toggle .chevron + .icon { display: none; }
+  .sec-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .side-item.remote-config { position: relative; }
+  .remote-config .actions {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    background: var(--bg-1);
+  }
+  .worktree-row { padding-inline: 8px; }
+  .worktree-row .worktab-main { position: absolute; clip-path: inset(50%); }
+}

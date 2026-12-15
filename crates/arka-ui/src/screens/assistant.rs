@@ -2123,6 +2123,7 @@ pub fn AssistantPanel(
                     <button
                         type="button"
                         class="btn ghost sm assistant-findings-reopen"
+                        title=move || tf("assistant.findings_show", &[("n", findings.with(Vec::len).to_string())])
                         on:click=move |_| findings_open.set(true)
                     >
                         <Icon name="list" /> " "

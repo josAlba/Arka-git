@@ -280,3 +280,44 @@ test('la cabecera conserva los controles y solo despliega los repos que no caben
   }
   await expect(more).toBeHidden();
 });
+
+test('en ventanas estrechas los controles no se pisan y el logo está centrado', async ({ page }) => {
+  await openAssistant(page);
+  await page.locator('.assistant-input').fill('Explica el primer commit');
+  await page.locator('.assistant-input').press('Enter');
+  for (const width of [1024, 861, 760, 600, 480]) {
+    await page.setViewportSize({ width, height: 640 });
+    for (const selector of ['.toolbar', '.assistant-head', '.titlebar']) {
+      const row = page.locator(selector).first();
+      await expect.poll(() => row.evaluate(el => {
+        const rects = Array.from(el.children, child => child.getBoundingClientRect())
+          .filter(r => r.width && r.height);
+        return el.scrollWidth <= el.clientWidth + 1 && rects.every((a, i) =>
+          rects.slice(i + 1).every(b => a.right <= b.left + 1 || b.right <= a.left + 1 ||
+            a.bottom <= b.top + 1 || b.bottom <= a.top + 1));
+      })).toBe(true);
+    }
+    await expect(page.locator('.panels-group')).toBeInViewport({ ratio: 0.99 });
+  }
+  await page.locator('.home-tab').click();
+  const center = (selector: string) => page.locator(selector).first().evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return rect.x + rect.width / 2;
+  });
+  await expect.poll(async () => Math.abs(await center('.home-brand-logo') -
+    await center('.home-nav-item svg'))).toBeLessThan(1);
+});
+
+test('los controles de cambios pendientes caben al cerrar el asistente', async ({ page }) => {
+  await openAssistant(page);
+  await page.keyboard.press('Control+I');
+  if (!(await page.locator('aside.wip-panel').isVisible())) await page.locator('.wip-row').click();
+  await page.setViewportSize({ width: 480, height: 640 });
+  await expect.poll(() => page.locator('.sidebar .sec-label').evaluateAll(labels =>
+    labels.every(el => el.scrollWidth <= el.clientWidth + 1))).toBe(true);
+  await expect(page.locator('.wip-panel:visible')).toBeVisible();
+  for (const selector of ['.wip-head-row', '.wip-section-head', '.wip-section-actions']) {
+    await expect.poll(() => page.locator('.wip-panel:visible ' + selector)
+      .evaluateAll(rows => rows.every(el => el.scrollWidth <= el.clientWidth + 1))).toBe(true);
+  }
+});
