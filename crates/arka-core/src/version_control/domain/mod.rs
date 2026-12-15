@@ -8,6 +8,7 @@ pub mod commit_hash;
 pub mod commit_message;
 pub mod compare;
 pub mod conflict;
+pub mod conflict_session;
 pub mod diff_selection;
 pub mod file_history;
 pub mod fsck_report;
@@ -56,6 +57,9 @@ pub use compare::{
 pub use conflict::{
     BlockResolution, ConflictBlock, ConflictChoice, ConflictFile, ConflictMarkerKind,
     ConflictSegment,
+};
+pub use conflict_session::{
+    OperationStep, branch_from_head_name, can_skip, merge_source_from_message, sides_swapped,
 };
 pub use diff_selection::{
     DiffHunk, DiffLine, DiffLineKind, FileDiff, HunkSelection, PatchDirection,

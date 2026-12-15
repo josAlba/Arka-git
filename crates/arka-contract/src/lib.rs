@@ -2490,6 +2490,76 @@ message!(
     ()
 );
 
+/// F-07.6: posición del commit que se aplica en una operación de varios pasos («commit 3/7»).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OperationStepDto {
+    pub current: u32,
+    pub total: u32,
+}
+
+/// F-07.6: archivo pendiente del Conflict Wizard.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictSessionFileDto {
+    pub path: String,
+    /// Bloques `<<<<<<<`…`>>>>>>>` que quedan en el árbol de trabajo.
+    pub blocks: u32,
+    /// Quedan marcadores; mientras sea `true` no se puede marcar resuelto (F-07.5).
+    pub has_markers: bool,
+}
+
+/// F-07.6: resumen de la operación detenida por conflictos para el Conflict Wizard.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictSessionDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation: Option<RepoOperation>,
+    /// Rama actual o, en un rebase, la rama que se está reescribiendo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// Lado «nuestro» (`HEAD`): la rama actual o, en un rebase, la base nueva.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ours: Option<String>,
+    /// Lado «suyo»: la rama que entra en un merge o el commit que se aplica.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theirs: Option<String>,
+    /// Asunto del commit que se aplica (rebase, cherry-pick, revert, am).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit_summary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<OperationStepDto>,
+    /// En un rebase «nuestro» es la base y «suyo» tu commit: al revés que en un merge.
+    pub sides_swapped: bool,
+    /// La operación admite «Saltar» este commit.
+    pub can_skip: bool,
+    pub files: Vec<ConflictSessionFileDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcConflictSession {
+    pub repo: String,
+}
+message!(
+    VcConflictSession,
+    "vc.conflictSession",
+    Query,
+    ConflictSessionDto
+);
+
+/// F-07.6: diff de `HEAD` al resultado del árbol de trabajo para revisar antes de marcar.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VcConflictResultDiff {
+    pub repo: String,
+    pub path: String,
+}
+message!(
+    VcConflictResultDiff,
+    "vc.conflictResultDiff",
+    Query,
+    String
+);
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VcMergePreview {
     pub repo: String,
@@ -8272,6 +8342,8 @@ mod tests {
             VcConflictFile::TYPE,
             SaveConflictResolution::TYPE,
             MarkConflictResolved::TYPE,
+            VcConflictSession::TYPE,
+            VcConflictResultDiff::TYPE,
             InsightsActivity::TYPE,
             ListProfiles::TYPE,
             CurrentIdentity::TYPE,
@@ -8433,6 +8505,40 @@ mod tests {
         sorted.sort_unstable();
         sorted.dedup();
         assert_eq!(sorted.len(), types.len(), "hay TYPE duplicados");
+    }
+
+    #[test]
+    fn f_07_6_la_sesion_de_conflictos_serializa_en_camel_case() {
+        let dto = ConflictSessionDto {
+            operation: Some(RepoOperation::Rebase),
+            branch: Some("feature".into()),
+            step: Some(OperationStepDto {
+                current: 3,
+                total: 7,
+            }),
+            commit_summary: Some("feat: x".into()),
+            sides_swapped: true,
+            can_skip: true,
+            files: vec![ConflictSessionFileDto {
+                path: "a.txt".into(),
+                blocks: 2,
+                has_markers: true,
+            }],
+            ..Default::default()
+        };
+        let json = serde_json::to_value(&dto).unwrap();
+        assert_eq!(json["operation"], "rebase");
+        assert_eq!(json["step"]["current"], 3);
+        assert_eq!(json["step"]["total"], 7);
+        assert_eq!(json["commitSummary"], "feat: x");
+        assert_eq!(json["sidesSwapped"], true);
+        assert_eq!(json["canSkip"], true);
+        assert_eq!(json["files"][0]["hasMarkers"], true);
+        assert!(json.get("ours").is_none());
+        let back: ConflictSessionDto = serde_json::from_value(json).unwrap();
+        assert_eq!(back, dto);
+        assert_eq!(VcConflictSession::TYPE, "vc.conflictSession");
+        assert_eq!(VcConflictResultDiff::TYPE, "vc.conflictResultDiff");
     }
 
     #[test]

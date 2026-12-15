@@ -12,7 +12,9 @@ use arka_contract::{
 };
 use leptos::prelude::*;
 
+use crate::components::kbd::Kbd;
 use crate::components::model_switcher::ModelSwitcher;
+use crate::conflict_wizard::{EDITOR_SHORTCUTS, EditorKey, editor_key};
 use crate::components::ui::Callout;
 use crate::i18n::{t, tf, tp, ts};
 use crate::ipc::{Cancel, call, stream};
@@ -280,6 +282,9 @@ pub fn ConflictEditor(
     #[prop(into)] pending_ai: Signal<Option<ConflictSuggestionDto>>,
     #[prop(into)] on_clear_pending: Callback<()>,
     #[prop(into)] on_changed: Callback<()>,
+    /// F-07.6: en el Conflict Wizard se marca en el paso de Revisión, no aquí.
+    #[prop(optional)]
+    hide_mark: bool,
 ) -> impl IntoView {
     let store = Store::get();
     let repo = StoredValue::new(repo);
@@ -477,11 +482,63 @@ pub fn ConflictEditor(
     });
 
     let active_block = move || active.get().min(block_count().saturating_sub(1));
+
+    // F-07.6: atajos con el foco en el editor (nunca mientras se escribe en el resultado).
+    let on_key = move |e: leptos::ev::KeyboardEvent| {
+        use wasm_bindgen::JsCast;
+        let typing = e
+            .target()
+            .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+            .is_some_and(|el| {
+                let editable = el
+                    .get_attribute("contenteditable")
+                    .is_some_and(|v| v != "false");
+                crate::shortcuts::is_typing_target(&el.tag_name(), editable)
+            });
+        let Some(action) =
+            editor_key(&e.key(), typing, e.ctrl_key(), e.meta_key(), e.alt_key())
+        else {
+            return;
+        };
+        let n = block_count();
+        if n == 0 {
+            return;
+        }
+        e.prevent_default();
+        let current = active_block();
+        let kind = match action {
+            EditorKey::Next => {
+                active.set((current + 1).min(n - 1));
+                return;
+            }
+            EditorKey::Previous => {
+                active.set(current.saturating_sub(1));
+                return;
+            }
+            EditorKey::Ours => ConflictChoiceKindDto::Ours,
+            EditorKey::Theirs => ConflictChoiceKindDto::Theirs,
+            EditorKey::BothOursFirst => ConflictChoiceKindDto::BothOursFirst,
+            EditorKey::BothTheirsFirst => ConflictChoiceKindDto::BothTheirsFirst,
+        };
+        set_choice(
+            resolutions,
+            current,
+            ConflictChoiceDto {
+                kind,
+                content: None,
+            },
+        );
+    };
     let at_first = move || block_count() == 0 || active_block() == 0;
     let at_last = move || block_count() == 0 || active_block() + 1 == block_count();
 
     view! {
-        <div class="conflict-editor">
+        <div
+            class="conflict-editor"
+            tabindex="-1"
+            aria-keyshortcuts="O T B Shift+B N P"
+            on:keydown=on_key
+        >
             <div class="conflict-toolbar" role="toolbar" aria-label=move || t("conflict.toolbar")>
                 <span class="badge">
                     {move || tp("conflict.blocks_one", "conflict.blocks_many", block_count() as usize)}
@@ -551,6 +608,7 @@ pub fn ConflictEditor(
                     </Show>
                     {move || t("conflict.save")}
                 </button>
+                {(!hide_mark).then(|| view! {
                 <button
                     class="btn"
                     on:click=move |_| mark_resolved()
@@ -566,6 +624,7 @@ pub fn ConflictEditor(
                 >
                     {move || t("conflict.mark_resolved")}
                 </button>
+                })}
             </div>
 
             {move || {
@@ -676,6 +735,19 @@ pub fn ConflictEditor(
                     </div>
                 })
             }}
+
+            <div class="conflict-shortcuts muted" aria-hidden="true">
+                {EDITOR_SHORTCUTS
+                    .iter()
+                    .map(|(chord, key)| view! {
+                        <span class="conflict-shortcut">
+                            <Kbd chord=chord.to_string() />
+                            " "
+                            {move || t(key)}
+                        </span>
+                    })
+                    .collect_view()}
+            </div>
 
             <div class="conflict-body">
                 {move || {

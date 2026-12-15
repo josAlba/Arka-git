@@ -27,6 +27,7 @@ use super::stash_tags::{
 };
 use super::submodules::RepoSubmodulesView;
 use super::wizards::force_push::ForcePushWizard;
+use super::wizards::conflicts::ConflictWizard;
 use super::wizards::merge::MergeWizard;
 use super::wizards::optimize::OptimizeWizard;
 use super::wizards::patch_import::PatchImportWizard;
@@ -1703,6 +1704,9 @@ fn OperationBanner(
     request_repo: String,
     #[prop(into)] status: Signal<Option<StatusDto>>,
     #[prop(into)] on_done: Callback<()>,
+    /// F-07.6: abre el Conflict Wizard.
+    #[prop(into)]
+    on_resolve: Callback<()>,
 ) -> impl IntoView {
     let store = Store::get();
     let base = StoredValue::new(request_repo);
@@ -1750,6 +1754,15 @@ fn OperationBanner(
                             tf("repo.operation_in_progress", &[("name", name.to_string())])
                         }}
                     </strong>
+                    {(!conflicts.is_empty()).then(|| view! {
+                        <button
+                            class="btn primary sm"
+                            on:click=move |_| on_resolve.run(())
+                            title=move || t("conflict_wizard.open_hint")
+                        >
+                            {move || t("conflict_wizard.open")}
+                        </button>
+                    })}
                     {(!conflicts.is_empty()).then(|| view! {
                         <button
                             class="btn sm"
@@ -1863,6 +1876,26 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
         state.tick.track();
         state.status_tick.track();
         call(VcStatus { repo: current() })
+    });
+    // F-07.6: al aparecer conflictos (merge, rebase, cherry-pick, pull o stash pop fallidos)
+    // se abre el Conflict Wizard; abrir un repo que ya estaba en conflicto no lo abre.
+    let conflict_wizard_open = RwSignal::new(false);
+    let last_conflicts = StoredValue::new(None::<(String, usize)>);
+    Effect::new(move |_| {
+        let Some(st) = status.data.get() else {
+            return;
+        };
+        let here = current();
+        let count = st.conflicted.len();
+        let previous = last_conflicts.get_value();
+        if crate::conflict_wizard::should_auto_open(
+            previous.as_ref().map(|(p, n)| (p.as_str(), *n)),
+            &here,
+            count,
+        ) {
+            conflict_wizard_open.set(true);
+        }
+        last_conflicts.set_value(Some((here, count)));
     });
     // #361: el punto de la pestaña refleja el último estado conocido del repositorio base.
     Effect::new(move |_| {
@@ -2673,6 +2706,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                     request_repo=base.get_value()
                     status=status_signal
                     on_done=reload
+                    on_resolve=move |()| conflict_wizard_open.set(true)
                 />
                 // F-35: bisect en curso (detectado al abrir el repo, como merge/rebase).
                 <super::bisect::BisectPanel repo=active_repo request_repo=base.get_value() on_changed=reload />
@@ -2839,6 +2873,19 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                             <OptimizeWizard
                                 repo=path.get_value()
                                 on_close=move |()| optimize_open.set(false)
+                                on_done=reload
+                            />
+                        }
+                    })
+            }}
+            {move || {
+                conflict_wizard_open
+                    .get()
+                    .then(|| {
+                        view! {
+                            <ConflictWizard
+                                repo=current()
+                                on_close=move |()| conflict_wizard_open.set(false)
                                 on_done=reload
                             />
                         }
