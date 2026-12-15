@@ -46,10 +46,9 @@ pub fn sides_keys(operation: Option<RepoOperation>, swapped: bool) -> (&'static 
         );
     }
     match operation {
-        Some(RepoOperation::Merge) => (
-            "conflict_wizard.ours_merge",
-            "conflict_wizard.theirs_merge",
-        ),
+        Some(RepoOperation::Merge) => {
+            ("conflict_wizard.ours_merge", "conflict_wizard.theirs_merge")
+        }
         Some(RepoOperation::CherryPick) => (
             "conflict_wizard.ours_branch",
             "conflict_wizard.theirs_cherry_pick",
@@ -110,7 +109,10 @@ pub fn progress(known: &[String], pending: &[ConflictSessionFileDto]) -> (usize,
 }
 
 /// Siguiente archivo que aún tiene marcadores, empezando tras `current` y dando la vuelta.
-pub fn next_with_markers(files: &[ConflictSessionFileDto], current: Option<&str>) -> Option<String> {
+pub fn next_with_markers(
+    files: &[ConflictSessionFileDto],
+    current: Option<&str>,
+) -> Option<String> {
     let start = current
         .and_then(|c| files.iter().position(|f| f.path == c))
         .map_or(0, |i| i + 1);
@@ -221,7 +223,10 @@ mod tests {
             "conflict_wizard.continue_rebase"
         );
         assert_eq!(continue_key(None), "conflict_wizard.finish");
-        assert_eq!(operation_name(Some(RepoOperation::CherryPick)), "cherry-pick");
+        assert_eq!(
+            operation_name(Some(RepoOperation::CherryPick)),
+            "cherry-pick"
+        );
     }
 
     #[test]
@@ -235,10 +240,7 @@ mod tests {
         );
         assert_eq!(
             sides_keys(Some(RepoOperation::Merge), false),
-            (
-                "conflict_wizard.ours_merge",
-                "conflict_wizard.theirs_merge"
-            )
+            ("conflict_wizard.ours_merge", "conflict_wizard.theirs_merge")
         );
         assert_eq!(sides_keys(None, false).1, "conflict_wizard.theirs_stash");
     }
@@ -269,7 +271,10 @@ mod tests {
         assert_eq!(progress(&known, &after.files), (1, 2));
 
         let done = session(None, vec![]);
-        assert_eq!(progress(&track_files(&known, None, &done), &done.files), (2, 2));
+        assert_eq!(
+            progress(&track_files(&known, None, &done), &done.files),
+            (2, 2)
+        );
         assert!(can_finish(&done) && !can_finish(&after));
     }
 
@@ -299,14 +304,23 @@ mod tests {
         assert_eq!(pick_file(&files, Some("a")).as_deref(), Some("a"));
         assert_eq!(pick_file(&files, Some("x")).as_deref(), Some("b"));
         assert_eq!(pick_file(&files, None).as_deref(), Some("b"));
-        assert_eq!(pick_file(&[file("a", 0, false)], None).as_deref(), Some("a"));
+        assert_eq!(
+            pick_file(&[file("a", 0, false)], None).as_deref(),
+            Some("a")
+        );
         assert_eq!(pick_file(&[], None), None);
     }
 
     #[test]
     fn f_07_6_atajos_del_editor_sin_interferir_al_escribir() {
-        assert_eq!(editor_key("o", false, false, false, false), Some(EditorKey::Ours));
-        assert_eq!(editor_key("t", false, false, false, false), Some(EditorKey::Theirs));
+        assert_eq!(
+            editor_key("o", false, false, false, false),
+            Some(EditorKey::Ours)
+        );
+        assert_eq!(
+            editor_key("t", false, false, false, false),
+            Some(EditorKey::Theirs)
+        );
         assert_eq!(
             editor_key("b", false, false, false, false),
             Some(EditorKey::BothOursFirst)
@@ -315,8 +329,14 @@ mod tests {
             editor_key("B", false, false, false, false),
             Some(EditorKey::BothTheirsFirst)
         );
-        assert_eq!(editor_key("j", false, false, false, false), Some(EditorKey::Next));
-        assert_eq!(editor_key("k", false, false, false, false), Some(EditorKey::Previous));
+        assert_eq!(
+            editor_key("j", false, false, false, false),
+            Some(EditorKey::Next)
+        );
+        assert_eq!(
+            editor_key("k", false, false, false, false),
+            Some(EditorKey::Previous)
+        );
         assert_eq!(editor_key("o", true, false, false, false), None);
         assert_eq!(editor_key("o", false, true, false, false), None);
         assert_eq!(editor_key("o", false, false, true, false), None);
@@ -327,7 +347,10 @@ mod tests {
     fn f_07_6_se_abre_solo_al_aparecer_conflictos_en_la_misma_ruta() {
         assert!(should_auto_open(Some(("/r", 0)), "/r", 2));
         assert!(!should_auto_open(None, "/r", 2), "al abrir el repositorio");
-        assert!(!should_auto_open(Some(("/r", 1)), "/r", 2), "ya había conflictos");
+        assert!(
+            !should_auto_open(Some(("/r", 1)), "/r", 2),
+            "ya había conflictos"
+        );
         assert!(!should_auto_open(Some(("/w", 0)), "/r", 2), "otro worktree");
         assert!(!should_auto_open(Some(("/r", 0)), "/r", 0));
     }

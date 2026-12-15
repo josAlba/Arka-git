@@ -226,7 +226,8 @@ async fn f_07_6_cherry_pick_y_stash_pop_tambien_se_describen() {
     let sb = Sandbox::new().await;
     sb.commit_file("a.txt", "base\n", "base").await;
     sb.sh(&["switch", "-q", "-c", "feature"]).await;
-    sb.commit_file("a.txt", "feature\n", "cambio en feature").await;
+    sb.commit_file("a.txt", "feature\n", "cambio en feature")
+        .await;
     let pick = sb.short("HEAD").await;
     sb.sh(&["switch", "-q", "main"]).await;
     sb.commit_file("a.txt", "main\n", "main").await;

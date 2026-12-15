@@ -14,8 +14,8 @@ use leptos::prelude::*;
 
 use crate::components::kbd::Kbd;
 use crate::components::model_switcher::ModelSwitcher;
-use crate::conflict_wizard::{EDITOR_SHORTCUTS, EditorKey, editor_key};
 use crate::components::ui::Callout;
+use crate::conflict_wizard::{EDITOR_SHORTCUTS, EditorKey, editor_key};
 use crate::i18n::{t, tf, tp, ts};
 use crate::ipc::{Cancel, call, stream};
 use crate::store::Store;
@@ -495,8 +495,7 @@ pub fn ConflictEditor(
                     .is_some_and(|v| v != "false");
                 crate::shortcuts::is_typing_target(&el.tag_name(), editable)
             });
-        let Some(action) =
-            editor_key(&e.key(), typing, e.ctrl_key(), e.meta_key(), e.alt_key())
+        let Some(action) = editor_key(&e.key(), typing, e.ctrl_key(), e.meta_key(), e.alt_key())
         else {
             return;
         };

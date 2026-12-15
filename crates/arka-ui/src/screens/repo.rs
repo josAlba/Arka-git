@@ -26,8 +26,8 @@ use super::stash_tags::{
     StashConfirmKind, StashConfirmWizard, StashCreateDialog, StashesSection, TagsSection,
 };
 use super::submodules::RepoSubmodulesView;
-use super::wizards::force_push::ForcePushWizard;
 use super::wizards::conflicts::ConflictWizard;
+use super::wizards::force_push::ForcePushWizard;
 use super::wizards::merge::MergeWizard;
 use super::wizards::optimize::OptimizeWizard;
 use super::wizards::patch_import::PatchImportWizard;

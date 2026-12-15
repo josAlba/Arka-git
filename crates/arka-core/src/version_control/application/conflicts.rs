@@ -578,7 +578,8 @@ mod tests {
 
     #[test]
     fn f_07_6_el_resumen_de_un_merge_cuenta_archivos_y_bloques() {
-        let two = "<<<<<<< HEAD\n1\n=======\n2\n>>>>>>> f\nx\n<<<<<<< HEAD\n3\n=======\n4\n>>>>>>> f\n";
+        let two =
+            "<<<<<<< HEAD\n1\n=======\n2\n>>>>>>> f\nx\n<<<<<<< HEAD\n3\n=======\n4\n>>>>>>> f\n";
         let dto = session(
             OperationContext {
                 operation: Some(RepoOperation::Merge),

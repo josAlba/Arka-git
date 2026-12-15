@@ -119,7 +119,10 @@ impl GitIntegration {
     async fn short_and_summary(&self, repo: &str, rev: &str) -> Option<(String, String)> {
         let out = self
             .git
-            .try_exec(repo, &git_args!["show", "-s", "--format=%h%x1f%s", rev, "--"])
+            .try_exec(
+                repo,
+                &git_args!["show", "-s", "--format=%h%x1f%s", rev, "--"],
+            )
             .await?;
         let (short, summary) = out.trim().split_once('\x1f')?;
         (!short.is_empty()).then(|| (short.to_string(), summary.to_string()))

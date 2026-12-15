@@ -160,7 +160,6 @@ pub fn ConflictWizard(
 
     let op = move || session.with(|s| s.as_ref().and_then(|s| s.operation));
     let has_operation = move || op().is_some();
-    let can_skip = move || session.with(|s| s.as_ref().is_some_and(|s| s.can_skip));
     let finished = move || session.with(|s| s.as_ref().is_some_and(can_finish));
 
     let header = move || {
@@ -396,9 +395,14 @@ pub fn ConflictWizard(
     let abort_view = move || {
         let s = session.get();
         let name = operation_name(s.as_ref().and_then(|s| s.operation));
-        let branch = s.as_ref().and_then(|s| s.branch.clone()).unwrap_or_else(|| "HEAD".into());
+        let branch = s
+            .as_ref()
+            .and_then(|s| s.branch.clone())
+            .unwrap_or_else(|| "HEAD".into());
         let files = s.as_ref().map_or(0, |s| s.files.len());
-        let (done, _) = s.as_ref().map_or((0, 0), |s| progress(&known.get_value(), &s.files));
+        let (done, _) = s
+            .as_ref()
+            .map_or((0, 0), |s| progress(&known.get_value(), &s.files));
         view! {
             <div class="col">
                 <Callout kind="danger">

@@ -2553,12 +2553,7 @@ pub struct VcConflictResultDiff {
     pub repo: String,
     pub path: String,
 }
-message!(
-    VcConflictResultDiff,
-    "vc.conflictResultDiff",
-    Query,
-    String
-);
+message!(VcConflictResultDiff, "vc.conflictResultDiff", Query, String);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VcMergePreview {

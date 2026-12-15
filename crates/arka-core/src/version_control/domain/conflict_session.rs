@@ -130,7 +130,10 @@ mod tests {
             merge_source_from_message("Merge tag 'v1.0'").as_deref(),
             Some("v1.0")
         );
-        assert_eq!(merge_source_from_message("Merge commit 'abc'").as_deref(), Some("abc"));
+        assert_eq!(
+            merge_source_from_message("Merge commit 'abc'").as_deref(),
+            Some("abc")
+        );
         assert_eq!(merge_source_from_message("feat: algo"), None);
         assert_eq!(merge_source_from_message(""), None);
     }

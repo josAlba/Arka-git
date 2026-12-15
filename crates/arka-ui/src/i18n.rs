@@ -8370,26 +8370,10 @@ pub const DICT: &[Entry] = &[
         "Resolver conflictos",
         "Resolve conflicts"
     ),
-    entry!(
-        "conflict_wizard.step_summary",
-        "Resumen",
-        "Summary"
-    ),
-    entry!(
-        "conflict_wizard.step_files",
-        "Archivos",
-        "Files"
-    ),
-    entry!(
-        "conflict_wizard.step_review",
-        "Revisión",
-        "Review"
-    ),
-    entry!(
-        "conflict_wizard.step_finish",
-        "Continuar",
-        "Continue"
-    ),
+    entry!("conflict_wizard.step_summary", "Resumen", "Summary"),
+    entry!("conflict_wizard.step_files", "Archivos", "Files"),
+    entry!("conflict_wizard.step_review", "Revisión", "Review"),
+    entry!("conflict_wizard.step_finish", "Continuar", "Continue"),
     entry!(
         "conflict_wizard.start",
         "Empezar a resolver →",
@@ -8470,11 +8454,7 @@ pub const DICT: &[Entry] = &[
         "Todos los archivos están marcados como resueltos.",
         "All files are marked as resolved."
     ),
-    entry!(
-        "conflict_wizard.edit_file",
-        "Editar",
-        "Edit"
-    ),
+    entry!("conflict_wizard.edit_file", "Editar", "Edit"),
     entry!(
         "conflict_wizard.review_hint",
         "Revisa el resultado final de cada archivo frente a HEAD antes de marcarlo (git add).",
@@ -8520,11 +8500,7 @@ pub const DICT: &[Entry] = &[
         "Se descartan las resoluciones: {done} archivo(s) marcados y {pending} pendientes.",
         "Resolutions are discarded: {done} marked file(s) and {pending} pending."
     ),
-    entry!(
-        "conflict_wizard.abort_do",
-        "Abortar {name}",
-        "Abort {name}"
-    ),
+    entry!("conflict_wizard.abort_do", "Abortar {name}", "Abort {name}"),
     entry!(
         "conflict_wizard.abort_open",
         "Abortar {name}…",
@@ -8560,16 +8536,8 @@ pub const DICT: &[Entry] = &[
         "Continuar revert",
         "Continue revert"
     ),
-    entry!(
-        "conflict_wizard.continue_am",
-        "Continuar am",
-        "Continue am"
-    ),
-    entry!(
-        "conflict_wizard.finish",
-        "Terminar",
-        "Finish"
-    ),
+    entry!("conflict_wizard.continue_am", "Continuar am", "Continue am"),
+    entry!("conflict_wizard.finish", "Terminar", "Finish"),
     entry!(
         "conflict_wizard.ours_merge",
         "Tu rama actual, la que recibe el merge.",
