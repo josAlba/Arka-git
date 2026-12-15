@@ -149,9 +149,95 @@ pub fn fit_tabs(
     TabFit { visible, overflow }
 }
 
+/// #396: reparto de las pestañas de repositorio de la barra superior entre la barra y el
+/// listado «›».
+///
+/// Como [`fit_tabs`] (todas optan a la barra), pero sin pestaña de repositorio activa
+/// (`None`, p. ej. en Inicio) no se fuerza ninguna: entran las primeras que caben.
+pub fn fit_repo_tabs(
+    widths: &[f64],
+    gap: f64,
+    available: f64,
+    more: f64,
+    active: Option<usize>,
+) -> TabFit {
+    if let Some(active) = active {
+        return fit_tabs(widths, gap, available, more, active, usize::MAX);
+    }
+    let len = widths.len();
+    let all: Vec<usize> = (0..len).collect();
+    if row_width(widths, &all, gap) <= available + EPSILON {
+        return TabFit::all(len);
+    }
+    let budget = available - more;
+    let mut visible: Vec<usize> = Vec::new();
+    for i in 0..len {
+        visible.push(i);
+        if row_width(widths, &visible, gap) > budget + EPSILON {
+            visible.pop();
+            break;
+        }
+    }
+    let overflow = all.into_iter().filter(|i| !visible.contains(i)).collect();
+    TabFit { visible, overflow }
+}
+
+/// #375: como [`fit_tabs`], pero solo con las pestañas que se muestran (`shown`).
+///
+/// Las ocultas no van ni a la barra ni al menú «Herramientas», y no cuentan entre las
+/// principales: si se oculta una principal, la barra simplemente tiene una menos. Los índices
+/// devueltos son los de `widths`. Si la activa está oculta, no se fuerza a la vista.
+pub fn fit_shown_tabs(
+    widths: &[f64],
+    shown: &[bool],
+    gap: f64,
+    available: f64,
+    more: f64,
+    active: usize,
+    primary: usize,
+) -> TabFit {
+    let map: Vec<usize> = (0..widths.len())
+        .filter(|&i| shown.get(i).copied().unwrap_or(true))
+        .collect();
+    let compact: Vec<f64> = map.iter().map(|&i| widths[i]).collect();
+    let primary = map.iter().filter(|&&i| i < primary).count();
+    let active = map.iter().position(|&i| i == active).unwrap_or(0);
+    let fit = fit_tabs(&compact, gap, available, more, active, primary);
+    TabFit {
+        visible: fit.visible.into_iter().map(|i| map[i]).collect(),
+        overflow: fit.overflow.into_iter().map(|i| map[i]).collect(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn i375_hidden_tabs_are_neither_in_the_bar_nor_in_the_menu() {
+        let shown = [true, false, true, true, true, true];
+        let fit = fit_shown_tabs(&[100.0; 6], &shown, 2.0, 2000.0, 80.0, 0, 3);
+        // La principal oculta (1) no la sustituye una secundaria: la barra tiene una menos.
+        assert_eq!(fit.visible, [0, 2]);
+        assert_eq!(fit.overflow, [3, 4, 5]);
+    }
+
+    #[test]
+    fn i375_all_shown_behaves_like_fit_tabs() {
+        let shown = [true; 5];
+        assert_eq!(
+            fit_shown_tabs(&[100.0; 5], &shown, 2.0, 400.0, 80.0, 4, usize::MAX),
+            fit_tabs(&[100.0; 5], 2.0, 400.0, 80.0, 4, usize::MAX)
+        );
+    }
+
+    #[test]
+    fn i375_a_hidden_active_tab_is_not_forced_into_view() {
+        let shown = [true, true, false];
+        let fit = fit_shown_tabs(&[100.0; 3], &shown, 2.0, 2000.0, 80.0, 2, 3);
+        assert_eq!(fit.visible, [0, 1]);
+        assert!(fit.overflow.is_empty());
+    }
 
     #[test]
     fn f13_7_arrows_skip_disabled_tabs() {
@@ -320,5 +406,35 @@ mod tests {
             fit_tabs(&[100.0; 3], 2.0, 2000.0, 80.0, 0, 3),
             TabFit::all(3)
         );
+    }
+
+    #[test]
+    fn f01_6_repo_tabs_that_fit_need_no_menu() {
+        assert_eq!(
+            fit_repo_tabs(&[100.0; 3], 4.0, 400.0, 40.0, Some(1)),
+            TabFit::all(3)
+        );
+    }
+
+    #[test]
+    fn f01_6_without_an_active_repo_the_first_ones_stay_in_the_bar() {
+        // En Inicio no hay pestaña de repositorio activa: entran las primeras que caben.
+        let fit = fit_repo_tabs(&[100.0; 5], 4.0, 300.0, 40.0, None);
+        assert_eq!(fit.visible, [0, 1]);
+        assert_eq!(fit.overflow, [2, 3, 4]);
+    }
+
+    #[test]
+    fn f01_6_without_room_and_without_active_everything_goes_to_the_list() {
+        let fit = fit_repo_tabs(&[100.0; 2], 4.0, 90.0, 40.0, None);
+        assert!(fit.visible.is_empty());
+        assert_eq!(fit.overflow, [0, 1]);
+    }
+
+    #[test]
+    fn f01_6_the_active_repo_tab_is_always_in_the_bar() {
+        let fit = fit_repo_tabs(&[100.0; 5], 4.0, 300.0, 40.0, Some(4));
+        assert_eq!(fit.visible, [0, 4]);
+        assert_eq!(fit.overflow, [1, 2, 3]);
     }
 }

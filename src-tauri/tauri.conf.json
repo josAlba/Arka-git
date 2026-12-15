@@ -33,7 +33,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://www.gravatar.com https://secure.gravatar.com; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost",
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://www.gravatar.com https://secure.gravatar.com https://avatars.githubusercontent.com https://gitlab.com/uploads/ https://bitbucket.org/account/ https://avatar-management--avatars.us-west-2.prod.public.atl-paas.net; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost",
       "freezePrototype": true
     }
   },

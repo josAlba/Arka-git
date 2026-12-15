@@ -43,7 +43,7 @@ pub enum HomeSection {
     Ssh,
 }
 
-pub use crate::repo_view::RepoView;
+pub use crate::repo_view::{RepoView, ViewContext, fallback_view};
 
 /// F-30: refs que la barra lateral o la paleta piden comparar (`None` = la por defecto).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -67,6 +67,8 @@ pub enum RepoCommand {
     Optimize,
     /// F-25.2: abre el wizard de «Deshacer la última acción».
     Undo,
+    /// #375: abre el editor de reglas de ignorado (F-27.3) desde cualquier vista.
+    IgnoreRules,
 }
 
 /// F-12.9: mensaje de commit propuesto por el asistente y pendiente de aplicar al formulario.
@@ -175,6 +177,8 @@ struct RepoArc {
     compare_request: ArcRwSignal<Option<CompareRequest>>,
     /// F-30: adjunto que otra vista pide añadir al asistente.
     assistant_attachment: ArcRwSignal<Option<ChatAttachmentDto>>,
+    /// #392: hash del commit que «Explicar con IA» pide explicar en el asistente.
+    assistant_explain: ArcRwSignal<Option<String>>,
     /// F-33: revisión pedida desde la pestaña GitHub o la barra lateral.
     review_request: ArcRwSignal<Option<ReviewTargetDto>>,
     /// F-08.1: último fetch (manual o automático) para el indicador y el temporizador.
@@ -225,6 +229,7 @@ impl RepoArc {
             changes_focus: ArcRwSignal::new(None),
             compare_request: ArcRwSignal::new(None),
             assistant_attachment: ArcRwSignal::new(None),
+            assistant_explain: ArcRwSignal::new(None),
             review_request: ArcRwSignal::new(None),
             fetch_state: ArcRwSignal::new(FetchState::default()),
             network_busy: ArcRwSignal::new(false),
@@ -504,6 +509,17 @@ fn save_pref(key: &str, value: &str) {
 }
 
 impl Store {
+    /// #370: última elección de «Crear en un worktree nuevo» para `repo`.
+    pub fn branch_in_worktree_pref(&self, repo: &str) -> bool {
+        let key = crate::branch_worktree::pref_key(repo);
+        let raw = storage().and_then(|s| s.get_item(&key).ok().flatten());
+        crate::branch_worktree::parse_pref(raw.as_deref())
+    }
+
+    pub fn set_branch_in_worktree_pref(&self, repo: &str, value: bool) {
+        save_pref(&crate::branch_worktree::pref_key(repo), &value.to_string());
+    }
+
     /// #173: muestra u oculta la barra lateral de ramas.
     pub fn set_sidebar_open(&self, open: bool) {
         self.sidebar_open.set(open);
@@ -1233,6 +1249,17 @@ impl Store {
     /// F-30: adjunta un contexto al asistente de `repo` y abre su panel (`panel_repo`).
     pub fn attach_to_assistant(&self, repo: &str, panel_repo: &str, attachment: ChatAttachmentDto) {
         self.arc(repo).assistant_attachment.set(Some(attachment));
+        self.arc(panel_repo).assistant_open.set(true);
+    }
+
+    /// #392: commit pendiente de explicar en el asistente de `repo` (ruta activa).
+    pub fn assistant_explain(&self, repo: &str) -> RwSignal<Option<String>> {
+        RwSignal::from(self.arc(repo).assistant_explain)
+    }
+
+    /// #392: «Explicar con IA» abre el asistente (`panel_repo`) y le pide explicar `hash`.
+    pub fn explain_in_assistant(&self, repo: &str, panel_repo: &str, hash: String) {
+        self.arc(repo).assistant_explain.set(Some(hash));
         self.arc(panel_repo).assistant_open.set(true);
     }
 

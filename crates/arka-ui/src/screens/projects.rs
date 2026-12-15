@@ -1200,6 +1200,7 @@ pub fn Projects() -> impl IntoView {
     let settings = use_async(|| call(GetSettings));
 
     let wizard = RwSignal::new(None::<WizardKind>);
+    let compact = RwSignal::new(false);
     let github = RwSignal::new(false);
     let init_dir = RwSignal::new(None::<String>);
     let search = RwSignal::new(String::new());
@@ -1655,6 +1656,14 @@ pub fn Projects() -> impl IntoView {
             >
                 <section class="projects-main">
                     <div class="project-filters">
+                        <button class="btn view-toggle" aria-pressed=move || compact.get().to_string()
+                            on:click=move |_| compact.update(|v| *v = !*v)>
+                            {move || if compact.get() {
+                                view! { <Icon name="layers" /> {t("home.grid_view")} }.into_any()
+                            } else {
+                                view! { <Icon name="list" /> {t("home.list_view")} }.into_any()
+                            }}
+                        </button>
                         <label class="project-search">
                             <span class="icon"><Icon name="search" /></span>
                             <input
@@ -2051,7 +2060,7 @@ pub fn Projects() -> impl IntoView {
                     }}
 
                     <Show when=move || !list().is_empty()>
-                        <div class="cards project-cards">
+                        <div class="cards project-cards" class:compact=move || compact.get()>
                             <For
                                 each=list
                                 key=|(repo, group)| {

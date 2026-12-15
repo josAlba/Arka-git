@@ -1,0 +1,94 @@
+//! Reglas de maquetación de `styles.css` que se pueden comprobar sin navegador.
+//!
+//! - #391: el botón ✦ del resumen del commit centra su icono (y el spinner de parar).
+//! - #373: en Ajustes el contenedor con scroll ocupa todo el ancho; el límite de lectura
+//!   va en un contenedor interior, para que la barra de scroll quede en el borde de la ventana.
+
+use std::fs;
+
+/// `styles.css` sin comentarios (pueden llevar `;` o `{`).
+fn css() -> String {
+    let raw = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/styles.css"))
+        .expect("styles.css legible");
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw.as_str();
+    while let Some(start) = rest.find("/*") {
+        out.push_str(&rest[..start]);
+        rest = rest[start..]
+            .find("*/")
+            .map_or("", |end| &rest[start + end + 2..]);
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Cuerpos de todas las reglas cuyo selector (lista separada por comas) incluye `selector` tal cual.
+fn rule_bodies(css: &str, selector: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = css;
+    while let Some(open) = rest.find('{') {
+        let head = &rest[..open];
+        let head = head.rsplit(['}', ';']).next().unwrap_or(head);
+        let Some(close) = rest[open..].find('}') else {
+            break;
+        };
+        let body = &rest[open + 1..open + close];
+        if head.split(',').any(|s| s.trim() == selector) {
+            out.push(body.to_string());
+        }
+        rest = &rest[open + close + 1..];
+    }
+    out
+}
+
+fn has_decl(bodies: &[String], decl: &str) -> bool {
+    bodies.iter().any(|b| {
+        b.split(';')
+            .any(|d| d.split_whitespace().collect::<Vec<_>>().join(" ") == decl)
+    })
+}
+
+#[test]
+fn el_boton_ia_del_resumen_centra_su_icono() {
+    let css = css();
+    let bodies = rule_bodies(&css, ".btn.commit-card-ai");
+    assert!(!bodies.is_empty(), "falta la regla .btn.commit-card-ai");
+    assert!(
+        has_decl(&bodies, "justify-content: center"),
+        ".btn.commit-card-ai debe centrar su contenido (#391)"
+    );
+}
+
+#[test]
+fn el_panel_de_ajustes_no_limita_el_contenedor_con_scroll() {
+    let css = css();
+    let pane = rule_bodies(&css, ".settings .pane");
+    assert!(
+        has_decl(&pane, "overflow: auto"),
+        "el panel de Ajustes hace scroll"
+    );
+    assert!(
+        !pane.iter().any(|b| b.contains("max-width")),
+        "el contenedor con scroll no puede limitar su ancho (#373)"
+    );
+    let inner = rule_bodies(&css, ".settings-content");
+    assert!(
+        inner.iter().any(|b| b.contains("max-width")),
+        "el contenido de Ajustes mantiene un ancho máximo legible"
+    );
+}
+
+#[test]
+fn el_contenido_de_ajustes_va_dentro_de_settings_content() {
+    let src = fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/screens/settings.rs"
+    ))
+    .expect("settings.rs legible");
+    let pane = src.find("<div class=\"pane\">").expect("panel de Ajustes");
+    let inner = src[pane..].find("<div class=\"settings-content\">");
+    assert!(
+        inner.is_some_and(|i| i < 200),
+        "el panel envuelve su contenido en .settings-content"
+    );
+}

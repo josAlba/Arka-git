@@ -76,6 +76,12 @@ Escenario: URL inválida
   desde la paleta). Ofrece abrir carpeta, clonar, crear, escanear una carpeta y conectar por SSH, cada opción con
   su icono de color, y debajo hasta 5 recientes que no estén abiertos. Cada opción sigue en su wizard paso a paso
   (F-01.1, F-01.2, F-01.4, F-19, F-24) sin pasar por Inicio. Inicio usa el mismo flujo global (`AddRepoFlow`).
+- **Muchas pestañas (#396)**: la barra muestra solo las pestañas de repositorio que caben enteras (nunca cortadas
+  ni empujando el buscador o los iconos de la derecha fuera de la ventana). Si sobran, junto al «+» aparece un botón
+  **›** con el número de ocultas que despliega hacia abajo un listado con el resto, con la misma píldora (punto de
+  estado, nombre y aspa para cerrar) y el activo resaltado. La pestaña activa siempre está a la vista: si estaba en
+  el listado, ocupa el sitio de la última visible (`tab_strip::fit_repo_tabs`). El listado se recorre con flechas,
+  Inicio y Fin, y Escape lo cierra.
 - Diferido: reordenar pestañas arrastrando, color o monograma por repositorio y menú contextual de la pestaña.
 ```gherkin
 Escenario: Clonar desde el botón +
@@ -371,11 +377,31 @@ Escenario: Push tras commit
   una sola rama no se crea (la rama se ve con su nombre completo). Primero las carpetas y después las ramas
   sueltas, por nombre. Cada rama lleva un punto con el color de su carril en el grafo (respaldo estable por nombre
   si aún no se ha cargado). Lógica pura en `branch_tree.rs`.
+- **Remotas en árbol (#390):** bajo cada remoto (también los que ya no están configurados) sus ramas se agrupan en
+  carpetas igual que las locales; el prefijo se calcula sin el remoto (`origin/codex/x` → carpeta `codex`). El
+  plegado es independiente por remoto y respecto a las locales (`fold_key`). El nombre accesible y el `title` de
+  cada fila llevan la rama completa. Las remotas conservan clic, doble clic (checkout), menú contextual, arrastrar
+  y soltar, filtrar el grafo e icono de «tiene rama local».
+- **Buscador (#384):** campo fijo arriba de la barra lateral (lupa, ✕ para limpiar, `role="searchbox"`) que filtra
+  al escribir ramas locales y remotas, tags, stashes y worktrees, sin distinguir mayúsculas ni acentos, por
+  coincidencia parcial del nombre completo (`feature/commit-search` sale con `commit` y con `feat/com`: cada trozo
+  separado por `/`, en orden, en un segmento). La coincidencia se resalta (`mark.search-hit`). Las secciones y
+  carpetas sin coincidencias se ocultan; las demás se despliegan solas con el contador filtrado. Al limpiar vuelve el
+  plegado anterior (no se modifica mientras se busca). Sin resultados: «Ningún resultado para «…»». El total se
+  anuncia en una región `role="status"`. Teclado: `Mod+Shift+B` (o `/` con la barra enfocada) enfoca el buscador;
+  `↑`/`↓` recorren los resultados, `Enter` hace checkout de la rama (o abre el elemento) y `Esc` limpia y devuelve el
+  foco al buscador. Lógica pura en `sidebar_search.rs`.
 - La barra lateral se pliega con la ✕ de su cabecera y se vuelve a abrir desde el carril de iconos o el botón de
   panel de la barra de herramientas.
 - Un clic en una rama local o remota selecciona su commit `head` en el grafo completo (sin filtrarlo), abre el
   panel derecho y desplaza el grafo hasta él, cargando más historial si hace falta (#156); el botón de diana
   filtra el historial por esa rama y el doble clic sigue haciendo checkout.
+- **Crear en un worktree nuevo (#370):** el diálogo **Crear rama** (barra, menú contextual de un commit, paleta y
+  barra lateral) tiene la casilla «Crear en un worktree nuevo», desmarcada por defecto y con la última elección
+  recordada por repositorio. Al marcarla muestra la carpeta sugerida (base de F-16.7, editable, con su espacio libre),
+  el color que recibirá el worktree (F-16.6) y «Abrir al terminar» (cambia a la sub-pestaña nueva). El resumen dice
+  «Crea la rama `x` desde `y` y un worktree en `…`»; el worktree principal no cambia de rama. Con la carpeta ocupada
+  no se puede confirmar y se explica el motivo (F-16.5).
 - Crear (desde HEAD / commit / rama), renombrar, borrar (wizard con aviso si no está mergeada), checkout,
   establecer upstream, comparar dos ramas (vista «Comparar», ver F-30).
 - Checkout con cambios locales → wizard: "Hacer stash y cambiar", "Llevar cambios", "Cancelar".
@@ -578,7 +604,15 @@ Escenario: Generar título y descripción
   Y el campo Descripción se rellena con el detalle de los cambios
   Y no se hace commit hasta que pulso "Commit"
 ```
-- **F-12.3** Explicar commit/diff en lenguaje llano.
+- **F-12.3** Explicar commit/diff en lenguaje llano. Desde el detalle del commit, «Explicar con IA» abre el
+  asistente (F-12.7), adjunta el commit y envía la petición. La respuesta separa la prosa de los **hallazgos
+  estructurados**: bugs, posibles fallos, puntos fuertes y sugerencias, cada uno con título, detalle y
+  archivo:línea opcionales. El modelo los emite en un bloque `arka-findings` que se valida y se quita del texto
+  visible. Los hallazgos ocupan una columna derecha que se puede cerrar, expandir y redimensionar, y que recuerda su
+  ancho. Se pliega debajo de la conversación en paneles estrechos. Cada respuesta tiene copiar, volver a este punto
+  y rehacer. Muestra el modelo y los tokens **estimados**: el coste real queda pendiente porque los proveedores no
+  informan del uso. El selector de modelo está junto al botón de enviar. El Markdown admite tablas, separadores y
+  saltos de línea forzados.
 - **F-12.4** Generar título y descripción de PR a partir de los commits de la rama.
 - **F-12.5** Sugerir resolución de conflicto.
 - **F-12.7** **Chat con la IA** (panel lateral "✨ Asistente", `Ctrl/Cmd+I`): conversación en streaming sobre el repo
@@ -607,7 +641,9 @@ Escenario: Generar commit sin proveedor configurado
 Ver [07](07-integracion-github.md).
 - **F-13.1** Detectar `gh` y estado de autenticación; guía si falta. Centro de notificaciones:
   hilos sin leer, badge y acciones para abrir o marcar como leídas. (#278) Sin `gh` o sin sesión, la vista no muestra
-  pestañas ni contadores: un único estado vacío con la acción para continuar.
+  pestañas ni contadores: un único estado vacío con la acción para continuar. (#375) Si `gh` **no está instalado**,
+  el repositorio no muestra la pestaña **GitHub** (ni en la barra ni en el menú «Herramientas»); la guía de
+  instalación sigue en Ajustes → Integraciones. Con `gh` instalado y sin sesión, la pestaña se mantiene con su guía.
 - **F-13.2** Listar PRs abiertas (estado de checks, revisores, rama) y ver detalle.
 - **F-13.3** Crear PR (wizard): base → head → título/descripción (✨ IA) → draft/reviewers/labels → crear.
 - **F-13.4** Checkout de una PR (`gh pr checkout`).
@@ -617,6 +653,12 @@ Ver [07](07-integracion-github.md).
 - **F-13.7** Sin remotos, la pestaña **GitHub** del repositorio se muestra deshabilitada (también en el menú «Herramientas»)
   (`aria-disabled`, con la explicación en el tooltip y en `aria-description`); las flechas del `tablist` la saltan,
   en el menú «Herramientas» se puede enfocar pero no elegir y, si era la vista activa, se vuelve al Historial (#288).
+- **F-13.8** (#375) Pestañas que **se ocultan**: **Cambios** sin archivos preparados, sin preparar ni en conflicto, y
+  **GitHub** sin `gh` instalado. Las ocultas no están en la barra ni en el menú «Herramientas», no entran en la
+  navegación con flechas, `Inicio`/`Fin` ni en el reparto entre barra y menú. Si la vista activa queda oculta (se
+  restaura de la sesión, se pide por atajo o paleta, o desaparecen los cambios estando en Cambios) se vuelve al
+  Historial. Mientras no se conoce el estado del repositorio o de `gh` no se oculta ni se redirige nada. Cuando
+  vuelven a aparecer cambios, «Cambios» reaparece con su contador.
 
 ## F-14 · Ajustes — P0
 - Identidad git (user.name/email global y por repo), tema (oscuro/claro/sistema), idioma (es/en),
@@ -638,6 +680,9 @@ como si fueran pestañas, sin recordar comandos.
   el panel lo cierran y devuelven el foco al botón; al cerrar ese diálogo, el foco vuelve también al botón.
 - **F-16.2** Crear worktree (wizard 3 pasos): **rama** (existente o nueva desde X) → **carpeta** (sugerida:
   `../<repo>.worktrees/<rama>`) → **resumen** → `git worktree add [-b <nueva>] <ruta> <ref>`. Se abre en una sub-pestaña.
+  (#370) También desde el diálogo **Crear rama** (F-05) con «Crear en un worktree nuevo»: `git worktree add -b` en una
+  sola operación con las validaciones de F-16.5. Si git crea la rama y falla el worktree, el adaptador borra la rama
+  (solo si no existía antes) para no dejarla huérfana.
 - **F-16.3** Eliminar worktree (wizard): muestra cambios sin commit que se perderían; opción "forzar" solo si hay
   cambios y tras confirmación escrita del nombre; ofrece borrar también la rama si está mergeada. Mientras borra,
   el wizard muestra la fase en curso (cerrar terminales, comprobar cambios, borrar la carpeta, borrar la rama) y el
@@ -1756,7 +1801,8 @@ Escenario: Diff de un puntero LFS
   (`!patrón`) no cuenta como ignorada.
 
 ### F-27.3 Editor de `.gitignore` / `.gitattributes`
-- Botón **Reglas de ignorado…** en Cambios: abre un editor del `.gitignore` raíz con accesos a `.gitattributes` y
+- Botón **Reglas de ignorado…** en Cambios y comando «Reglas de ignorado…» en la paleta (#375, también con el
+  repositorio limpio, cuando la pestaña Cambios está oculta): abre un editor del `.gitignore` raíz con accesos a `.gitattributes` y
   a cualquier otro `.gitignore`/`.gitattributes` del repositorio por ruta relativa (`ignore.invalid-rules-file` para
   otras rutas, `..`, absolutas o dentro de `.git`).
 - **Guarda exactamente lo escrito** (`vc.rules.save`): comentarios, líneas en blanco y espacios incluidos. Si el

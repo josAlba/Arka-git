@@ -69,6 +69,7 @@ fn icon_for(id: CommandId) -> &'static str {
         CommandId::OpenFile => "file",
         CommandId::AddRepository => "plus",
         CommandId::ShowInGraph => "filter",
+        CommandId::IgnoreRules => "eye-off",
     }
 }
 
@@ -117,6 +118,7 @@ fn execute_command(store: Store, spec: CommandSpec) {
             }
         }
         CommandId::Undo => send(store, target, RepoCommand::Undo),
+        CommandId::IgnoreRules => send(store, target, RepoCommand::IgnoreRules),
         CommandId::Optimize => {
             if let Some(repo) = require_repo(store, target) {
                 store.send_repo_command(&repo, RepoCommand::Optimize);

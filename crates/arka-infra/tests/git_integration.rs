@@ -1582,6 +1582,60 @@ async fn f_12_7_contexto_del_repositorio_para_chat_ramas_commits_y_conflictos() 
     );
 }
 
+/// #370: crear rama y worktree es una sola operación (`worktree add -b`). Si el worktree
+/// falla, git deja la rama creada: el adaptador la borra para no dejarla huérfana.
+#[tokio::test]
+async fn i370_rama_nueva_en_worktree_sin_rama_huerfana_si_falla() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, "f.txt", "1\n", "init").await;
+    let wt = GitWorktrees::new(sb.git.clone());
+    let branch_exists = |name: &'static str| {
+        let git = sb.git.clone();
+        let dir = dir.to_string();
+        async move {
+            git.exec(&dir, &git_args!["branch", "--list", name])
+                .await
+                .unwrap()
+                .trim()
+                .ends_with(name)
+        }
+    };
+
+    // Carpeta ocupada: falla y no queda la rama.
+    let occupied = sb.path("app.worktrees/ocupada");
+    std::fs::create_dir_all(&occupied).unwrap();
+    write(&occupied, "a.txt", "x\n");
+    assert!(
+        wt.add(dir, &occupied, "main", Some("feature/x"))
+            .await
+            .is_err()
+    );
+    assert!(!branch_exists("feature/x").await, "rama huérfana");
+
+    // Una rama que ya existía no se borra aunque el worktree falle.
+    sb.sh(dir, &["branch", "feature/previa"]).await;
+    assert!(
+        wt.add(dir, &occupied, "main", Some("feature/previa"))
+            .await
+            .is_err()
+    );
+    assert!(branch_exists("feature/previa").await);
+
+    // Bien: rama y worktree en una sola operación; el principal sigue en main.
+    let path = sb.path("app.worktrees/feature-x");
+    wt.add(dir, &path, "main", Some("feature/x"))
+        .await
+        .expect("rama nueva en worktree");
+    let list = wt.list(dir).await.unwrap();
+    assert_eq!(list[0].branch.as_deref(), Some("main"));
+    assert!(
+        list.iter()
+            .any(|w| w.branch.as_deref() == Some("feature/x"))
+    );
+}
+
 #[tokio::test]
 async fn worktrees_listar_crear_bloquear_borrar_y_limpiar_huerfanos() {
     let sb = Sandbox::new();

@@ -3,7 +3,54 @@
 //! Lógica pura (sin DOM) para poder probarla en nativo. Gravatar identifica una cuenta por el
 //! MD5 del email normalizado (trim + minúsculas); nunca se envía el email en claro.
 
-/// Base pública de Gravatar (la CSP de Tauri permite este origen, nada más).
+/// Solo GitHub público permite resolver el login en este dominio.
+fn github_avatar(login: &str) -> Option<String> {
+    (!login.is_empty()
+        && login.len() <= 39
+        && login
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+    .then(|| format!("https://avatars.githubusercontent.com/{login}?s=80"))
+}
+
+/// El perfil del proveedor tiene prioridad. Nunca se deduce el correo del login.
+pub fn profile_images(
+    url: &str,
+    login: &str,
+    avatar: Option<&str>,
+    email: Option<&str>,
+) -> Vec<String> {
+    let source = if url.starts_with("https://github.com/") {
+        avatar
+            .filter(|a| a.starts_with("https://avatars.githubusercontent.com/"))
+            .map(str::to_owned)
+            .or_else(|| github_avatar(login))
+    } else if url.starts_with("https://gitlab.com/") {
+        avatar
+            .filter(|a| a.starts_with("https://gitlab.com/uploads/"))
+            .map(str::to_owned)
+    } else if url.starts_with("https://bitbucket.org/") {
+        avatar
+            .filter(|a| {
+                a.starts_with(
+                    "https://avatar-management--avatars.us-west-2.prod.public.atl-paas.net/",
+                ) || a.starts_with("https://bitbucket.org/account/")
+            })
+            .map(str::to_owned)
+    } else {
+        None
+    };
+    source
+        .into_iter()
+        .chain(
+            email
+                .or_else(|| normalize_email(login).is_some().then_some(login))
+                .and_then(|e| gravatar_url(e, 80)),
+        )
+        .collect()
+}
+
+/// Base pública de Gravatar (la CSP de Tauri limita los orígenes permitidos).
 pub const GRAVATAR_BASE: &str = "https://www.gravatar.com/avatar/";
 
 /// Normaliza el email como exige Gravatar: sin espacios alrededor y en minúsculas.

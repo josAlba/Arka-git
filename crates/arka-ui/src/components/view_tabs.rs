@@ -8,7 +8,8 @@
 //! con [`fit_tabs`], que es lógica pura y probada.
 //!
 //! Todas las pestañas siguen en el mismo `tablist` (las desbordadas, con `hidden`), así que
-//! las flechas, `Inicio` y `Fin` recorren las doce como antes. El botón «Herramientas» anuncia el
+//! las flechas, `Inicio` y `Fin` recorren las doce como antes (#375: salvo las ocultas, que no
+//! se muestran ni en la barra ni en el menú). El botón «Herramientas» anuncia el
 //! menú con `aria-haspopup`/`aria-expanded`; sus elementos son `menuitemradio` y se
 //! recorren con flechas, `Inicio` y `Fin`; `Escape` lo cierra y devuelve el foco al botón.
 
@@ -21,8 +22,8 @@ use wasm_bindgen::closure::Closure;
 use crate::i18n::t;
 use crate::icons::Icon;
 use crate::repo_bars::{PRIMARY_VIEWS, VIEW_ORDER};
-use crate::store::RepoView;
-use crate::tab_strip::{TabFit, enabled_key_target, fit_tabs, menu_key_target};
+use crate::store::{RepoView, ViewContext};
+use crate::tab_strip::{TabFit, enabled_key_target, fit_shown_tabs, menu_key_target};
 
 /// Una pestaña: vista, icono y nombre. El nombre llama a `t` con la clave literal para que
 /// el test de claves huérfanas de i18n la encuentre.
@@ -93,6 +94,7 @@ fn measure_fit(
     list: &web_sys::HtmlDivElement,
     more: &web_sys::HtmlDivElement,
     active: usize,
+    shown: &[bool],
 ) -> Option<TabFit> {
     if bar.client_width() == 0 {
         return None;
@@ -107,8 +109,9 @@ fn measure_fit(
     let more_width = more.get_bounding_client_rect().width();
     let _ = classes.remove_1(MEASURING);
     let available = f64::from(bar.client_width()) - padding;
-    Some(fit_tabs(
+    Some(fit_shown_tabs(
         &widths,
+        shown,
         gap,
         available,
         more_width,
@@ -145,10 +148,15 @@ pub fn ViewTabs(
     /// Cambios pendientes: se muestran en una insignia junto a «Cambios».
     #[prop(into)]
     changes: Signal<usize>,
-    /// #288: si el repositorio tiene remotos; sin ellos, la pestaña GitHub se deshabilita.
+    /// #288 / #375: remotos (sin ellos GitHub se deshabilita), cambios (sin ellos Cambios se
+    /// oculta) y `gh` (sin él GitHub se oculta).
     #[prop(into)]
-    has_remote: Signal<bool>,
+    context: Signal<ViewContext>,
 ) -> impl IntoView {
+    let shown_tabs = move || -> Vec<bool> {
+        let ctx = context.get_untracked();
+        TABS.iter().map(|(v, ..)| !v.is_hidden(ctx)).collect()
+    };
     let bar = NodeRef::<Div>::new();
     let list = NodeRef::<Div>::new();
     let more = NodeRef::<Div>::new();
@@ -165,7 +173,8 @@ pub fn ViewTabs(
             return;
         };
         let active = view.try_get_untracked().map_or(0, index_of);
-        let Some(next) = measure_fit(&bar, &list, &more, active) else {
+        let shown = shown_tabs();
+        let Some(next) = measure_fit(&bar, &list, &more, active, &shown) else {
             return;
         };
         if fit.try_with_untracked(|f| *f != next) == Some(true) {
@@ -206,6 +215,7 @@ pub fn ViewTabs(
     Effect::new(move |_| {
         view.track();
         changes.track();
+        context.track();
         recompute();
     });
 
@@ -227,8 +237,8 @@ pub fn ViewTabs(
 
     let on_keydown = move |e: ev::KeyboardEvent| {
         let current = index_of(view.get_untracked());
-        let remote = has_remote.get_untracked();
-        let enabled: Vec<bool> = TABS.iter().map(|(v, ..)| v.is_available(remote)).collect();
+        let ctx = context.get_untracked();
+        let enabled: Vec<bool> = TABS.iter().map(|(v, ..)| v.is_enabled(ctx)).collect();
         let Some(next) = enabled_key_target(&e.key(), current, &enabled) else {
             return;
         };
@@ -250,7 +260,7 @@ pub fn ViewTabs(
     let select = move |i: usize| {
         // #288: un elemento con `aria-disabled` recibe el foco pero no se puede elegir
         // (ni con clic ni con Enter/Espacio, que en un botón disparan `click`).
-        if !TABS[i].0.is_available(has_remote.get_untracked()) {
+        if !TABS[i].0.is_enabled(context.get_untracked()) {
             return;
         }
         close_menu(false);
@@ -298,7 +308,12 @@ pub fn ViewTabs(
         }
     };
 
-    let unavailable = move |v: RepoView| !v.is_available(has_remote.get());
+    let unavailable = move |v: RepoView| {
+        let ctx = context.get();
+        !v.is_hidden(ctx) && !v.is_enabled(ctx)
+    };
+    // #375: las ocultas no están en la barra, ni en el menú, ni en el recorrido con flechas.
+    let gone = move |v: RepoView| v.is_hidden(context.get());
     let tab_title = move |v: RepoView| unavailable(v).then(|| t("repo.github_no_remote"));
     // `aria-disabled` (no `disabled`) para que siga siendo enfocable, como pide el patrón
     // ARIA: así las flechas del menú «Más» no se atascan en ella y el lector la anuncia.
@@ -331,12 +346,13 @@ pub fn ViewTabs(
                     aria-selected=move || active().to_string()
                     tabindex=move || if active() { "0" } else { "-1" }
                     class=move || if active() { "viewtab active" } else { "viewtab" }
-                    hidden=move || fit.with(|f| f.is_overflowed(i))
+                    hidden=move || gone(v) || fit.with(|f| f.is_overflowed(i))
+                    class:viewtab-gone=move || gone(v)
                     aria-disabled=move || aria_disabled(v)
                     title=move || tab_title(v)
                     aria-description=move || tab_title(v)
                     on:click=move |_| {
-                        if v.is_available(has_remote.get_untracked()) {
+                        if v.is_enabled(context.get_untracked()) {
                             view.set(v);
                         }
                     }
@@ -352,6 +368,7 @@ pub fn ViewTabs(
     let menu_entries = move || {
         fit.with(|f| f.overflow.clone())
             .into_iter()
+            .filter(|&i| !gone(TABS[i].0))
             .map(|i| {
                 let (v, icon, label) = TABS[i];
                 view! {
