@@ -16,6 +16,7 @@ use crate::components::kbd::{Kbd, detect_platform};
 use crate::components::repo_strip::RepoStrip;
 use crate::components::shortcut_help::ShortcutHelp;
 use crate::components::ui::{Avatar, Toasts};
+use crate::components::worktree_removals::{WorktreeRemovalChips, WorktreeRemovalDetail};
 use crate::format::worktree_color;
 use crate::i18n::{init_language, set_language, t, tf};
 use crate::icons::{Icon, ToneDefs};
@@ -687,6 +688,8 @@ pub fn App() -> impl IntoView {
                 }}
                 // F-40: modo del worktree (parcial / sparse).
                 <SparseModeChip />
+                // #400: borrados de worktree en segundo plano.
+                <WorktreeRemovalChips />
                 <span class="grow"></span>
                 <span class="statusbar-brand">
                     <img class="statusbar-logo" src="/logo.png" alt="" />
@@ -760,6 +763,7 @@ pub fn App() -> impl IntoView {
             <HookFailurePanel />
             // F-42: estado de la sesión, bandeja y «Salir» con confirmación.
             <BackgroundMode />
+            <WorktreeRemovalDetail />
             <Toasts />
         </div>
     }

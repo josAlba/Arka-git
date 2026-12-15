@@ -132,6 +132,9 @@ pub fn Wizard(
     #[prop(optional, into)] next_danger: Signal<bool>,
     #[prop(optional, into)] busy: Signal<bool>,
     #[prop(optional, into)] hide_footer: Signal<bool>,
+    /// #400: mientras `busy`, cierra la ventana sin interrumpir la operación (no la cancela).
+    #[prop(optional, into)]
+    on_background: Option<Callback<()>>,
     children: Children,
 ) -> impl IntoView {
     let total = steps.len();
@@ -180,6 +183,19 @@ pub fn Wizard(
                 <button class="btn ghost" on:click=move |_| on_close.run(()) disabled=move || busy.get()>
                     {move || t("common.cancel")}
                 </button>
+                {on_background.map(|run| {
+                    view! {
+                        <Show when=move || busy.get()>
+                            <button
+                                class="btn wizard-background-btn"
+                                title=move || t("worktrees.removal_background_hint")
+                                on:click=move |_| run.run(())
+                            >
+                                {move || t("worktrees.removal_background")}
+                            </button>
+                        </Show>
+                    }
+                })}
                 <div class="grow"></div>
                 <Show when=move || { step.get() > 0 }>
                     <button
