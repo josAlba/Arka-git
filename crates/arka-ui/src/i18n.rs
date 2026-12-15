@@ -5259,11 +5259,7 @@ pub const DICT: &[Entry] = &[
         "Modo del asistente",
         "Assistant mode"
     ),
-    entry!(
-        "assistant.context_hint",
-        "Responde con el contexto adjunto y la memoria del repositorio",
-        "Answers with the attached context and the repository memory"
-    ),
+    entry!("assistant.context_hint", "Contexto", "Context"),
     entry!(
         "assistant.placeholder_investigate",
         "¿Qué quieres que investigue en el repositorio?",

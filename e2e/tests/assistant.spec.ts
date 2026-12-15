@@ -236,3 +236,47 @@ test.describe('#227 · panel del asistente rediseñado', () => {
     }
   });
 });
+
+test('las pestañas conservan borradores y cerrar no elimina el historial', async ({ page }) => {
+  await openAssistant(page);
+  const input = page.locator('.assistant-input');
+  await input.fill('Qué cambios hay');
+  await input.press('Enter');
+  await expect(page.locator('.assistant-tab')).toHaveCount(1);
+  await input.fill('Borrador uno');
+  await page.locator('.assistant-new').click();
+  await expect(input).toHaveValue('');
+  await input.fill('Otra pregunta');
+  await input.press('Enter');
+  await expect(page.locator('.assistant-tab')).toHaveCount(2);
+  await page.locator('.assistant-tab .ellipsis').first().click();
+  await expect(input).toHaveValue('Borrador uno');
+  await page.locator('.assistant-tab.active .icon-btn').click();
+  await expect(page.locator('.assistant-tab')).toHaveCount(1);
+  await page.locator('.assistant-history-toggle').click();
+  await expect(page.locator('.assistant-history-load')).toHaveCount(2);
+  expect((await calls(page)).some(c => c.type === 'assistant.historyDelete')).toBe(false);
+});
+
+test('la cabecera conserva los controles y solo despliega los repos que no caben', async ({ page }) => {
+  const paths = Array.from({ length: 8 }, (_, i) => '/repos/proyecto-' + i);
+  await page.addInitScript(paths => localStorage.setItem('arka.tabs', JSON.stringify(paths)), paths);
+  await page.setViewportSize({ width: 1024, height: 640 });
+  await openAssistant(page);
+  const more = page.locator('.repo-strip-more-btn');
+  await more.click();
+  const hidden = await page.locator('.repo-strip-list .repo-tab[hidden]').count();
+  const items = page.locator('.repo-strip-item-main');
+  expect(hidden).toBeGreaterThan(0);
+  await expect(items).toHaveCount(hidden);
+  const selected = await page.locator('.repo-strip-item').first().getAttribute('title');
+  await items.first().click();
+  await expect(page.locator('.repo-strip-list .active')).toHaveAttribute('title', selected!);
+  for (const width of [1440, 1024, 2400]) {
+    await page.setViewportSize({ width, height: 640 });
+    for (const selector of ['.titlebar-search', '.topbar-actions', '.statusbar', '.repo .sidebar']) {
+      await expect(page.locator(selector).first()).toBeInViewport({ ratio: 0.99 });
+    }
+  }
+  await expect(more).toBeHidden();
+});
