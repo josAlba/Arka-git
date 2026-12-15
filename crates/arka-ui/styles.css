@@ -19877,3 +19877,41 @@ mark.search-hit {
   .worktree-row { padding-inline: 8px; }
   .worktree-row .worktab-main { position: absolute; clip-path: inset(50%); }
 }
+
+/* Las tres acciones de la cabecera comparten el área de clic y el centro del SVG. */
+.topbar-actions .notif-wrap { display: flex; }
+.topbar-actions .notif-wrap > .icon-btn,
+.topbar-actions > .tab {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  flex: none;
+}
+.topbar-actions .notif-wrap > .icon-btn .icon,
+.topbar-actions > .tab .icon { width: 17px; height: 17px; }
+.topbar-actions .profile-btn { height: 32px; }
+.notification-center .popover {
+  max-width: calc(100vw - 120px);
+  max-height: min(360px, 100dvh - 60px);
+}
+
+.sidebar .side-error {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  margin: 6px 8px 12px;
+  padding: 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in srgb, var(--danger) 24%, transparent);
+  background: color-mix(in srgb, var(--danger) 6%, var(--bg-1));
+  color: var(--fg-1);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.sidebar .side-error > .icon { color: var(--danger); margin-top: 2px; font-size: 15px; }
+.sidebar .git-missing strong { color: var(--fg-0); font-size: var(--font-sm); }
+.sidebar .git-missing p { margin: 3px 0 8px; }
+.sidebar .git-missing .btn { gap: 6px; }

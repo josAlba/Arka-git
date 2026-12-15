@@ -682,6 +682,9 @@ pub fn StashesSection(
                     }
                         .into_any())
                 } else if let Some(e) = stashes.error.get() {
+                    if e.code == "git.not-installed" {
+                        return None;
+                    }
                     Some(view! {
                         <div class="side-error" role="alert">
                             <Icon name="warn" /> " " {e.message}
@@ -1151,7 +1154,7 @@ pub fn TagsSection(
     query: Option<Signal<String>>,
 ) -> impl IntoView {
     let path = repo;
-    let open = RwSignal::new(true);
+    let open = RwSignal::new(false);
     let query = query.unwrap_or_else(|| Signal::derive(String::new));
     let searching = move || !query.with(|q| q.trim().is_empty());
     let create_open = RwSignal::new(false);
@@ -1275,7 +1278,7 @@ pub fn TagsSection(
                 <Icon name="plus" />
             </button>
         </div>
-        {move || published_tags.error.get().map(|e| view! { <div class="side-error" role="alert">{e.message}</div> })}
+        {move || published_tags.error.get().filter(|e| e.code != "git.not-installed" || !tags.error.with(|err| err.as_ref().is_some_and(|err| err.code == e.code))).map(|e| view! { <div class="side-error" role="alert"><Icon name="warn" /> {e.message}</div> })}
         <Show when=move || open.get() || searching() fallback=|| ()>
             {move || {
                 if tags.loading.get() && tags.data.with(Option::is_none) {
@@ -1286,6 +1289,9 @@ pub fn TagsSection(
                     }
                         .into_any()
                 } else if let Some(e) = tags.error.get() {
+                    if e.code == "git.not-installed" {
+                        return ().into_any();
+                    }
                     view! {
                         <div class="side-error" role="alert">
                             <Icon name="warn" /> " " {e.message}

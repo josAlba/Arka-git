@@ -65,6 +65,7 @@ test.describe('F-31 E2E · Verificación de firmas', () => {
     await openMainRepo(page);
 
     // #270: la firma es hermana del botón de la fila, no hija (no se anidan controles).
+    await page.locator('.sidebar .side-section-toggle').filter({ hasText: 'Tags' }).click();
     const tag = page.locator('.tag-row', { hasText: 'v0.5.0' });
     await expect(tag.locator('.sig-badge.sig-verified')).toBeVisible();
     await tag.locator('.sig-badge').click();

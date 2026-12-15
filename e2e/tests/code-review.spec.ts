@@ -211,6 +211,7 @@ test.describe('F-33 E2E · Revisión de código', () => {
   test('F-33.1 «Revisar rama» desde la barra lateral no ofrece publicar', async ({ page }) => {
     await gotoProjects(page);
     await openMainRepo(page);
+    await page.locator('.sidebar .side-section-toggle').filter({ hasText: 'Remoto' }).click();
     const remoteGroup = page.locator('.sidebar .remote-group', {
       has: page.locator('.remote-name', { hasText: /^origin$/ }),
     });
