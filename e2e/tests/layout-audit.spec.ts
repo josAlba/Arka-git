@@ -71,6 +71,7 @@ for (const theme of THEMES) {
       test('Tags de la barra lateral: el nombre se ve y la fila es un botón (#270)', async ({ page }) => {
         await gotoProjects(page, { fixtures: { settings: { ...settings, theme } } });
         await openMainRepo(page);
+        await page.locator('.sidebar .side-section-toggle').filter({ hasText: 'Tags' }).click();
         const row = page.locator('.sidebar .side-item.tag', { hasText: 'v0.5.0' });
         await expect(row).toBeVisible();
         await expect(row).toHaveJSProperty('tagName', 'BUTTON');

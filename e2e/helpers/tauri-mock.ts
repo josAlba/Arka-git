@@ -31,6 +31,8 @@ export async function installTauriMock(
       type HistoryRow = Record<string, unknown> & { hash: string; parents: string[]; summary: string };
       let historyState = [...((data.history as { rows: HistoryRow[] }).rows)];
       const unknown: string[] = [];
+      const chats = new Map<string, Record<string, any>>();
+      let nextChat = 0;
       let forgeAccounts = [...(data.forgeAccounts as Array<Record<string, unknown>>)];
       let sshConnections = [...(data.sshConnections as Array<Record<string, unknown>>)];
       let sshRepos = [...(data.sshRepositories as Array<Record<string, unknown>>)];
@@ -414,17 +416,26 @@ export async function installTauriMock(
           case 'assistant.prompts':
             return data.chatPrompts;
           case 'assistant.history':
-            return data.chatHistory;
-          case 'assistant.historySave':
-            return {
-              id: 'conv-e2e',
-              repo: payload.repo,
-              title: 'Conversación E2E',
+            return [...data.chatHistory, ...Array.from(chats.values(), (c) => ({
+              ...c, messageCount: c.messages.length, attachmentCount: c.attachments.length,
+            }))];
+          case 'assistant.historyGet':
+            return chats.get(String(payload.id)) ?? null;
+          case 'assistant.historyDelete':
+            chats.delete(String(payload.id));
+            return null;
+          case 'assistant.historySave': {
+            const id = String(payload.id ?? `conv-${++nextChat}`);
+            const chat = {
+              id, repo: payload.repo, title: payload.title ?? `Conversación ${nextChat}`,
               createdAt: '2026-12-09T10:00:00Z',
               updatedAt: '2026-12-09T10:00:00Z',
               messages: payload.messages,
               attachments: payload.attachments ?? [],
             };
+            chats.set(id, chat);
+            return chat;
+          }
           case 'assistant.chatPreview':
             return {
               characters: String(payload.text ?? '').length,

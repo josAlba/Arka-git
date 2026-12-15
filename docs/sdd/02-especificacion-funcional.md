@@ -628,7 +628,10 @@ Escenario: Generar título y descripción
   `{{commits}}`), incluidos de serie ("Revisa este diff", "Escribe tests para…", "Resume la rama") y editables.
 - **F-12.9** Las respuestas con bloques de comandos git muestran "Ejecutar paso a paso" (nunca ejecución directa) y
   las que proponen mensaje de commit/PR, "Usar como mensaje".
-- **F-12.10** Historial de conversaciones por repositorio (local), borrable.
+- **F-12.10** Historial local de conversaciones por repositorio. La barra izquierda se puede ocultar en el panel
+  y en la ventana independiente. Las conversaciones abiertas se muestran en pestañas. Al cambiar de pestaña
+  se conservan el borrador, los adjuntos, el modo y el último plan durante la sesión. Cerrar una pestaña conserva
+  la conversación guardada. Para borrarla se usa la papelera del historial.
 - **F-12.6** Responder en streaming (texto aparece progresivamente) y poder cancelar.
 ```gherkin
 Escenario: Generar commit sin proveedor configurado

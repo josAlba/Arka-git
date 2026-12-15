@@ -4,6 +4,27 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-15
+
+### Cambiado
+
+- **Asistente rediseñado** (#392, #401): la ventana independiente y el panel derecho comparten un hilo sin bocadillos,
+  con acciones bajo cada respuesta. El historial se abre a la izquierda y las conversaciones abiertas tienen pestañas que
+  conservan borradores, adjuntos, modo y plan. Contexto, Investigar y Plan muestran su nombre al pasar el ratón, el anillo
+  de contexto indica el porcentaje y el consumo de tokens, y «Pensando» muestra la actividad actual. Los hallazgos se
+  agrupan por categoría.
+- Los paneles se ajustan al tamaño de la ventana: el área central se mantiene entre las columnas y el pie, la barra de
+  Git pasa a dos filas hasta 800 px y el asistente ocupa el ancho disponible hasta 680 px.
+- Terminal, Notificaciones y Ajustes comparten un área de clic de 32 × 32 px; la campana se cierra al pulsar fuera o con
+  Escape. Remoto y Tags aparecen plegados y la búsqueda los abre cuando hay coincidencias.
+
+### Corregido
+
+- El logo plegado y los iconos de Inicio comparten el mismo eje, y la fila del reflog cabe en 1024 px sin desbordarse.
+- El aviso de la barra lateral usa la escala tipográfica del diseño.
+- Test de `git_robustez` inestable en Windows: se ejecutan de uno en uno para que un git de otro test no se confunda con
+  un proceso vivo en el repositorio.
+
 ## [0.20.0] - 2026-12-14
 
 ### Añadido

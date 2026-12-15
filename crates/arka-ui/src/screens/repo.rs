@@ -484,7 +484,14 @@ fn Sidebar(
     let new_from = RwSignal::new(None::<String>);
     let del = RwSignal::new(None::<BranchDto>);
     let open_local = RwSignal::new(true);
-    let open_remote = RwSignal::new(true);
+    let open_remote = RwSignal::new(false);
+    // Stashes y tags consultan Git aunque sus secciones estén plegadas.
+    let git_missing = Memo::new(move |_| {
+        [stashes.error.get(), tags.error.get()]
+            .into_iter()
+            .flatten()
+            .any(|err| err.code == "git.not-installed")
+    });
     let branch_colors = store.repo(&repo).branch_colors;
     // #382 / #390: carpetas plegadas de los árboles de ramas (locales y de cada remoto, con
     // claves de `fold_key` para que el plegado no se comparta entre ámbitos).
@@ -1249,6 +1256,18 @@ fn Sidebar(
             <p class="sr-only side-drag-status" role="status" aria-live="polite">
                 {move || if drag_src.get().is_some() { drag_status.get() } else { String::new() }}
             </p>
+            {move || git_missing.get().then(|| view! {
+                <div class="side-error git-missing" role="alert">
+                    <Icon name="warn" />
+                    <div>
+                        <strong>{move || t("settings.git_missing")}</strong>
+                        <p>{move || t("settings.git_missing_help")}</p>
+                        <button class="btn sm" on:click=move |_| store.set_active(crate::store::Active::Settings)>
+                            <Icon name="gear" /> {move || t("app.settings")}
+                        </button>
+                    </div>
+                </div>
+            })}
             <StashesSection
                 repo=active_repo
                 stashes=stashes
@@ -1304,7 +1323,7 @@ fn Sidebar(
                     on:click=move |_| open_remote.update(|o| *o = !*o)
                 >
                     <span class="icon chevron">
-                        {move || if open_remote.get() {
+                        {move || if open_remote.get() || searching() {
                             view! { <Icon name="chevron-down" /> }.into_any()
                         } else {
                             view! { <Icon name="chevron-right" /> }.into_any()
@@ -1320,7 +1339,10 @@ fn Sidebar(
                     class="btn ghost sm sec-action"
                     aria-label=move || t("repo.remote_add")
                     title=move || t("repo.remote_add_hint")
-                    on:click=move |_| add_remote.set(true)
+                    on:click=move |_| {
+                        open_remote.set(true);
+                        add_remote.set(true);
+                    }
                 >
                     <Icon name="plus" />
                 </button>
@@ -1329,6 +1351,7 @@ fn Sidebar(
                 <RemoteManager
                     repo=current()
                     remotes=Signal::derive(move || branches.get().map(|b| b.remotes))
+                    git_missing=git_missing
                     add_open=add_remote
                     branches_of=branches_of
                     shows=remotes_shown

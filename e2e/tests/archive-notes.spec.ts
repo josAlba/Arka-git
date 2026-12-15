@@ -103,6 +103,7 @@ test.describe('F-38 E2E · Archivar y notas de commit', () => {
     await openMainRepo(page);
 
     // Menú contextual del tag.
+    await page.locator('.sidebar .side-section-toggle').filter({ hasText: 'Tags' }).click();
     await page.locator('.sidebar .side-item.tag', { hasText: 'v0.5.0' }).click({ button: 'right' });
     await page
       .getByRole('menu', { name: 'Acciones del tag v0.5.0' })

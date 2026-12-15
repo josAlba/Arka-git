@@ -67,6 +67,7 @@ test.describe('#369 E2E · Arrastrar una rama sobre otra', () => {
   test('una remota no es destino de rebase y soltar sobre la misma rama no hace nada', async ({
     page,
   }) => {
+    await page.locator('.sidebar .side-section-toggle').filter({ hasText: 'Remoto' }).click();
     await branchButton(page, 'develop').dragTo(branchButton(page, 'origin/main'));
     const menu = page.locator('.pair-menu');
     await expect(menu.locator('.pair-rebase')).toBeDisabled();
