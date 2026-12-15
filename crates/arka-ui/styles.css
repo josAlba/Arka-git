@@ -19911,7 +19911,7 @@ mark.search-hit {
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
-.sidebar .side-error > .icon { color: var(--danger); margin-top: 2px; font-size: 15px; }
+.sidebar .side-error > .icon { color: var(--danger); margin-top: 2px; font-size: var(--font-lg); }
 .sidebar .git-missing strong { color: var(--fg-0); font-size: var(--font-sm); }
 .sidebar .git-missing p { margin: 3px 0 8px; }
 .sidebar .git-missing .btn { gap: 6px; }
