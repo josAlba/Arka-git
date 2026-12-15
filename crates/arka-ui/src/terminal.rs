@@ -261,8 +261,11 @@ pub fn resize_event(event: &web_sys::Event) -> Option<(String, u16, u16)> {
 /// F-18.6: cierra todas las terminales de un worktree antes de borrarlo.
 /// Espera a que el backend haya matado los PTY para que la carpeta quede libre.
 /// Devuelve cuántas pestañas se han cerrado.
-pub async fn close_worktree(repo: &str, worktree: &str) -> usize {
-    let store = crate::store::Store::get();
+///
+/// #400: recibe el `Store` en vez de buscarlo en el contexto: se llama desde tareas
+/// `spawn_local`, que no tienen owner reactivo, y `Store::get()` hacía panic (la app se
+/// quedaba con el spinner para siempre y git nunca llegaba a ejecutarse).
+pub async fn close_worktree(store: crate::store::Store, repo: &str, worktree: &str) -> usize {
     let tabs = store
         .terminals(repo)
         .get_untracked()

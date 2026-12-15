@@ -37,7 +37,7 @@ pub fn start_removal(store: Store, msg: RemoveWorktree, name: String) -> Option<
     spawn(async move {
         // F-18.6: espera a que el backend mate los PTY; si no, Windows puede negar el borrado
         // de la carpeta del worktree porque un shell sigue usándola.
-        terminal::close_worktree(&repo, &path).await;
+        terminal::close_worktree(store, &repo, &path).await;
         let (fut, _cancel) = stream(msg, move |chunk| {
             store
                 .worktree_removals

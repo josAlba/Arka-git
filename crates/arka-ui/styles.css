@@ -19926,7 +19926,7 @@ mark.search-hit {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  max-width: 360px;
+  max-width: min(560px, 50vw);
   padding: 1px 8px 2px;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--removal-from) 45%, var(--border));
@@ -19964,13 +19964,17 @@ mark.search-hit {
   animation: none;
 }
 .statusbar-removal-name {
+  flex: 0 1 auto;
   min-width: 0;
+  max-width: 260px;
   overflow: hidden;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .statusbar-removal-phase {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   color: var(--fg-1);
   text-overflow: ellipsis;
