@@ -342,6 +342,9 @@ select {
 /* ───────── App shell ───────── */
 .app {
   display: grid;
+  /* #396: la columna nunca crece con el contenido (pestañas, barra de herramientas): sin
+     esto la app entera, barra superior y footer incluidos, se salía por la derecha. */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 40px 1fr 26px;
   height: 100%;
 }
