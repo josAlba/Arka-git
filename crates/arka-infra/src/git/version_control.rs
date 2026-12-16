@@ -83,6 +83,19 @@ fn outside(p: &str) -> DomainError {
     )
 }
 
+/// Lo que `git clean` no ha borrado: repositorios o worktrees anidados.
+fn nested_repos_left(paths: &[&str]) -> DomainError {
+    DomainError::new(
+        "vc.discard-nested-repo",
+        format!(
+            "Se ha descartado el resto, pero estas carpetas son repositorios o worktrees de git \
+             anidados y Arka no las borra: {}. Elimínalas a mano (o con «Eliminar worktree») o \
+             añádelas al .gitignore.",
+            paths.join(", ")
+        ),
+    )
+}
+
 fn lines(s: &str) -> impl Iterator<Item = &str> {
     s.lines().filter(|l| !l.is_empty())
 }
@@ -603,8 +616,25 @@ impl WorkingTreeGateway for GitWorkingTree {
         }
         if !untracked_paths.is_empty() {
             let mut a = git_args!["clean", "-f", "-d", "-q", "--"];
-            a.extend(untracked_paths);
+            a.extend(untracked_paths.iter().cloned());
             self.git.exec(repo, &a).await?;
+            // `git clean -f -d` salta sin avisar los repositorios y worktrees anidados (borrarlos
+            // exige `-ff` y es irreversible): se dejan donde están y se avisa en vez de fingir éxito.
+            let mut a = git_args![
+                "ls-files",
+                "-z",
+                "--others",
+                "--exclude-standard",
+                "--directory",
+                "--no-empty-directory",
+                "--"
+            ];
+            a.extend(untracked_paths);
+            let left = self.git.exec(repo, &a).await?;
+            let left: Vec<&str> = left.split('\0').filter(|x| !x.is_empty()).collect();
+            if !left.is_empty() {
+                return Err(nested_repos_left(&left));
+            }
         }
         Ok(())
     }
