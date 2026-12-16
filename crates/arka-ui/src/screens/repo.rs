@@ -2751,6 +2751,9 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                         RepoView::Memory => {
                             view! { <RepoMemoryView repo=current() /> }.into_any()
                         }
+                        RepoView::Engram => {
+                            view! { <super::engram::RepoEngramView repo=current() /> }.into_any()
+                        }
                         RepoView::Health => {
                             view! { <RepoHealthView repo=current() request_repo=base.get_value() on_changed=reload /> }.into_any()
                         }

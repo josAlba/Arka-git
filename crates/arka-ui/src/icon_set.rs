@@ -52,6 +52,7 @@ pub const ICONS: &[(&str, &str)] = &[
     ("shield-x", include_str!("icons/shield-x.svg")),
     ("clock", include_str!("icons/clock.svg")),
     ("memory", include_str!("icons/memory.svg")),
+    ("brain-circuit", include_str!("icons/brain-circuit.svg")),
     ("pull-request", include_str!("icons/pull-request.svg")),
     ("external", include_str!("icons/external.svg")),
     ("expand", include_str!("icons/expand.svg")),

@@ -5,6 +5,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use arka_contract::*;
+use arka_core::agent_memory::application as agent_memory;
 use arka_core::assistant::application::{self as assistant, AiProviderRegistry};
 use arka_core::assistant::domain::{AiSettingsState, ChatHistoryState, PromptLibrary};
 use arka_core::audit::application as audit;
@@ -261,6 +262,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let memory_history = Arc::new(GitHistorySource::new(git.clone()));
     let memory_enricher = Arc::new(EngramEnricher::from_env());
     let lazy_mcp = Arc::new(LazyMcp::new(data_dir.to_path_buf()));
+    let tool_probe = Arc::new(arka_infra::SystemToolProbe);
+    let engram = Arc::new(arka_infra::EngramHttp::from_env());
     let memory_service = Arc::new(
         MemoryService::new(
             memory_store.clone(),
@@ -332,6 +335,18 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<SystemVolumes, _>(system::VolumesQueryHandler::new(Arc::new(
             SystemVolumesProbe,
         )))
+        // F-43: software de terceros (detección e instalación sin shell).
+        .register::<ThirdPartyTools, _>(system::ThirdPartyToolsHandler::new(tool_probe.clone()))
+        .register::<InstallThirdPartyTool, _>(system::InstallThirdPartyToolHandler::new(
+            tool_probe,
+            Arc::new(arka_infra::ProcessToolInstaller),
+        ))
+        // F-44.1: memoria de agentes en Engram (API HTTP local).
+        .register::<EngramStatus, _>(agent_memory::EngramStatusHandler::new(engram.clone()))
+        .register::<EngramObservations, _>(agent_memory::EngramObservationsHandler::new(
+            engram.clone(),
+        ))
+        .register::<EngramStart, _>(agent_memory::EngramStartHandler::new(engram))
         // Auditoría de comandos (F-15)
         .register::<AuditLogEntries, _>(audit::AuditLogQueryHandler::new(audit_log.clone()))
         .register::<ClearAuditLog, _>(audit::ClearAuditLogHandler::new(audit_log))
@@ -1058,7 +1073,11 @@ impl LazyMcp {
         let facade = self.facade.get().cloned().ok_or_else(|| {
             arka_core::shared::DomainError::new("mcp.not-ready", "MCP aún no está listo")
         })?;
-        let server = Arc::new(McpServer::new(facade, self.data_dir.clone()));
+        // F-44.2: las herramientas `mem_*` de Engram viajan con el MCP de Arka.
+        let server = Arc::new(
+            McpServer::new(facade, self.data_dir.clone())
+                .with_engram(Arc::new(arka_infra::EngramMcpBridge::default())),
+        );
         *self.server.lock().unwrap_or_else(|e| e.into_inner()) = Some(server.clone());
         Ok(server)
     }

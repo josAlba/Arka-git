@@ -36,6 +36,8 @@ enum Section {
     /// F-39: configuración de git y herramientas externas.
     GitConfig,
     Signatures,
+    /// F-43: software de terceros (git, gh, engram).
+    ThirdParty,
     /// F-25.5: operaciones avanzadas (limpieza del reflog).
     Advanced,
 }
@@ -1934,6 +1936,7 @@ pub fn Settings() -> impl IntoView {
                 "ssh-keys" => Section::SshKeys,
                 "git-config" => Section::GitConfig,
                 "signatures" => Section::Signatures,
+                "third-party" => Section::ThirdParty,
                 "advanced" => Section::Advanced,
                 _ => Section::General,
             });
@@ -1949,6 +1952,7 @@ pub fn Settings() -> impl IntoView {
         (Section::SshKeys, "key"),
         (Section::GitConfig, "file-text"),
         (Section::Signatures, "shield-check"),
+        (Section::ThirdParty, "package"),
         (Section::Advanced, "warn"),
     ];
     view! {
@@ -1974,6 +1978,7 @@ pub fn Settings() -> impl IntoView {
                                     Section::SshKeys => t("settings.ssh_keys_section"),
                                     Section::GitConfig => t("settings.git_config_section"),
                                     Section::Signatures => t("settings.signatures"),
+                                    Section::ThirdParty => t("settings.third_party"),
                                     Section::Advanced => t("settings.advanced"),
                                 }}
                             </button>
@@ -1993,6 +1998,9 @@ pub fn Settings() -> impl IntoView {
                     Section::SshKeys => view! { <SshKeysSection /> }.into_any(),
                     Section::GitConfig => view! { <GitConfigSection /> }.into_any(),
                     Section::Signatures => view! { <SignaturesSection /> }.into_any(),
+                    Section::ThirdParty => {
+                        view! { <super::third_party::ThirdPartySection /> }.into_any()
+                    }
                     Section::Advanced => view! { <AdvancedSection /> }.into_any(),
                 }}
                 </div>

@@ -1786,7 +1786,141 @@ export const sparseMonorepo = {
   topLevel: ['apps', 'docs', 'libs'],
 } as Record<string, unknown>;
 
+/** F-43: software de terceros (Linux con brew y sin go). */
+export const thirdPartyTools = [
+  {
+    id: 'git',
+    name: 'Git',
+    purpose: 'Motor de todas las operaciones de control de versiones.',
+    required: true,
+    installed: true,
+    version: '2.47.1',
+    path: '/usr/bin/git',
+    docsUrl: 'https://git-scm.com/downloads',
+    installMethods: [
+      { id: 'apt', label: 'APT (Debian/Ubuntu)', command: 'sudo apt install git', automatic: false },
+      { id: 'brew', label: 'Homebrew', command: 'brew install git', automatic: true },
+    ],
+  },
+  {
+    id: 'gh',
+    name: 'GitHub CLI (gh)',
+    purpose: 'Pull requests, issues, Actions y repositorios de GitHub.',
+    required: false,
+    installed: true,
+    version: '2.63.2',
+    path: '/usr/bin/gh',
+    docsUrl: 'https://cli.github.com',
+    installMethods: [
+      { id: 'brew', label: 'Homebrew', command: 'brew install gh', automatic: true },
+    ],
+  },
+  {
+    id: 'engram',
+    name: 'Engram',
+    purpose:
+      'Memoria persistente para agentes de IA: la vista Herramientas → Engram y las herramientas mem_* del MCP de Arka.',
+    required: false,
+    installed: false,
+    docsUrl: 'https://github.com/Gentleman-Programming/engram/blob/main/docs/INSTALLATION.md',
+    installMethods: [
+      {
+        id: 'brew',
+        label: 'Homebrew',
+        command: 'brew install gentleman-programming/tap/engram',
+        automatic: true,
+      },
+      {
+        id: 'go',
+        label: 'Go (go install)',
+        command: 'go install github.com/Gentleman-Programming/engram/v3/cmd/engram@latest',
+        automatic: false,
+      },
+    ],
+  },
+];
+
+/** F-44.1: Engram en marcha con observaciones del proyecto `arka-git`. */
+export const engramStatus = {
+  installed: true,
+  running: true,
+  version: '3.7.2',
+  endpoint: 'http://127.0.0.1:7437',
+  project: 'arka-git',
+};
+
+export const engramObservations = [
+  {
+    id: 111,
+    kind: 'decision',
+    title: 'Instalar herramientas sin shell',
+    content:
+      '**What**: El instalador de Software de terceros ejecuta `brew`/`go`/`winget` como programa con argumentos en array.\n\n**Why**: La constitución prohíbe pasar por un shell y los métodos con `sudo` nunca se ejecutan desde la app.\n\n**Where**: `crates/arka-infra/src/third_party.rs`; catálogo en `crates/arka-core/src/system/domain/third_party.rs`.\n\n**Learned**: Una app lanzada desde Finder hereda un `PATH` mínimo: hay que anteponer la carpeta del instalador.',
+    project: 'arka-git',
+    scope: 'project',
+    topicKey: 'architecture/third-party-install',
+    revisionCount: 2,
+    createdAt: '2026-12-15 15:19:00',
+  },
+  {
+    id: 110,
+    kind: 'bugfix',
+    title: 'Engram omite isError en las respuestas correctas',
+    content:
+      '**What**: `mem_save` devuelve `content` sin `isError` cuando va bien.\n\n**Why**: El puente MCP no debe tratar la ausencia como error.\n\n**Where**: `EngramMcpBridge::call`.',
+    project: 'arka-git',
+    scope: 'project',
+    revisionCount: 1,
+    createdAt: '2026-12-15 12:17:00',
+  },
+  {
+    id: 108,
+    kind: 'discovery',
+    title: 'engram mcp responde a un lote por stdin',
+    content:
+      '**What**: `initialize` + `tools/call` en stdin y EOF: Engram responde y termina.\n\n**Learned**: No hace falta mantener un proceso vivo por cliente.',
+    project: 'arka-git',
+    scope: 'project',
+    topicKey: 'discovery/engram-stdio-batch',
+    revisionCount: 1,
+    createdAt: '2026-12-14 18:02:00',
+  },
+  {
+    id: 104,
+    kind: 'pattern',
+    title: 'Vistas de Herramientas con ViewHeader',
+    content: '**What**: Cabecera común con un único «Recargar» y chip de estado.',
+    project: 'arka-git',
+    scope: 'project',
+    revisionCount: 1,
+    createdAt: '2026-12-12 09:41:00',
+  },
+  {
+    id: 99,
+    kind: 'session_summary',
+    title: 'Session summary: arka-git',
+    content: '## Goal\nIntegrar Engram en Arka.\n\n## Accomplished\n- Vista Engram\n- Software de terceros',
+    project: 'arka-git',
+    scope: 'project',
+    revisionCount: 1,
+    createdAt: '2026-12-11 20:30:00',
+  },
+  {
+    id: 42,
+    kind: 'decision',
+    title: 'Releases con GitFlow',
+    content: '**What**: Ramas `release/*` desde `develop`.',
+    project: 'otro-proyecto',
+    scope: 'project',
+    revisionCount: 1,
+    createdAt: '2026-11-02 10:00:00',
+  },
+];
+
 export const fixtures = {
+  thirdPartyTools,
+  engramStatus,
+  engramObservations,
   recents,
   snapshots,
   history: {
