@@ -704,6 +704,41 @@ async fn descartar_cambios_y_unstage() {
     assert_eq!(e.code, "vc.path-outside-repo");
 }
 
+/// Un worktree o repositorio anidado sin seguimiento no se borra (`git clean -f -d` lo salta):
+/// el resto se descarta y el error lo dice en vez de dar por hecho que todo se ha descartado.
+#[tokio::test]
+async fn descartar_no_finge_exito_con_repositorios_anidados() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, "f.txt", "1\n", "init").await;
+    sb.sh(dir, &["worktree", "add", "-q", "anidado", "-b", "otra"])
+        .await;
+    write(dir, "f.txt", "2\n");
+    write(dir, "nuevo.txt", "x\n");
+    let wt = GitWorkingTree::new(sb.git.clone());
+
+    let e = wt
+        .discard(
+            dir,
+            &["f.txt".into(), "nuevo.txt".into(), "anidado/".into()],
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, "vc.discard-nested-repo");
+    assert!(e.message.contains("anidado/"), "{}", e.message);
+
+    assert_eq!(
+        std::fs::read_to_string(sb.dir.join("f.txt")).unwrap(),
+        "1\n"
+    );
+    assert!(!sb.dir.join("nuevo.txt").exists());
+    assert!(
+        sb.dir.join("anidado").join(".git").exists(),
+        "el worktree sigue intacto"
+    );
+}
+
 /// Construye y aplica un patch parcial contra el adaptador real de git.
 async fn apply_partial(
     wt: &GitWorkingTree,
@@ -2042,6 +2077,17 @@ async fn f_17_4_estado_y_ejecucion_del_mantenimiento() {
     assert!(status.supported, "git moderno soporta maintenance");
     assert!(!status.enabled, "el sandbox no registra el repo");
     assert!(status.tasks.is_empty(), "{status:?}");
+
+    // Con claves `maintenance.*` en la configuración, `git config --get-regexp` sale con 0.
+    sb.sh(repo, &["config", "maintenance.auto", "false"]).await;
+    sb.sh(repo, &["config", "maintenance.gc.schedule", "weekly"])
+        .await;
+    let configured = maintenance
+        .maintenance_status(repo)
+        .await
+        .expect("maintenance status con configuración");
+    assert!(!configured.enabled);
+    assert_eq!(configured.tasks.len(), 1, "{configured:?}");
 
     let progress = Arc::new(Mutex::new(Vec::<String>::new()));
     let p = progress.clone();

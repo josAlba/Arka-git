@@ -199,8 +199,9 @@ impl RepositoryMaintenance for GitRepositoryMaintenance {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| repo.to_string());
+        // `--get-regexp` sale con 1 si no hay ninguna clave `maintenance.*` y con 0 si las hay.
         let opts = GitOptions {
-            ok_codes: Some(vec![1]),
+            ok_codes: Some(vec![0, 1]),
             ..Default::default()
         };
         let config = self
