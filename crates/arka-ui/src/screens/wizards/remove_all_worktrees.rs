@@ -63,7 +63,7 @@ pub fn RemoveAllWorktreesWizard(
             // F-18.6: cerrar antes sus terminales; un shell abierto bloquea el borrado en Windows.
             // Solo las de `targets` (filtrados con `skip_reason`): los omitidos conservan las suyas.
             for wt in &targets {
-                terminal::close_worktree(&repo, wt).await;
+                terminal::close_worktree(store, &repo, wt).await;
             }
             let msg = RemoveAllWorktrees {
                 repo: repo.clone(),

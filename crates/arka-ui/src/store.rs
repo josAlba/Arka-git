@@ -454,6 +454,12 @@ pub struct Store {
     pub hidden_to_tray: RwSignal<bool>,
     /// F-42.3: «Salir» pedido con N operaciones en curso: diálogo de confirmación.
     pub quit_confirm: RwSignal<Option<u32>>,
+    /// #400: borrados de worktree en curso o recién terminados (wizard y footer).
+    pub worktree_removals: RwSignal<crate::worktree_removal::Removals>,
+    /// #400: reloj común (ms) de los cronómetros de borrado.
+    pub removal_now: RwSignal<f64>,
+    /// #400: borrado cuyo detalle se ha reabierto desde el footer.
+    pub removal_detail: RwSignal<Option<u64>>,
     /// F-19.5: se incrementa para pedir un refresco de los snapshots visibles.
     project_tick: RwSignal<u32>,
     repos: StoredValue<HashMap<String, RepoArc>>,
@@ -595,6 +601,9 @@ impl Store {
             hook_failure: RwSignal::new(None),
             hidden_to_tray: RwSignal::new(false),
             quit_confirm: RwSignal::new(None),
+            worktree_removals: RwSignal::new(Default::default()),
+            removal_now: RwSignal::new(js_sys::Date::now()),
+            removal_detail: RwSignal::new(None),
             project_tick: RwSignal::new(0),
             repos: StoredValue::new(repos),
             snapshots: StoredValue::new(HashMap::new()),

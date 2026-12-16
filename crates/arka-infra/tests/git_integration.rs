@@ -2054,3 +2054,118 @@ async fn f_17_4_estado_y_ejecucion_del_mantenimiento() {
         .await
         .expect("maintenance run");
 }
+
+/// Carpetas `.arka-trash-*` que quedan junto a `dir` (borrado diferido de #400).
+fn trash_beside(dir: &str) -> Vec<String> {
+    let parent = Path::new(dir).parent().expect("parent");
+    std::fs::read_dir(parent)
+        .map(|entries| {
+            entries
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n.starts_with(".arka-trash-"))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// #400: con miles de archivos ignorados (`node_modules/`, `target/`) `git worktree remove`
+/// los borra uno a uno y la app parecía colgada. El worktree desaparece al instante (se aparta
+/// la carpeta con un rename) y los archivos se borran después, sin bloquear la operación.
+#[tokio::test]
+async fn i400_eliminar_worktree_pesado_es_inmediato_y_limpia_la_carpeta_despues() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, ".gitignore", "node_modules/\n", "init")
+        .await;
+    let wt = GitWorktrees::new(sb.git.clone());
+    let path = sb.path("app.worktrees/pesado");
+    wt.add(dir, &path, "main", Some("feature/pesado"))
+        .await
+        .expect("add");
+    for i in 0..50 {
+        let d = Path::new(&path).join(format!("node_modules/pkg{i}"));
+        std::fs::create_dir_all(&d).unwrap();
+        for j in 0..20 {
+            std::fs::write(d.join(format!("f{j}.js")), "x").unwrap();
+        }
+    }
+
+    wt.remove(dir, &path, false).await.expect("remove limpio");
+
+    assert!(!Path::new(&path).exists(), "la ruta queda libre al volver");
+    assert!(
+        wt.list(dir)
+            .await
+            .unwrap()
+            .iter()
+            .all(|w| Path::new(&w.path) != Path::new(&path))
+    );
+    // El borrado diferido termina y no deja basura junto al worktree.
+    for _ in 0..100 {
+        if trash_beside(&path).is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(trash_beside(&path), Vec::<String>::new());
+    // La ruta se puede reutilizar enseguida.
+    wt.add(dir, &path, "main", Some("feature/reuso"))
+        .await
+        .expect("reusar ruta");
+}
+
+/// #400: el atajo no se salta las reglas de git: un worktree bloqueado no se elimina y su
+/// carpeta vuelve a su sitio intacta.
+#[tokio::test]
+async fn i400_si_git_rechaza_el_borrado_la_carpeta_vuelve_intacta() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, "f.txt", "1\n", "init").await;
+    let wt = GitWorktrees::new(sb.git.clone());
+    let path = sb.path("app.worktrees/bloqueado");
+    wt.add(dir, &path, "main", Some("feature/b"))
+        .await
+        .expect("add");
+    write(&path, "notas.txt", "importante\n");
+    wt.lock(dir, &path, Some("no tocar")).await.expect("lock");
+
+    assert!(wt.remove(dir, &path, true).await.is_err());
+
+    assert_eq!(
+        std::fs::read_to_string(Path::new(&path).join("notas.txt")).unwrap(),
+        "importante\n"
+    );
+    assert!(trash_beside(&path).is_empty());
+    assert!(
+        wt.list(dir)
+            .await
+            .unwrap()
+            .iter()
+            .any(|w| Path::new(&w.path) == Path::new(&path) && w.is_locked)
+    );
+}
+
+/// #400: sin `force`, un worktree con archivos sin seguimiento sigue rechazándose (como git).
+#[tokio::test]
+async fn i400_sin_force_no_se_aparta_un_worktree_con_cambios() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, "f.txt", "1\n", "init").await;
+    let wt = GitWorktrees::new(sb.git.clone());
+    let path = sb.path("app.worktrees/sucio");
+    wt.add(dir, &path, "main", Some("feature/s"))
+        .await
+        .expect("add");
+    write(&path, "nuevo.txt", "sin commit\n");
+
+    assert_eq!(
+        wt.remove(dir, &path, false).await.unwrap_err().code,
+        "git.failed"
+    );
+    assert!(Path::new(&path).join("nuevo.txt").exists());
+    assert!(trash_beside(&path).is_empty());
+}

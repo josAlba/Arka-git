@@ -19916,3 +19916,126 @@ mark.search-hit {
 .sidebar .git-missing strong { color: var(--fg-0); font-size: var(--font-sm); }
 .sidebar .git-missing p { margin: 3px 0 8px; }
 .sidebar .git-missing .btn { gap: 6px; }
+
+/* #400: borrado de worktree en segundo plano (chip del footer). Con `prefers-reduced-motion`
+   la regla global quita las animaciones: queda el texto de la fase y una barra estática. */
+.statusbar-removal {
+  --removal-from: var(--accent);
+  --removal-to: var(--accent-2);
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(560px, 50vw);
+  padding: 1px 8px 2px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--removal-from) 45%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--removal-from) 8%, var(--bg-2));
+  color: var(--fg-0);
+  font: inherit;
+  cursor: pointer;
+}
+.statusbar-removal:hover {
+  background: color-mix(in srgb, var(--removal-from) 16%, var(--bg-2));
+}
+.statusbar-removal:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.statusbar-removal.done {
+  --removal-from: var(--ok);
+  --removal-to: var(--ok);
+}
+.statusbar-removal.failed {
+  --removal-from: var(--danger);
+  --removal-to: color-mix(in srgb, var(--danger) 60%, var(--warn));
+}
+.statusbar-removal-icon {
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--removal-from), var(--removal-to));
+  animation: removal-pulse 1.4s ease-in-out infinite;
+}
+.statusbar-removal.done .statusbar-removal-icon,
+.statusbar-removal.failed .statusbar-removal-icon {
+  animation: none;
+}
+.statusbar-removal-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 260px;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.statusbar-removal-phase {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.statusbar-removal.failed .statusbar-removal-phase {
+  text-decoration: underline;
+}
+.statusbar-removal-clock {
+  flex: none;
+  color: var(--fg-1);
+  font-variant-numeric: tabular-nums;
+}
+/* Barra indeterminada con degradado en el borde inferior del chip. */
+.statusbar-removal-bar {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--removal-from),
+    var(--removal-to),
+    transparent
+  );
+  background-size: 50% 100%;
+  background-repeat: no-repeat;
+  animation: removal-slide 1.6s ease-in-out infinite;
+}
+.statusbar-removal.done .statusbar-removal-bar,
+.statusbar-removal.failed .statusbar-removal-bar {
+  background: linear-gradient(90deg, var(--removal-from), var(--removal-to));
+  animation: none;
+}
+@keyframes removal-slide {
+  from {
+    background-position: -100% 0;
+  }
+  to {
+    background-position: 200% 0;
+  }
+}
+@keyframes removal-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .statusbar-removal-bar {
+    background: linear-gradient(90deg, var(--removal-from), var(--removal-to));
+  }
+}
+.worktree-delete-progress.done {
+  color: var(--ok);
+}
+.worktree-delete-progress.failed {
+  color: var(--danger);
+}

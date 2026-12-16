@@ -28,3 +28,4 @@ pub mod split_tool;
 pub mod terminal_panel;
 pub mod ui;
 pub mod view_tabs;
+pub mod worktree_removals;
