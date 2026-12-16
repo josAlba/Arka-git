@@ -24,6 +24,7 @@ pub mod chat;
 pub mod commands;
 pub mod commit_form;
 pub mod compare;
+pub mod conflict_wizard;
 pub mod dashboard;
 pub mod dependencies;
 pub mod dialog_kind;

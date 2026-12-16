@@ -6766,6 +6766,33 @@ pub const DICT: &[Entry] = &[
         "Git sigue borrando archivos uno a uno. Si el worktree tiene vendor/, node_modules/ o builds, puede tardar varios minutos. No cierres la app.",
         "Git is still deleting files one by one. If the worktree has vendor/, node_modules/ or builds, this can take several minutes. Don't close the app."
     ),
+    entry!(
+        "worktrees.removal_background",
+        "En segundo plano",
+        "Run in background"
+    ),
+    entry!(
+        "worktrees.removal_background_hint",
+        "Cierra esta ventana; el borrado sigue y lo verás en la barra de estado.",
+        "Closes this window; the deletion keeps going and shows in the status bar."
+    ),
+    entry!(
+        "worktrees.removal_chip",
+        "Eliminando {name}",
+        "Removing {name}"
+    ),
+    entry!("worktrees.removal_done", "Completado", "Completed"),
+    entry!(
+        "worktrees.removal_failed",
+        "No se pudo eliminar",
+        "Could not remove"
+    ),
+    entry!("worktrees.removal_detail", "Ver detalle", "View details"),
+    entry!(
+        "worktrees.removal_running",
+        "Este worktree ya se está eliminando.",
+        "This worktree is already being removed."
+    ),
     entry!("worktrees.group", "Worktrees", "Worktrees"),
     entry!("worktrees.create", "Crear un worktree", "Create a worktree"),
     entry!(
@@ -8353,6 +8380,235 @@ pub const DICT: &[Entry] = &[
         "conflict.mark_resolved",
         "Marcar como resuelto",
         "Mark as resolved"
+    ),
+    // ─────────── F-07.6 Conflict Wizard ───────────
+    entry!(
+        "conflict_wizard.open",
+        "Resolver conflictos…",
+        "Resolve conflicts…"
+    ),
+    entry!(
+        "conflict_wizard.open_hint",
+        "Abrir el asistente que guía la resolución paso a paso",
+        "Open the wizard that guides you step by step"
+    ),
+    entry!(
+        "conflict_wizard.title",
+        "Resolver conflictos",
+        "Resolve conflicts"
+    ),
+    entry!("conflict_wizard.step_summary", "Resumen", "Summary"),
+    entry!("conflict_wizard.step_files", "Archivos", "Files"),
+    entry!("conflict_wizard.step_review", "Revisión", "Review"),
+    entry!("conflict_wizard.step_finish", "Continuar", "Continue"),
+    entry!(
+        "conflict_wizard.start",
+        "Empezar a resolver →",
+        "Start resolving →"
+    ),
+    entry!(
+        "conflict_wizard.loading",
+        "Leyendo la operación en curso…",
+        "Reading the operation in progress…"
+    ),
+    entry!(
+        "conflict_wizard.progress",
+        "{done} de {total} resueltos",
+        "{done} of {total} resolved"
+    ),
+    entry!(
+        "conflict_wizard.applying",
+        "Aplicando el commit:",
+        "Applying commit:"
+    ),
+    entry!(
+        "conflict_wizard.rebase_swapped",
+        "En un rebase «nuestro» y «suyo» están al revés: «nuestro» es la base nueva y «suyo» es tu commit, que se está reaplicando encima.",
+        "In a rebase “ours” and “theirs” are swapped: “ours” is the new base and “theirs” is your own commit being replayed on top."
+    ),
+    entry!(
+        "conflict_wizard.files_one",
+        "{n} archivo en conflicto",
+        "{n} conflicted file"
+    ),
+    entry!(
+        "conflict_wizard.files_many",
+        "{n} archivos en conflicto",
+        "{n} conflicted files"
+    ),
+    entry!(
+        "conflict_wizard.options",
+        "Qué puedes hacer",
+        "What you can do"
+    ),
+    entry!(
+        "conflict_wizard.option_resolve",
+        "Resolver cada archivo, revisarlo y marcarlo; después continuar la operación.",
+        "Resolve each file, review it and mark it; then continue the operation."
+    ),
+    entry!(
+        "conflict_wizard.option_abort",
+        "Abortar y volver al estado anterior a la operación.",
+        "Abort and go back to the state before the operation."
+    ),
+    entry!(
+        "conflict_wizard.option_skip",
+        "Saltar este commit y seguir con el siguiente (sus cambios se pierden).",
+        "Skip this commit and go on with the next one (its changes are dropped)."
+    ),
+    entry!(
+        "conflict_wizard.skip_commit",
+        "Saltar este commit",
+        "Skip this commit"
+    ),
+    entry!(
+        "conflict_wizard.no_pending",
+        "No quedan archivos en conflicto. Pasa a la revisión.",
+        "No conflicted files left. Go on to the review."
+    ),
+    entry!(
+        "conflict_wizard.ready",
+        "Listo para revisar",
+        "Ready for review"
+    ),
+    entry!(
+        "conflict_wizard.next_file",
+        "Siguiente archivo",
+        "Next file"
+    ),
+    entry!(
+        "conflict_wizard.all_marked",
+        "Todos los archivos están marcados como resueltos.",
+        "All files are marked as resolved."
+    ),
+    entry!("conflict_wizard.edit_file", "Editar", "Edit"),
+    entry!(
+        "conflict_wizard.review_hint",
+        "Revisa el resultado final de cada archivo frente a HEAD antes de marcarlo (git add).",
+        "Review each file's final result against HEAD before marking it (git add)."
+    ),
+    entry!(
+        "conflict_wizard.marked_one",
+        "{n} archivo resuelto y marcado.",
+        "{n} file resolved and marked."
+    ),
+    entry!(
+        "conflict_wizard.marked_many",
+        "{n} archivos resueltos y marcados.",
+        "{n} files resolved and marked."
+    ),
+    entry!(
+        "conflict_wizard.finish_step",
+        "Vas por el {step}. Si el siguiente commit vuelve a chocar, el asistente seguirá con él.",
+        "You are at {step}. If the next commit conflicts again, the wizard carries on with it."
+    ),
+    entry!(
+        "conflict_wizard.finish_hint",
+        "Al continuar, git crea el commit con las resoluciones marcadas.",
+        "When you continue, git creates the commit with the marked resolutions."
+    ),
+    entry!(
+        "conflict_wizard.finish_hint_stash",
+        "No hay ninguna operación que continuar: los cambios ya están en el árbol de trabajo.",
+        "There is no operation to continue: the changes are already in the working tree."
+    ),
+    entry!(
+        "conflict_wizard.abort_title",
+        "¿Abortar el {name}?",
+        "Abort the {name}?"
+    ),
+    entry!(
+        "conflict_wizard.abort_back",
+        "El repositorio vuelve al estado anterior a la operación (rama {branch}).",
+        "The repository goes back to the state before the operation (branch {branch})."
+    ),
+    entry!(
+        "conflict_wizard.abort_discard",
+        "Se descartan las resoluciones · archivos marcados: {done} · pendientes: {pending}.",
+        "Resolutions are discarded: {done} marked file(s) and {pending} pending."
+    ),
+    entry!("conflict_wizard.abort_do", "Abortar {name}", "Abort {name}"),
+    entry!(
+        "conflict_wizard.abort_open",
+        "Abortar {name}…",
+        "Abort {name}…"
+    ),
+    entry!(
+        "conflict_wizard.aborted",
+        "Operación abortada",
+        "Operation aborted"
+    ),
+    entry!(
+        "conflict_wizard.next_commit",
+        "El siguiente commit también tiene conflictos",
+        "The next commit has conflicts too"
+    ),
+    entry!(
+        "conflict_wizard.continue_merge",
+        "Continuar fusión",
+        "Continue merge"
+    ),
+    entry!(
+        "conflict_wizard.continue_rebase",
+        "Continuar rebase",
+        "Continue rebase"
+    ),
+    entry!(
+        "conflict_wizard.continue_cherry_pick",
+        "Continuar cherry-pick",
+        "Continue cherry-pick"
+    ),
+    entry!(
+        "conflict_wizard.continue_revert",
+        "Continuar revert",
+        "Continue revert"
+    ),
+    entry!("conflict_wizard.continue_am", "Continuar am", "Continue am"),
+    entry!("conflict_wizard.finish", "Terminar", "Finish"),
+    entry!(
+        "conflict_wizard.ours_merge",
+        "Tu rama actual, la que recibe la fusión.",
+        "Your current branch, the one receiving the merge."
+    ),
+    entry!(
+        "conflict_wizard.theirs_merge",
+        "La rama que estás fusionando.",
+        "The branch you are merging in."
+    ),
+    entry!(
+        "conflict_wizard.ours_rebase",
+        "La base nueva sobre la que se reaplican tus commits.",
+        "The new base your commits are replayed onto."
+    ),
+    entry!(
+        "conflict_wizard.theirs_rebase",
+        "Tu commit, que se está reaplicando.",
+        "Your commit, being replayed."
+    ),
+    entry!(
+        "conflict_wizard.ours_branch",
+        "Tu rama actual.",
+        "Your current branch."
+    ),
+    entry!(
+        "conflict_wizard.theirs_cherry_pick",
+        "El commit que estás copiando.",
+        "The commit you are copying."
+    ),
+    entry!(
+        "conflict_wizard.theirs_revert",
+        "El inverso del commit que estás deshaciendo.",
+        "The inverse of the commit you are undoing."
+    ),
+    entry!(
+        "conflict_wizard.theirs_am",
+        "El parche que se está aplicando.",
+        "The patch being applied."
+    ),
+    entry!(
+        "conflict_wizard.theirs_stash",
+        "Los cambios guardados en el stash.",
+        "The changes saved in the stash."
     ),
     entry!("conflict.blocks_one", "{n} bloque", "{n} block"),
     entry!("conflict.blocks_many", "{n} bloques", "{n} blocks"),

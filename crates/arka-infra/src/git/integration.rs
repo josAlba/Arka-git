@@ -9,9 +9,12 @@ use std::path::PathBuf;
 use arka_contract::{MergeCommitDto, RebaseActionDto, RebaseCommitDto, RepoOperation};
 use arka_core::shared::{AppResult, DomainError, Progress, fail};
 use arka_core::version_control::application::ports::{
-    CancelToken, IntegrationGateway, MergePreviewData, OperationOutcome,
+    CancelToken, IntegrationGateway, MergePreviewData, OperationContext, OperationOutcome,
 };
-use arka_core::version_control::domain::{MergeStrategy, MergeTreePreview, RebasePlan, ResetKind};
+use arka_core::version_control::domain::{
+    MergeStrategy, MergeTreePreview, OperationStep, RebasePlan, ResetKind, branch_from_head_name,
+    merge_source_from_message,
+};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
@@ -108,6 +111,129 @@ impl GitIntegration {
             .unwrap_or_default();
         let branch = out.trim();
         (!branch.is_empty()).then(|| branch.to_string())
+    }
+
+    // ─────────────── Contexto del Conflict Wizard (F-07.6) ───────────────
+
+    /// `<hash corto> <asunto>` de una revisión, o `None` si no existe.
+    async fn short_and_summary(&self, repo: &str, rev: &str) -> Option<(String, String)> {
+        let out = self
+            .git
+            .try_exec(
+                repo,
+                &git_args!["show", "-s", "--format=%h%x1f%s", rev, "--"],
+            )
+            .await?;
+        let (short, summary) = out.trim().split_once('\x1f')?;
+        (!short.is_empty()).then(|| (short.to_string(), summary.to_string()))
+    }
+
+    async fn short_hash(&self, repo: &str, rev: &str) -> Option<String> {
+        self.short_and_summary(repo, rev).await.map(|(h, _)| h)
+    }
+
+    /// Paso y rama de un rebase/am nativo de git (`rebase-merge` o `rebase-apply`).
+    async fn native_sequence(
+        git_dir: &std::path::Path,
+    ) -> (Option<OperationStep>, Option<String>, Option<String>) {
+        let read = |dir: &str, name: &str| {
+            let p = git_dir.join(dir).join(name);
+            async move { tokio::fs::read_to_string(p).await.ok() }
+        };
+        for (dir, current, total) in [
+            ("rebase-merge", "msgnum", "end"),
+            ("rebase-apply", "next", "last"),
+        ] {
+            let (Some(c), Some(t)) = (read(dir, current).await, read(dir, total).await) else {
+                continue;
+            };
+            let branch = read(dir, "head-name")
+                .await
+                .and_then(|h| branch_from_head_name(&h));
+            let onto = read(dir, "onto").await.map(|o| o.trim().to_string());
+            return (OperationStep::parse(&c, &t), branch, onto);
+        }
+        (None, None, None)
+    }
+
+    async fn context(&self, repo: &str) -> AppResult<OperationContext> {
+        let operation = self.operation(repo).await;
+        let conflicted_files = self.conflicted_files(repo).await;
+        let current = self.current_branch(repo).await;
+        let mut ctx = OperationContext {
+            operation,
+            branch: current.clone(),
+            ours: current.clone(),
+            conflicted_files,
+            ..Default::default()
+        };
+        let Some(operation) = operation else {
+            return Ok(ctx);
+        };
+        let git_dir = absolute_git_dir(&self.git, repo).await;
+        match operation {
+            RepoOperation::Merge => {
+                let message = match &git_dir {
+                    Some(dir) => tokio::fs::read_to_string(dir.join("MERGE_MSG"))
+                        .await
+                        .unwrap_or_default(),
+                    None => String::new(),
+                };
+                ctx.theirs = match merge_source_from_message(&message) {
+                    Some(source) => Some(source),
+                    None => self.short_hash(repo, "MERGE_HEAD").await,
+                };
+            }
+            RepoOperation::CherryPick | RepoOperation::Revert => {
+                let head = if operation == RepoOperation::CherryPick {
+                    "CHERRY_PICK_HEAD"
+                } else {
+                    "REVERT_HEAD"
+                };
+                if let Some((short, summary)) = self.short_and_summary(repo, head).await {
+                    ctx.theirs = Some(short);
+                    ctx.commit_summary = Some(summary);
+                }
+            }
+            RepoOperation::Rebase => {
+                ctx.ours = self.short_hash(repo, "HEAD").await;
+                if let Some(state) = self.load_state(repo).await? {
+                    // Rebase de Arka: el plan guarda el paso actual (cherry-pick en curso).
+                    ctx.branch = Some(state.branch.clone());
+                    ctx.step = OperationStep::new(state.index as u32 + 1, state.steps.len() as u32);
+                    if let Some(step) = state.steps.get(state.index) {
+                        ctx.theirs = self.short_hash(repo, &step.hash).await;
+                        ctx.commit_summary = step.original.lines().next().map(str::to_string);
+                    }
+                } else if let Some(dir) = &git_dir {
+                    let (step, branch, onto) = Self::native_sequence(dir).await;
+                    ctx.step = step;
+                    ctx.branch = branch.or(ctx.branch);
+                    if let Some(onto) = onto {
+                        ctx.ours = self.short_hash(repo, &onto).await.or(ctx.ours);
+                    }
+                    if let Some((short, summary)) =
+                        self.short_and_summary(repo, "REBASE_HEAD").await
+                    {
+                        ctx.theirs = Some(short);
+                        ctx.commit_summary = Some(summary);
+                    }
+                }
+            }
+            RepoOperation::Am => {
+                if let Some(dir) = &git_dir {
+                    let (step, _, _) = Self::native_sequence(dir).await;
+                    ctx.step = step;
+                    let subject = tokio::fs::read_to_string(dir.join("rebase-apply/final-commit"))
+                        .await
+                        .ok()
+                        .and_then(|m| m.lines().next().map(str::to_string))
+                        .filter(|s| !s.trim().is_empty());
+                    ctx.commit_summary = subject;
+                }
+            }
+        }
+        Ok(ctx)
     }
 
     // ─────────────── Estado del rebase de Arka ───────────────
@@ -797,6 +923,10 @@ impl IntegrationGateway for GitIntegration {
             return Err(e);
         }
         Ok(self.outcome(repo, "Commit actual saltado.").await)
+    }
+
+    async fn operation_context(&self, repo: &str) -> AppResult<OperationContext> {
+        self.context(repo).await
     }
 }
 

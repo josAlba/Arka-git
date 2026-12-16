@@ -4,6 +4,20 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-16
+
+### Añadido
+
+- **Conflict Wizard** (#405, F-07.6): guía la resolución de conflictos paso a paso, con textos según el glosario e i18n.
+- **Borrado de worktrees en segundo plano** (#404, #400): eliminar un worktree ya no bloquea la app y un indicador en el
+  footer muestra el progreso.
+
+### Corregido
+
+- El borrado de un worktree se quedaba colgado para siempre y era lento con carpetas pesadas (#400).
+- Las tarjetas de lados del Conflict Wizard ya no llevan franja lateral (#285) y los atajos del editor usan el token
+  `--font-sm`.
+
 ## [0.21.0] - 2026-12-15
 
 ### Cambiado

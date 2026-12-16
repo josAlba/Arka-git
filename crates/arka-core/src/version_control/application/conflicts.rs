@@ -4,16 +4,18 @@ use std::sync::Arc;
 
 use arka_contract::{
     ConflictBlockDto, ConflictChoiceDto, ConflictChoiceKindDto, ConflictFileDto,
-    ConflictSegmentDto, ConflictSegmentKindDto, MarkConflictResolved, SaveConflictResolution,
-    VcConflictFile,
+    ConflictSegmentDto, ConflictSegmentKindDto, ConflictSessionDto, ConflictSessionFileDto,
+    MarkConflictResolved, OperationStepDto, SaveConflictResolution, VcConflictFile,
+    VcConflictResultDiff, VcConflictSession,
 };
 use async_trait::async_trait;
 
 use super::handlers::safe_diff_path;
-use super::ports::ConflictGateway;
+use super::ports::{ConflictGateway, IntegrationGateway};
 use crate::shared::{AppResult, Ctx, Handler, fail};
 use crate::version_control::domain::{
-    BlockResolution, ConflictChoice, ConflictFile, ConflictMarkerKind, diff_fingerprint,
+    BlockResolution, ConflictChoice, ConflictFile, ConflictMarkerKind, can_skip, diff_fingerprint,
+    sides_swapped,
 };
 
 impl ConflictFile {
@@ -226,6 +228,80 @@ impl Handler<MarkConflictResolved> for MarkConflictResolvedHandler {
             return fail("conflict.markers", markers_message(&markers));
         }
         self.conflicts.stage(&p.repo, &p.path).await
+    }
+}
+
+/// F-07.6: resumen del Conflict Wizard (operación, lados, paso y archivos pendientes).
+pub struct ConflictSessionQueryHandler {
+    integration: Arc<dyn IntegrationGateway>,
+    conflicts: Arc<dyn ConflictGateway>,
+}
+
+impl ConflictSessionQueryHandler {
+    pub fn new(
+        integration: Arc<dyn IntegrationGateway>,
+        conflicts: Arc<dyn ConflictGateway>,
+    ) -> Self {
+        Self {
+            integration,
+            conflicts,
+        }
+    }
+}
+
+#[async_trait]
+impl Handler<VcConflictSession> for ConflictSessionQueryHandler {
+    async fn handle(&self, p: VcConflictSession, _ctx: &Ctx) -> AppResult<ConflictSessionDto> {
+        let context = self.integration.operation_context(&p.repo).await?;
+        let mut files = Vec::with_capacity(context.conflicted_files.len());
+        for path in &context.conflicted_files {
+            // Un conflicto de borrado no deja archivo: se lista sin bloques y sin bloquear.
+            let (blocks, has_markers) = match self.conflicts.read(&p.repo, path).await {
+                Ok(raw) => {
+                    let parsed = ConflictFile::parse(&raw);
+                    (parsed.block_count() as u32, parsed.has_markers())
+                }
+                Err(_) => (0, false),
+            };
+            files.push(ConflictSessionFileDto {
+                path: path.clone(),
+                blocks,
+                has_markers,
+            });
+        }
+        Ok(ConflictSessionDto {
+            operation: context.operation,
+            branch: context.branch,
+            ours: context.ours,
+            theirs: context.theirs,
+            commit_summary: context.commit_summary,
+            step: context.step.map(|s| OperationStepDto {
+                current: s.current(),
+                total: s.total(),
+            }),
+            sides_swapped: sides_swapped(context.operation),
+            can_skip: can_skip(context.operation),
+            files,
+        })
+    }
+}
+
+/// F-07.6: diff de `HEAD` al resultado para revisarlo antes de marcarlo resuelto.
+pub struct ConflictResultDiffQueryHandler {
+    conflicts: Arc<dyn ConflictGateway>,
+}
+
+impl ConflictResultDiffQueryHandler {
+    pub fn new(conflicts: Arc<dyn ConflictGateway>) -> Self {
+        Self { conflicts }
+    }
+}
+
+#[async_trait]
+impl Handler<VcConflictResultDiff> for ConflictResultDiffQueryHandler {
+    async fn handle(&self, p: VcConflictResultDiff, _ctx: &Ctx) -> AppResult<String> {
+        safe_diff_path(&p.path)?;
+        self.conflicts.result_diff(&p.repo, &p.path).await
     }
 }
 
@@ -468,6 +544,142 @@ mod tests {
         let e = run(
             &h,
             VcConflictFile {
+                repo: "/r".into(),
+                path: "../fuera".into(),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "vc.path-outside-repo");
+    }
+
+    // ─────────────── F-07.6 Conflict Wizard ───────────────
+
+    use crate::version_control::application::fakes::FakeIntegration;
+    use crate::version_control::application::ports::OperationContext;
+    use crate::version_control::domain::OperationStep;
+    use arka_contract::{RepoOperation, VcConflictResultDiff, VcConflictSession};
+
+    fn session(
+        context: OperationContext,
+        files: &[(&str, &str)],
+    ) -> AppResult<arka_contract::ConflictSessionDto> {
+        let conflicts = Arc::new(FakeConflicts::default());
+        *conflicts.files.lock().unwrap() = files
+            .iter()
+            .map(|(p, c)| (p.to_string(), c.to_string()))
+            .collect();
+        let integration = Arc::new(FakeIntegration::default());
+        *integration.context.lock().unwrap() = context;
+        run(
+            &ConflictSessionQueryHandler::new(integration, conflicts),
+            VcConflictSession { repo: "/r".into() },
+        )
+    }
+
+    #[test]
+    fn f_07_6_el_resumen_de_un_merge_cuenta_archivos_y_bloques() {
+        let two =
+            "<<<<<<< HEAD\n1\n=======\n2\n>>>>>>> f\nx\n<<<<<<< HEAD\n3\n=======\n4\n>>>>>>> f\n";
+        let dto = session(
+            OperationContext {
+                operation: Some(RepoOperation::Merge),
+                branch: Some("main".into()),
+                ours: Some("main".into()),
+                theirs: Some("feature".into()),
+                conflicted_files: vec!["a.txt".into(), "b.txt".into()],
+                ..Default::default()
+            },
+            &[("a.txt", CONFLICT), ("b.txt", two)],
+        )
+        .unwrap();
+        assert_eq!(dto.operation, Some(RepoOperation::Merge));
+        assert_eq!(dto.ours.as_deref(), Some("main"));
+        assert_eq!(dto.theirs.as_deref(), Some("feature"));
+        assert!(!dto.sides_swapped && !dto.can_skip);
+        assert_eq!(dto.step, None);
+        let files: Vec<(&str, u32, bool)> = dto
+            .files
+            .iter()
+            .map(|f| (f.path.as_str(), f.blocks, f.has_markers))
+            .collect();
+        assert_eq!(files, [("a.txt", 1, true), ("b.txt", 2, true)]);
+    }
+
+    #[test]
+    fn f_07_6_un_rebase_indica_el_commit_y_que_los_lados_se_invierten() {
+        let dto = session(
+            OperationContext {
+                operation: Some(RepoOperation::Rebase),
+                branch: Some("feature".into()),
+                commit_summary: Some("feat: tercero".into()),
+                step: OperationStep::new(3, 7),
+                conflicted_files: vec!["a.txt".into()],
+                ..Default::default()
+            },
+            &[("a.txt", CONFLICT)],
+        )
+        .unwrap();
+        let step = dto.step.unwrap();
+        assert_eq!((step.current, step.total), (3, 7));
+        assert!(dto.sides_swapped && dto.can_skip);
+        assert_eq!(dto.branch.as_deref(), Some("feature"));
+        assert_eq!(dto.commit_summary.as_deref(), Some("feat: tercero"));
+    }
+
+    #[test]
+    fn f_07_6_un_archivo_ya_editado_sin_marcadores_queda_listo_para_marcar() {
+        let dto = session(
+            OperationContext {
+                operation: Some(RepoOperation::Merge),
+                conflicted_files: vec!["a.txt".into(), "borrado.txt".into()],
+                ..Default::default()
+            },
+            &[("a.txt", "a\nresuelto\n")],
+        )
+        .unwrap();
+        assert_eq!(dto.files[0].blocks, 0);
+        assert!(!dto.files[0].has_markers);
+        // Un conflicto de borrado no tiene archivo que leer: no bloquea el resumen.
+        assert_eq!(dto.files[1].path, "borrado.txt");
+        assert!(!dto.files[1].has_markers);
+    }
+
+    #[test]
+    fn f_07_6_sin_operacion_tambien_se_guian_los_conflictos_de_un_stash_pop() {
+        let dto = session(
+            OperationContext {
+                conflicted_files: vec!["a.txt".into()],
+                ..Default::default()
+            },
+            &[("a.txt", CONFLICT)],
+        )
+        .unwrap();
+        assert_eq!(dto.operation, None);
+        assert!(!dto.can_skip);
+        assert_eq!(dto.files.len(), 1);
+    }
+
+    #[test]
+    fn f_07_6_la_revision_muestra_el_diff_de_head_al_resultado() {
+        let fake = Arc::new(FakeConflicts::default());
+        let raw = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-uno\n+dos\n";
+        fake.result_diffs
+            .lock()
+            .unwrap()
+            .insert("a.txt".into(), raw.into());
+        let h = ConflictResultDiffQueryHandler::new(fake);
+        let dto = run(
+            &h,
+            VcConflictResultDiff {
+                repo: "/r".into(),
+                path: "a.txt".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(dto, raw);
+        let e = run(
+            &h,
+            VcConflictResultDiff {
                 repo: "/r".into(),
                 path: "../fuera".into(),
             },

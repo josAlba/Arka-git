@@ -97,7 +97,8 @@ test('actividad cuadrada y detalles bajo demanda en ambas bandejas', async ({ pa
     const cell = page.locator('.mini-heat span').first();
     await expect(cell).toBeVisible();
     const box = await cell.boundingBox();
-    expect(box!.width).toBe(box!.height);
+    // Cuadrada salvo redondeo subpíxel del layout (en CI difiere en ~0,00003 px).
+    expect(box!.width).toBeCloseTo(box!.height, 2);
   }
   for (const section of ['Pull Requests', 'Issues']) {
     await nav.getByText(section).click();

@@ -4,6 +4,7 @@ use arka_core::shared::{AppResult, DomainError};
 use arka_core::version_control::application::ports::WorktreeGateway;
 use arka_core::version_control::domain::{Worktree, WorktreePathState, validate_worktree_path};
 use async_trait::async_trait;
+use std::path::{Path, PathBuf};
 
 use super::runner::GitRunner;
 use super::version_control::safe_ref;
@@ -18,6 +19,104 @@ impl GitWorktrees {
     pub fn new(git: GitRunner) -> Self {
         Self { git }
     }
+
+    /// #400: `git worktree remove` borra archivo a archivo; con `node_modules/`, `vendor/` o
+    /// `target/` (y más en discos externos, exFAT o con antivirus) tarda minutos y parece
+    /// colgado. Aquí la carpeta se aparta con un rename (instantáneo en el mismo volumen), git
+    /// solo quita sus metadatos y los archivos se borran después, sin bloquear la operación.
+    ///
+    /// Devuelve `None` (y deja todo como estaba) si no se puede usar el atajo: entonces se
+    /// hace el `git worktree remove` normal, con sus reglas y mensajes de siempre.
+    async fn remove_fast(&self, repo: &str, path: &str, force: bool) -> Option<AppResult<()>> {
+        let dir = Path::new(path);
+        // Submódulos: git tiene reglas propias para ellos; se dejan al camino normal.
+        if dir.join(".gitmodules").exists() || !dir.join(".git").is_file() {
+            return None;
+        }
+        // Sin force, git rechaza un worktree con cambios o archivos sin seguimiento.
+        if !force {
+            let status = self
+                .git
+                .exec(
+                    path,
+                    &git_args!["status", "--porcelain", "--ignore-submodules=none"],
+                )
+                .await;
+            if !matches!(status, Ok(out) if out.trim().is_empty()) {
+                return None;
+            }
+        }
+        let trash = trash_path(dir)?;
+        if tokio::fs::rename(dir, &trash).await.is_err() {
+            // Windows con archivos abiertos, otro volumen…: camino normal.
+            return None;
+        }
+        // Con la carpeta fuera, git solo borra `.git/worktrees/<id>` (y aplica el bloqueo).
+        let removed = self
+            .git
+            .exec(repo, &git_args!["worktree", "remove", "--", path])
+            .await;
+        if removed.is_err() {
+            if let Err(e) = tokio::fs::rename(&trash, dir).await {
+                // No se borra nada: se dice dónde está la carpeta para no perder datos.
+                return Some(Err(DomainError::new(
+                    "worktree.restore-failed",
+                    format!(
+                        "git no eliminó el worktree y no se pudo devolver su carpeta a {path}: está en {} ({e}).",
+                        trash.display()
+                    ),
+                )));
+            }
+            return None;
+        }
+        spawn_trash_cleanup(trash);
+        Some(Ok(()))
+    }
+}
+
+/// Prefijo de las carpetas apartadas para borrar en segundo plano.
+const TRASH_PREFIX: &str = ".arka-trash-";
+
+/// Carpeta hermana (mismo volumen, así el rename es atómico) donde se aparta el worktree.
+fn trash_path(dir: &Path) -> Option<PathBuf> {
+    let parent = dir.parent()?;
+    let name = dir.file_name()?.to_string_lossy();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    Some(parent.join(format!(
+        "{TRASH_PREFIX}{name}-{}-{stamp}",
+        std::process::id()
+    )))
+}
+
+/// Borra la carpeta apartada sin bloquear y, de paso, las que quedaron de una sesión anterior
+/// (la app se cerró a mitad de borrado).
+fn spawn_trash_cleanup(trash: PathBuf) {
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+        let _ = std::fs::remove_dir_all(&trash);
+        return;
+    };
+    runtime.spawn_blocking(move || {
+        let _ = std::fs::remove_dir_all(&trash);
+        let Some(parent) = trash.parent() else {
+            return;
+        };
+        let Ok(entries) = std::fs::read_dir(parent) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            if entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(TRASH_PREFIX)
+                && entry.file_type().is_ok_and(|t| t.is_dir())
+            {
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
+    });
 }
 
 fn split_reason(line: &str, prefix: &str) -> (bool, Option<String>) {
@@ -162,6 +261,9 @@ impl WorktreeGateway for GitWorktrees {
 
     async fn remove(&self, repo: &str, path: &str, force: bool) -> AppResult<()> {
         let path = validate_worktree_path(path)?;
+        if let Some(result) = self.remove_fast(repo, path, force).await {
+            return result;
+        }
         let mut args = git_args!["worktree", "remove"];
         if force {
             args.push("--force".into());
@@ -234,6 +336,22 @@ impl WorktreeGateway for GitWorktrees {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn i400_la_carpeta_apartada_es_hermana_oculta_y_reconocible() {
+        let dir = std::path::Path::new("/repos/app.worktrees/feature-x");
+        let trash = super::trash_path(dir).unwrap();
+        assert_eq!(
+            trash.parent(),
+            dir.parent(),
+            "mismo volumen: rename atómico"
+        );
+        let name = trash.file_name().unwrap().to_string_lossy();
+        assert!(name.starts_with(".arka-trash-feature-x-"), "{name}");
+        assert_ne!(trash_path(dir), Some(dir.to_path_buf()));
+        assert_eq!(trash_path(std::path::Path::new("/")), None);
+    }
+
     use super::*;
 
     #[test]

@@ -1813,6 +1813,10 @@ export const fixtures = {
   forgeRepositories,
   /** Pausa (ms) entre líneas de progreso simuladas de `workspace.clone`. */
   cloneStepMs: 0,
+  /** #400: ms entre fases simuladas de `vc.worktree.remove` (0 = sin pausa). */
+  removeWorktreeStepMs: 0,
+  /** #400: el borrado se queda en «Borrando archivos…» hasta que el test lo libera. */
+  removeWorktreeHold: false,
   /** #367: el rebase generado desde el grafo se para con un conflicto. */
   rebaseConflict: false,
   /** #367: ms entre pasos del rebase simulado (0 = sin pausa). */

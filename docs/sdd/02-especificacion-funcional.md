@@ -502,6 +502,30 @@ Escenario: Ver qué se pierde antes de un reset --hard
 - **F-07.4** "Resolver todo con IA": recorre todos los archivos en conflicto, deja cada propuesta pendiente de revisión
   y muestra un resumen con nivel de confianza; nada se marca como resuelto sin confirmación por archivo.
 - **F-07.5** Marcar resuelto (`git add`) solo cuando no quedan marcadores `<<<<<<<`/`>>>>>>>`.
+- **F-07.6** **Conflict Wizard** (#368): recorrido guiado que se abre desde el banner («Resolver conflictos…») y
+  solo cuando, en la misma ruta, se pasa de 0 archivos en conflicto a alguno (al fallar un merge, rebase,
+  cherry-pick, pull o stash pop); abrir un repositorio que ya estaba en conflicto o cambiar de worktree no lo abre.
+  Pasos:
+  1. **Resumen**: operación, rama, lados «nuestro» (`HEAD`) y «suyo» (rama o commit que entra) explicados en
+     lenguaje claro según la operación —en un rebase están invertidos: «nuestro» es la base nueva y «suyo» tu
+     commit—, «commit N/M» en rebases/am, asunto del commit que se aplica, nº de archivos y bloques, y opciones
+     (resolver, abortar y, en rebase/am, saltar el commit).
+  2. **Archivos**: lista con progreso (resueltos / total) y el editor de F-07.2 con la IA de F-07.3 (la propuesta
+     nunca se aplica sola). Atajos con el foco en el editor y fuera de campos de texto: `O` nuestro, `T` suyo,
+     `B` ambos (nuestro primero), `⇧B` ambos (suyo primero), `N`/`J` siguiente bloque y `P`/`K` anterior.
+  3. **Revisión**: diff de `HEAD` al resultado de cada archivo (`git diff HEAD -- <ruta>`) y «Marcar como resuelto»;
+     un archivo con marcadores no se puede marcar (F-07.5) y se vuelve a editar.
+  4. **Continuar**: resumen y «Continuar merge/rebase/cherry-pick/revert/am» (`vc.operation.continue`). Si el
+     siguiente commit del rebase vuelve a chocar, el wizard vuelve al resumen con el nuevo «commit N/M». Sin
+     operación (stash pop) el botón es «Terminar».
+
+  Se puede **abortar** en cualquier paso con un resumen de lo que se descarta (rama a la que se vuelve y archivos
+  marcados/pendientes). Contrato: query `vc.conflictSession` (`{ repo }` → `ConflictSessionDto`: operación, rama,
+  `ours`, `theirs`, `commitSummary`, `step {current,total}`, `sidesSwapped`, `canSkip`, archivos con nº de bloques
+  y `hasMarkers`) y `vc.conflictResultDiff` (`{ repo, path }` → diff unificado). El paso se lee del plan de rebase
+  de Arka (`.git/arka-rebase.json`) o de `rebase-merge/msgnum`+`end` / `rebase-apply/next`+`last`; la rama que
+  entra en un merge, de `MERGE_MSG`. No duplica lógica de git: marcar, continuar, saltar y abortar reutilizan
+  F-07.5 y F-07.1.
 ```gherkin
 Escenario: La IA propone una resolución
   Dado un archivo con un bloque en conflicto y un proveedor de IA configurado
@@ -512,6 +536,17 @@ Escenario: La IA propone una resolución
 Escenario: No se puede marcar resuelto con marcadores
   Dado un archivo que aún contiene "<<<<<<<"
   Entonces "Marcar como resuelto" está deshabilitado
+
+Escenario: Resolver un merge con conflictos paso a paso (F-07.6)
+  Dado un merge detenido con 2 archivos en conflicto
+  Cuando abro "Resolver conflictos…"
+  Entonces veo el resumen con 2 archivos pendientes
+  Cuando resuelvo y marco ambos archivos
+  Entonces el paso final ofrece "Continuar merge" y al confirmarlo se crea el commit de merge
+
+Escenario: Rebase con varios commits en conflicto (F-07.6)
+  Dado un rebase detenido en el commit 3 de 7
+  Entonces el wizard indica "commit 3/7" y explica qué es "nuestro" y "suyo" en un rebase
 ```
 
 ## F-08 · Remotos y sincronización — P0
