@@ -6190,10 +6190,12 @@ aside.detail[aria-busy="true"] > .detail-head {
   background: var(--bg-2);
 }
 .conflict-side-card.ours {
-  border-left: 3px solid var(--accent);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-2));
 }
 .conflict-side-card.theirs {
-  border-left: 3px solid var(--accent-2);
+  border-color: var(--accent-2);
+  background: color-mix(in srgb, var(--accent-2) 8%, var(--bg-2));
 }
 .conflict-options {
   margin: 4px 0 0;
