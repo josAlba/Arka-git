@@ -9,20 +9,18 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wizard};
+use crate::components::worktree_removals::{RemovalProgress, start_removal};
 use crate::format::{basename, format_bytes, volume_for_path, worktree_color};
 use crate::i18n::{t, tf, tp, ts};
 use crate::icons::Icon;
-use crate::ipc::{call, stream};
+use crate::ipc::call;
 use crate::repo_bars::{active_worktree_index, is_active_worktree};
-use crate::store::{Store, TerminalRequest};
-use crate::terminal;
+use crate::store::{Store, TerminalRequest, ToastKind};
 use crate::util::{spawn, use_async};
 use crate::worktree_labels::{
     branch_label, dirty_badge, dirty_title, lock_action_label, switch_name_suffix,
 };
-use crate::worktree_removal::{
-    DELETE_PHASE_TERMINALS, delete_phase_key, elapsed_label, show_slow_hint,
-};
+use crate::worktree_removal::short_name;
 
 /// F-16.6: selector de color editable y accesible de un worktree.
 #[component]
@@ -1222,17 +1220,26 @@ fn DeleteWorktreeWizard(
     let force = RwSignal::new(false);
     let delete_branch = RwSignal::new(false);
     let typed = RwSignal::new(String::new());
-    let busy = RwSignal::new(false);
-    // F-16.3: qué está haciendo el borrado y desde cuándo, para que no parezca colgado.
-    let phase = RwSignal::new(None::<&'static str>);
-    let elapsed = RwSignal::new(0u32);
-    let ticker = StoredValue::new(None::<IntervalHandle>);
-    let stop_ticker = move || {
-        if let Some(h) = ticker.try_get_value().flatten() {
-            h.clear();
+    // #400: el borrado vive en el Store; el wizard solo lo sigue (y puede soltarlo).
+    let current = RwSignal::new(None::<u64>);
+    let busy = Signal::derive(move || {
+        current.get().is_some_and(|id| {
+            store
+                .worktree_removals
+                .with(|r| r.get(id).is_some_and(|x| x.is_running()))
+        })
+    });
+    let already_removing = Signal::derive(move || {
+        current.get().is_none()
+            && store
+                .worktree_removals
+                .with(|r| target.with_value(|w| r.is_removing(&w.path)))
+    });
+    on_cleanup(move || {
+        if let Some(id) = current.try_get_untracked().flatten() {
+            store.worktree_removals.try_update(|r| r.detach(id));
         }
-    };
-    on_cleanup(stop_ticker);
+    });
 
     let path = target.with_value(|w| w.path.clone());
     let path_sv = StoredValue::new(path.clone());
@@ -1280,50 +1287,48 @@ fn DeleteWorktreeWizard(
     let force_required = move || dirty() > 0 || status_unknown();
 
     let remove = move || {
-        busy.set(true);
-        phase.set(Some(DELETE_PHASE_TERMINALS));
-        elapsed.set(0);
-        stop_ticker();
-        ticker.set_value(
-            set_interval_with_handle(
-                move || {
-                    elapsed.try_update(|s| *s += 1);
-                },
-                std::time::Duration::from_secs(1),
-            )
-            .ok(),
-        );
         let msg = RemoveWorktree {
             repo: base.get_value(),
             path: path_sv.get_value(),
             force: force_required() && force.get_untracked(),
             delete_branch: delete_branch.get_untracked() && merged(),
         };
-        let removed = path_sv.get_value();
-        let repo = base.get_value();
-        spawn(async move {
-            // F-18.6: espera a que el backend mate los PTY; si no, Windows puede negar el borrado
-            // de la carpeta del worktree porque un shell sigue usándola.
-            terminal::close_worktree(&repo, &removed).await;
-            let (fut, _cancel) = stream(msg, move |chunk| {
-                if let Some(key) = delete_phase_key(&chunk) {
-                    phase.try_set(Some(key));
-                }
-            });
-            let result = fut.await;
-            stop_ticker();
-            phase.try_set(None);
-            match result {
-                Ok(()) => {
-                    store.success(t("worktrees.deleted"), Some(removed.clone()));
-                    on_done.run(removed);
-                    on_close.run(());
-                }
-                Err(e) => store.report(&e, &t("worktrees.delete_failed")),
-            }
-            busy.try_set(false);
-        });
+        let name = short_name(&base.get_value(), &path_sv.get_value(), branch().as_deref());
+        if let Some(id) = start_removal(store, msg, name) {
+            current.set(Some(id));
+        }
     };
+    // Con el wizard abierto, el final se avisa aquí (en segundo plano lo hace el footer).
+    Effect::new(move |_| {
+        let Some(id) = current.get() else { return };
+        let Some(entry) = store.worktree_removals.with(|r| r.get(id).cloned()) else {
+            return;
+        };
+        if entry.is_running() || entry.background {
+            return;
+        }
+        current.set(None);
+        store.worktree_removals.update(|r| r.dismiss(id));
+        match entry.error() {
+            None => {
+                store.success(t("worktrees.deleted"), Some(entry.path.clone()));
+                on_done.run(entry.path);
+                on_close.run(());
+            }
+            Some(msg) => store.toast(
+                ToastKind::Error,
+                t("worktrees.delete_failed"),
+                Some(msg.to_string()),
+            ),
+        }
+    });
+    let background = Callback::new(move |()| {
+        if let Some(id) = current.get_untracked() {
+            store.worktree_removals.update(|r| r.detach(id));
+            current.set(None);
+        }
+        on_close.run(());
+    });
 
     let step0 = Callback::new(move |()| {
         view! {
@@ -1474,22 +1479,11 @@ fn DeleteWorktreeWizard(
                     }
                 })}
             {move || {
-                phase
+                already_removing
                     .get()
-                    .map(|key| {
-                        view! {
-                            <div class="worktree-delete-progress" role="status" aria-live="polite">
-                                <span class="spinner"></span>
-                                <span>{move || t(key)}</span>
-                                <span class="muted mono">{move || elapsed_label(elapsed.get())}</span>
-                            </div>
-                        }
-                    })
+                    .then(|| view! { <Callout kind="info">{move || t("worktrees.removal_running")}</Callout> })
             }}
-            {move || {
-                show_slow_hint(phase.get(), elapsed.get())
-                    .then(|| view! { <Callout kind="info">{move || t("worktrees.phase_slow")}</Callout> })
-            }}
+            {move || current.get().map(|id| view! { <RemovalProgress id=id /> })}
             <CommandPreview>
                 {move || {
                     let path = path_sv.get_value();
@@ -1537,10 +1531,12 @@ fn DeleteWorktreeWizard(
                 if step.get() == 0 {
                     preview.data.with(Option::is_none) || (dirty() > 0 && !force.get())
                 } else {
-                    force_required() && (!force.get() || typed.get() != confirm_name())
+                    already_removing.get()
+                        || (force_required() && (!force.get() || typed.get() != confirm_name()))
                 }
             })
             busy=busy
+            on_background=background
         >
             {body}
         </Wizard>

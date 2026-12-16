@@ -890,6 +890,18 @@ export async function installTauriMock(
             return data.patchCheck;
           case 'review.patch.apply':
             return null;
+          case 'vc.worktree.deletePreview': {
+            const target = data.worktrees.find((w) => w.path === payload.path);
+            return {
+              path: String(payload.path ?? ''),
+              branch: target?.branch ?? null,
+              dirtyFiles: [],
+              statusUnknown: false,
+              branchMerged: false,
+              isLocked: false,
+            };
+          }
+          case 'vc.worktree.remove':
           case 'vc.worktree.ensureColors':
           case 'vc.worktree.setColor':
           case 'vc.worktree.setRepoBase':
@@ -1237,6 +1249,21 @@ export async function installTauriMock(
               channel.onmessage(JSON.stringify(event));
             }
             if (data.improveHold) await new Promise(() => undefined);
+          } else if (type === 'vc.worktree.remove') {
+            // #400: fases del borrado; con `removeWorktreeHold` se queda borrando archivos.
+            for (const phase of ['phase:check', 'phase:status', 'phase:remove']) {
+              channel.onmessage(phase);
+              if (data.removeWorktreeStepMs) {
+                await new Promise((r) => setTimeout(r, data.removeWorktreeStepMs));
+              }
+            }
+            if (data.removeWorktreeHold) {
+              // `finishRemoval()` termina bien; `finishRemoval('mensaje')` simula un error de git.
+              const error = await new Promise<string | undefined>((resolve) => {
+                (w.__ARKA_E2E__ as Record<string, unknown>).finishRemoval = resolve;
+              });
+              if (error) throw { code: 'git.failed', message: error };
+            }
           } else if (type === 'vc.rebase') {
             // #367: el rebase anuncia cada paso aplicado (`rebase-step i/n <hash>`).
             const plan = ((args.payload as Record<string, unknown>).plan ?? []) as Array<{

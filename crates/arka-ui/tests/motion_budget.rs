@@ -34,6 +34,9 @@ const LOOP_WHITELIST: &[&str] = &[
     "dash-skeleton",
     "clone-shimmer",
     "improve-orb",
+    // #400: borrado de worktree en curso (chip de la barra de estado).
+    "removal-pulse",
+    "removal-slide",
 ];
 
 fn strip_comments(css: &str) -> String {

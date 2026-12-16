@@ -6766,6 +6766,33 @@ pub const DICT: &[Entry] = &[
         "Git sigue borrando archivos uno a uno. Si el worktree tiene vendor/, node_modules/ o builds, puede tardar varios minutos. No cierres la app.",
         "Git is still deleting files one by one. If the worktree has vendor/, node_modules/ or builds, this can take several minutes. Don't close the app."
     ),
+    entry!(
+        "worktrees.removal_background",
+        "En segundo plano",
+        "Run in background"
+    ),
+    entry!(
+        "worktrees.removal_background_hint",
+        "Cierra esta ventana; el borrado sigue y lo verás en la barra de estado.",
+        "Closes this window; the deletion keeps going and shows in the status bar."
+    ),
+    entry!(
+        "worktrees.removal_chip",
+        "Eliminando {name}",
+        "Removing {name}"
+    ),
+    entry!("worktrees.removal_done", "Completado", "Completed"),
+    entry!(
+        "worktrees.removal_failed",
+        "No se pudo eliminar",
+        "Could not remove"
+    ),
+    entry!("worktrees.removal_detail", "Ver detalle", "View details"),
+    entry!(
+        "worktrees.removal_running",
+        "Este worktree ya se está eliminando.",
+        "This worktree is already being removed."
+    ),
     entry!("worktrees.group", "Worktrees", "Worktrees"),
     entry!("worktrees.create", "Crear un worktree", "Create a worktree"),
     entry!(
