@@ -38,6 +38,7 @@ const fn spec(view: RepoView) -> TabSpec {
         RepoView::Health => (view, "health", || t("repo.health")),
         RepoView::Activity => (view, "chart", || t("repo.activity")),
         RepoView::Memory => (view, "memory", || t("repo.memory")),
+        RepoView::Engram => (view, "brain-circuit", || t("repo.engram")),
         RepoView::Reflog => (view, "history", || t("repo.reflog")),
         RepoView::Submodules => (view, "package", || t("repo.submodules")),
         RepoView::Hooks => (view, "webhook", || t("repo.hooks")),

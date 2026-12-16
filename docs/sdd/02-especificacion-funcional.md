@@ -1148,8 +1148,8 @@ criterios en esta oleada.
 - Sin Engram instalado, el bundle es idéntico y no hay error, aviso bloqueante ni configuración extra.
 - Con Engram accesible, `get_context` añade hasta N aportes relevantes con origen, fecha y referencia.
 - Timeout corto y degradación explícita a «no disponible», sin bloquear el resto del bundle.
-- Solo lectura: Arka nunca escribe en Engram. No se acopla a su esquema: usa API HTTP local o MCP, nunca el SQLite
-  directamente.
+- Solo lectura: este conector nunca escribe en Engram (los agentes sí, vía F-44.2). No se acopla a su esquema: usa API
+  HTTP local o MCP, nunca el SQLite directamente.
 - El merge lo hace Arka: dedupe por cita, mismo presupuesto y origen marcado.
 - Puerto `ContextEnricher` con `NullEnricher` por defecto; adaptador Engram solo en infraestructura.
 
@@ -3246,4 +3246,88 @@ Escenario: Relanzar con un borrador y el Historial desplazado
   Dado un borrador sin enviar en el asistente y el Historial desplazado
   Cuando salgo y vuelvo a abrir Arka
   Entonces vuelven el borrador y la misma posición del Historial
+```
+
+## F-43 · Software de terceros — P1
+
+Ajustes → **Software de terceros** muestra las herramientas externas de las que depende Arka, si están instaladas y
+cómo instalarlas. Hoy: `git` (obligatoria), `gh` (GitHub) y `engram` (memoria de agentes, F-44).
+
+- Cada herramienta muestra nombre, para qué la usa Arka, si es obligatoria u opcional, estado (instalada o no), versión
+  detectada y ruta del binario. La detección busca en `PATH` y en las ubicaciones habituales del sistema (igual que
+  `resolve_program`), sin pasar por un shell.
+- Para las no instaladas se listan los métodos de instalación del sistema operativo actual (Homebrew, `go install`,
+  `winget`, gestor de paquetes…), cada uno con su comando exacto copiable y un enlace a la documentación oficial.
+- Un método es **automático** cuando su instalador (p. ej. `brew`, `go` o `winget`) está disponible y no requiere
+  privilegios (`sudo`). Solo esos ofrecen el botón «Instalar»; el resto se muestran como instrucciones.
+- Instalar es un wizard de confirmación que muestra el comando exacto antes de ejecutarlo. El comando se lanza como
+  programa con argumentos en array (nunca a través de un shell) y la salida o el error se muestran al terminar. Después se
+  vuelve a detectar el estado.
+- Un método que no existe para la herramienta o el sistema, o cuyo instalador ya no está, se rechaza con un error claro.
+
+```gherkin
+Escenario: Ver qué falta
+  Dado engram no instalado y gh instalado
+  Cuando abro Ajustes → Software de terceros
+  Entonces veo gh "Instalada" con su versión y engram "No instalada" con sus métodos de instalación
+
+Escenario: Instalar con Homebrew
+  Dado macOS con brew disponible y engram no instalado
+  Cuando pulso "Instalar" en el método Homebrew de engram y confirmo
+  Entonces se ejecuta "brew install gentleman-programming/tap/engram" y engram aparece "Instalada"
+
+Escenario: Solo instrucciones
+  Dado Linux sin brew ni go
+  Cuando miro engram
+  Entonces veo los comandos para copiar y el enlace a la documentación, sin botón "Instalar"
+```
+
+## F-44 · Memoria de agentes con Engram — P1
+
+[Engram](https://github.com/Gentleman-Programming/engram) es una memoria persistente para agentes de IA (decisiones,
+bugs, descubrimientos…). Arka la integra en dos sitios, sin exigirla: sin Engram todo funciona igual.
+
+### F-44.1 Herramientas → Engram
+
+- El menú «Herramientas» del repositorio incluye **Engram**: una vista con buscador (Enter), selector «Este proyecto /
+  Todos los proyectos», botón de refrescar, lista de observaciones (tipo, título y fecha, más recientes primero) y
+  detalle de la seleccionada.
+- El detalle muestra título, `#id`, tipo, ámbito, `topic_key`, número de revisiones y el contenido, con las secciones
+  `**What**`, `**Why**`, `**Where**` y `**Learned**` como bloques «Qué», «Por qué», «Dónde» y «Aprendido»; el resto se
+  muestra como Markdown.
+- El proyecto se resuelve como lo hace Engram para la carpeta del repositorio (`/project/current?cwd=`).
+- Arka habla con el servicio HTTP local de Engram (`127.0.0.1:7437`, `ENGRAM_PORT` o `ENGRAM_HTTP_URL`); nunca abre su
+  SQLite. Si Engram está instalado pero el servicio no responde, la vista ofrece «Iniciar Engram» (`engram run -d`).
+- Sin Engram instalado, la vista explica qué es y enlaza a Ajustes → Software de terceros.
+- La vista es de solo lectura: quien escribe en la memoria son los agentes (F-44.2).
+
+### F-44.2 MCP de Arka con la memoria de Engram incluida
+
+- Si Engram está instalado, el servidor MCP de Arka (F-21) expone también las herramientas `mem_*` del perfil `agent`
+  de Engram (`mem_save`, `mem_search`, `mem_context`, `mem_session_summary`…), con sus mismos nombres y esquemas. Un
+  cliente que configura el MCP de Arka no necesita configurar Engram aparte.
+- Las llamadas `mem_*` se reenvían a `engram mcp --tools=agent` (proceso hijo por stdio, sin shell) con el último
+  repositorio configurado como directorio de trabajo, para que Engram resuelva el proyecto igual que si lo usara el
+  agente directamente.
+- Las `instructions` del MCP piden al agente guardar con `mem_save` lo que descubra (decisiones, bugs corregidos,
+  patrones, configuración) y consultar `mem_search`/`mem_context` antes de empezar.
+- Sin Engram, `tools/list` no cambia y llamar a una herramienta `mem_*` devuelve un error claro (no un fallo del
+  servidor). Un fallo o timeout de Engram se devuelve como `isError` sin afectar al resto de herramientas.
+- Las herramientas propias de Arka siguen siendo de solo lectura; F-21.25 sigue sin escribir en Engram por su cuenta.
+
+```gherkin
+Escenario: Un agente guarda un descubrimiento a través del MCP de Arka
+  Dado Engram instalado y un cliente configurado con el MCP de Arka para el repositorio "arka-git"
+  Cuando el agente llama a "mem_save" con título y contenido
+  Entonces la observación aparece en Herramientas → Engram para el proyecto "arka-git"
+
+Escenario: Sin Engram
+  Dado Engram no instalado
+  Cuando un cliente pide "tools/list" al MCP de Arka
+  Entonces recibe solo las herramientas de Arka
+
+Escenario: Explorar la memoria
+  Dado observaciones de Engram en el proyecto del repositorio
+  Cuando abro Herramientas → Engram y busco "worktree"
+  Entonces veo las coincidencias y al elegir una su detalle con "Qué", "Por qué" y "Dónde"
 ```

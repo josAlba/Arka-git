@@ -11,6 +11,7 @@ const NAMES = [
   'Salud',
   'Actividad',
   'Memoria',
+  'Engram',
   'Reflog',
   'Dependencias',
   'Hooks',
@@ -39,7 +40,7 @@ const visibleTabs = (page: Page) => page.locator('.viewtabs [role="tab"]:visible
 const moreButton = (page: Page) => page.locator('.viewtabs-more-btn');
 const menu = (page: Page) => page.locator('.viewtabs-menu');
 
-/** Ninguna pestaña visible está cortada y, con «Más», visibles + menú suman las 12. */
+/** Ninguna pestaña visible está cortada y, con «Más», visibles + menú suman las 13. */
 async function expectNoHalfCutTabs(page: Page) {
   for (const tab of await visibleTabs(page).all()) {
     expect(await fullyVisibleInBar(page, tab), await tab.innerText()).toBe(true);
@@ -63,7 +64,7 @@ async function openRepo(page: Page, width: number, assistant = false) {
     await page.keyboard.press('Control+I');
     await expect(page.locator('.assistant-panel')).toBeVisible();
   }
-  await expect(allTabs(page)).toHaveCount(12);
+  await expect(allTabs(page)).toHaveCount(13);
 }
 
 test.describe('#256 · pestañas que caben y menú «Más»', () => {
@@ -78,7 +79,7 @@ test.describe('#256 · pestañas que caben y menú «Más»', () => {
     await expectNoHalfCutTabs(page);
 
     await moreButton(page).click();
-    await expect(menu(page).getByRole('menuitemradio')).toHaveCount(8);
+    await expect(menu(page).getByRole('menuitemradio')).toHaveCount(9);
   });
 
   test('a 1920 px una secundaria activa se añade tras las principales', async ({ page }) => {
@@ -99,7 +100,7 @@ test.describe('#256 · pestañas que caben y menú «Más»', () => {
       await expect(more).toHaveAttribute('aria-expanded', 'false');
       const visible = await visibleTabs(page).count();
       expect(visible).toBeGreaterThan(2);
-      expect(visible).toBeLessThan(12);
+      expect(visible).toBeLessThan(13);
       await expect(page.getByRole('tab', { name: 'Historial' })).toBeVisible();
       await expectNoHalfCutTabs(page);
 
@@ -107,7 +108,7 @@ test.describe('#256 · pestañas que caben y menú «Más»', () => {
       await expect(more).toHaveAttribute('aria-expanded', 'true');
       await expect(menu(page)).toHaveAttribute('role', 'menu');
       const items = menu(page).getByRole('menuitemradio');
-      await expect(items).toHaveCount(12 - visible);
+      await expect(items).toHaveCount(13 - visible);
       await expect(items.last()).toHaveAccessibleName('Notas');
       for (const item of await items.all()) {
         await expect(item).toHaveAttribute('aria-checked', 'false');
@@ -135,7 +136,7 @@ test.describe('#256 · pestañas que caben y menú «Más»', () => {
     await moreButton(page).click();
     await expect(menu(page).getByRole('menuitemradio', { name: 'Notas' })).toHaveCount(0);
     const total = (await visibleTabs(page).count()) + (await menu(page).getByRole('menuitemradio').count());
-    expect(total).toBe(12);
+    expect(total).toBe(13);
   });
 
   test('el menú se maneja con el teclado y Escape devuelve el foco', async ({ page }) => {

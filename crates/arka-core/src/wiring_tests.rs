@@ -5,6 +5,8 @@ use std::sync::Arc;
 use arka_contract::*;
 use futures::executor::block_on;
 
+use crate::agent_memory::application as agent_memory;
+use crate::agent_memory::application::fakes::FakeEngram;
 use crate::assistant::application::fakes::{
     FakeAi, FakeConflicts as FakeAiConflicts, FakeSource, MemorySecrets, SeqChatIds,
 };
@@ -41,7 +43,7 @@ use crate::shared::{Bus, Ctx, FixedClock, InMemoryDocumentStore};
 use crate::ssh::application as ssh;
 use crate::ssh::application::fakes::{FakeSshGateway, FakeSshKeys, SeqSshIds};
 use crate::system::application as system;
-use crate::system::application::fakes::FakeVolumes;
+use crate::system::application::fakes::{FakeInstaller, FakeTools, FakeVolumes};
 use crate::updates::application as updates;
 use crate::updates::application::fakes::FakeUpdater;
 use crate::updates::domain::InstallKind;
@@ -61,6 +63,9 @@ use crate::workspace::domain::ProjectGroups;
 fn bus() -> Bus {
     let updater = Arc::new(FakeUpdater::new("", InstallKind::Development));
     let clock = Arc::new(FixedClock::at("2026-11-29T10:00:00Z"));
+    // F-43 / F-44: software de terceros y Engram.
+    let tool_probe = Arc::new(FakeTools::new(crate::system::domain::Os::Linux));
+    let engram = Arc::new(FakeEngram::default());
     let review_compare = Arc::new(FakeCompare::default());
     let review_git = Arc::new(FakeReviewGit::default());
     let review_store = Arc::new(InMemoryDocumentStore::new(ReviewBook::default()));
@@ -198,6 +203,16 @@ fn bus() -> Bus {
         .register::<SystemVolumes, _>(system::VolumesQueryHandler::new(Arc::new(
             FakeVolumes::default(),
         )))
+        .register::<ThirdPartyTools, _>(system::ThirdPartyToolsHandler::new(tool_probe.clone()))
+        .register::<InstallThirdPartyTool, _>(system::InstallThirdPartyToolHandler::new(
+            tool_probe.clone(),
+            Arc::new(FakeInstaller::default()),
+        ))
+        .register::<EngramStatus, _>(agent_memory::EngramStatusHandler::new(engram.clone()))
+        .register::<EngramObservations, _>(agent_memory::EngramObservationsHandler::new(
+            engram.clone(),
+        ))
+        .register::<EngramStart, _>(agent_memory::EngramStartHandler::new(engram.clone()))
         .register::<AuditLogEntries, _>(audit::AuditLogQueryHandler::new(audit_trail.clone()))
         .register::<ClearAuditLog, _>(audit::ClearAuditLogHandler::new(audit_trail))
         .register::<GetSettings, _>(settings::GetSettingsHandler::new(app_settings.clone()))
@@ -826,7 +841,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         OpenBlob::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 308 - app_only.len());
+    assert_eq!(registered.len(), 313 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

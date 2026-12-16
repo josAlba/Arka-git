@@ -536,6 +536,74 @@ pub struct VolumeDto {
 pub struct SystemVolumes;
 message!(SystemVolumes, "system.volumes", Query, Vec<VolumeDto>);
 
+// ───────────────────────────── Software de terceros (F-43) ─────────────────────────────
+
+/// Herramientas externas de las que depende Arka.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ThirdPartyToolId {
+    Git,
+    Gh,
+    Engram,
+}
+
+/// Una forma de instalar una herramienta en el sistema actual.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallMethodDto {
+    /// Id estable dentro de la herramienta (`brew`, `go`, `winget`…).
+    pub id: String,
+    /// Nombre legible («Homebrew»).
+    pub label: String,
+    /// Comando copiable tal cual (solo para mostrar).
+    pub command: String,
+    /// El instalador está disponible y no necesita privilegios: Arka puede ejecutarlo.
+    pub automatic: bool,
+}
+
+/// Estado de una herramienta externa.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThirdPartyToolDto {
+    pub id: ThirdPartyToolId,
+    pub name: String,
+    /// Para qué la usa Arka.
+    pub purpose: String,
+    pub required: bool,
+    pub installed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// Documentación oficial de instalación.
+    pub docs_url: String,
+    #[serde(default)]
+    pub install_methods: Vec<InstallMethodDto>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ThirdPartyTools;
+message!(
+    ThirdPartyTools,
+    "system.thirdPartyTools",
+    Query,
+    Vec<ThirdPartyToolDto>
+);
+
+/// Ejecuta un método de instalación automático. Si falla, el error lleva la salida del instalador.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallThirdPartyTool {
+    pub tool: ThirdPartyToolId,
+    pub method: String,
+}
+message!(
+    InstallThirdPartyTool,
+    "system.installThirdPartyTool",
+    Command,
+    ()
+);
+
 // ───────────────────────────── Auditoría de comandos (F-15) ─────────────────────────────
 
 /// Origen de una ejecución auditada.
@@ -6642,6 +6710,85 @@ pub struct McpRevokeClient {
 }
 message!(McpRevokeClient, "mcp.revokeClient", Command, ());
 
+// ───────────────────────────── Memoria de agentes: Engram (F-44) ─────────────────────────────
+
+/// F-44.1: estado de Engram en esta máquina y proyecto que resuelve para el repositorio.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngramStatusDto {
+    /// El binario `engram` está instalado.
+    pub installed: bool,
+    /// El servicio HTTP local responde.
+    pub running: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// Base del servicio HTTP (`http://127.0.0.1:7437`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<String>,
+    /// Proyecto de Engram para el repositorio pedido.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+}
+
+/// F-44.1: estado de Engram para un repositorio (opcional).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngramStatus {
+    #[serde(default)]
+    pub repo: Option<String>,
+}
+message!(EngramStatus, "engram.status", Query, EngramStatusDto);
+
+/// F-44.1: una observación de Engram.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngramObservationDto {
+    pub id: i64,
+    /// `decision`, `bugfix`, `discovery`, `session_summary`…
+    pub kind: String,
+    pub title: String,
+    pub content: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic_key: Option<String>,
+    pub revision_count: u32,
+    /// `AAAA-MM-DD HH:MM:SS` tal como lo da Engram.
+    pub created_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
+}
+
+/// F-44.1: observaciones recientes o que coinciden con `query`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngramObservations {
+    /// Repositorio cuyo proyecto se consulta (ignorado con `all_projects`).
+    #[serde(default)]
+    pub repo: Option<String>,
+    #[serde(default)]
+    pub all_projects: bool,
+    /// Búsqueda de texto; vacía = las más recientes.
+    #[serde(default)]
+    pub query: Option<String>,
+    /// 0 = valor por defecto.
+    #[serde(default)]
+    pub limit: u32,
+}
+message!(
+    EngramObservations,
+    "engram.observations",
+    Query,
+    Vec<EngramObservationDto>
+);
+
+/// F-44.1: arranca el servicio local de Engram (`engram run -d`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct EngramStart;
+message!(EngramStart, "engram.start", Command, ());
+
 // ───────────────────────────── Claves SSH (F-32) ─────────────────────────────
 
 /// F-32.1: clave pública de `~/.ssh`. Nunca incluye la clave privada.
@@ -8234,6 +8381,11 @@ mod tests {
             SshRepositoryStatus::TYPE,
             SystemEnvironment::TYPE,
             SystemVolumes::TYPE,
+            ThirdPartyTools::TYPE,
+            InstallThirdPartyTool::TYPE,
+            EngramStatus::TYPE,
+            EngramObservations::TYPE,
+            EngramStart::TYPE,
             AuditLogEntries::TYPE,
             ClearAuditLog::TYPE,
             GetSettings::TYPE,
@@ -10131,5 +10283,58 @@ mod tests {
                 .get("findings")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn f_43_herramientas_de_terceros_en_camel_case() {
+        let dto = ThirdPartyToolDto {
+            id: ThirdPartyToolId::Engram,
+            name: "Engram".into(),
+            purpose: "Memoria".into(),
+            required: false,
+            installed: false,
+            version: None,
+            path: None,
+            docs_url: "https://example.com".into(),
+            install_methods: vec![InstallMethodDto {
+                id: "brew".into(),
+                label: "Homebrew".into(),
+                command: "brew install x".into(),
+                automatic: true,
+            }],
+        };
+        let json = serde_json::to_string(&dto).unwrap();
+        assert!(json.contains(r#""id":"engram""#));
+        assert!(json.contains(r#""docsUrl":"https://example.com""#));
+        assert!(json.contains(r#""installMethods":[{"#));
+        assert!(!json.contains("version"));
+        let install: InstallThirdPartyTool =
+            serde_json::from_str(r#"{"tool":"gh","method":"brew"}"#).unwrap();
+        assert_eq!(install.tool, ThirdPartyToolId::Gh);
+        assert_eq!(InstallThirdPartyTool::KIND, MessageKind::Command);
+        assert_eq!(ThirdPartyTools::KIND, MessageKind::Query);
+    }
+
+    #[test]
+    fn f_44_observaciones_de_engram_con_valores_por_defecto() {
+        let query: EngramObservations = serde_json::from_str("{}").unwrap();
+        assert!(!query.all_projects);
+        assert_eq!(query.limit, 0);
+        let query: EngramObservations =
+            serde_json::from_str(r#"{"repo":"/r","allProjects":true,"query":"x","limit":5}"#)
+                .unwrap();
+        assert!(query.all_projects);
+        assert_eq!(query.repo.as_deref(), Some("/r"));
+        let dto = EngramObservationDto {
+            id: 7,
+            kind: "decision".into(),
+            topic_key: Some("a/b".into()),
+            revision_count: 2,
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&dto).unwrap();
+        assert!(json.contains(r#""topicKey":"a/b""#));
+        assert!(json.contains(r#""revisionCount":2"#));
+        assert_eq!(EngramStart::KIND, MessageKind::Command);
     }
 }

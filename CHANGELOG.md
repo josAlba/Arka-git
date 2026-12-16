@@ -4,6 +4,15 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+### Añadido
+
+- **Herramientas → Engram** (F-44.1): explora la memoria de los agentes de IA del proyecto (búsqueda, «Este proyecto /
+  Todos los proyectos» y detalle con Qué / Por qué / Dónde / Aprendido). Si Engram está parado, se puede iniciar.
+- **Memoria de Engram en el MCP de Arka** (F-44.2): con Engram instalado, el MCP expone sus herramientas `mem_*` y pide
+  al agente guardar lo que descubra; no hace falta configurar Engram aparte.
+- **Ajustes → Software de terceros** (F-43): estado y versión de `git`, `gh` y `engram`, comandos de instalación por
+  sistema y botón «Instalar» (con confirmación) cuando el instalador está disponible y no necesita privilegios.
+
 ## [0.21.0] - 2026-12-15
 
 ### Cambiado

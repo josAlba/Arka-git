@@ -13800,6 +13800,172 @@ pub const DICT: &[Entry] = &[
         "No se pudo abrir la página",
         "Could not open the page"
     ),
+    // F-43: Ajustes → Software de terceros.
+    entry!(
+        "settings.third_party",
+        "Software de terceros",
+        "Third-party software"
+    ),
+    entry!(
+        "third_party.intro",
+        "Herramientas externas que usa Arka: si están instaladas, su versión y cómo instalar las que faltan.",
+        "External tools Arka uses: whether they are installed, their version and how to install the missing ones."
+    ),
+    entry!(
+        "third_party.loading",
+        "Detectando herramientas…",
+        "Detecting tools…"
+    ),
+    entry!(
+        "third_party.failed",
+        "No se pudieron detectar las herramientas",
+        "Could not detect the tools"
+    ),
+    entry!(
+        "third_party.all_installed",
+        "Todo instalado",
+        "All installed"
+    ),
+    entry!("third_party.missing", "Faltan {n}", "{n} missing"),
+    entry!("third_party.installed", "Instalada", "Installed"),
+    entry!(
+        "third_party.installed_version",
+        "Instalada · {version}",
+        "Installed · {version}"
+    ),
+    entry!("third_party.not_installed", "No instalada", "Not installed"),
+    entry!("third_party.required", "Obligatoria", "Required"),
+    entry!("third_party.optional", "Opcional", "Optional"),
+    entry!(
+        "third_party.how_to_install",
+        "Cómo instalarla",
+        "How to install it"
+    ),
+    entry!("third_party.manual", "Manual", "Manual"),
+    entry!("third_party.copy", "Copiar el comando", "Copy the command"),
+    entry!("third_party.copied", "Comando copiado", "Command copied"),
+    entry!("third_party.install", "Instalar", "Install"),
+    entry!("third_party.installing", "Instalando…", "Installing…"),
+    entry!("third_party.docs", "Documentación", "Documentation"),
+    entry!(
+        "third_party.install_title",
+        "Instalar {name}",
+        "Install {name}"
+    ),
+    entry!(
+        "third_party.install_confirm",
+        "Arka ejecutará este comando en tu equipo. Puede tardar unos minutos.",
+        "Arka will run this command on your computer. It may take a few minutes."
+    ),
+    entry!(
+        "third_party.install_done",
+        "{name} instalado",
+        "{name} installed"
+    ),
+    entry!(
+        "third_party.install_failed",
+        "La instalación falló",
+        "The installation failed"
+    ),
+    // F-44.1: Herramientas → Engram.
+    entry!("repo.engram", "Engram", "Engram"),
+    entry!("engram.title", "Engram", "Engram"),
+    entry!(
+        "engram.description",
+        "Memoria persistente de los agentes de IA: decisiones, bugs y descubrimientos.",
+        "Persistent memory of AI agents: decisions, bugs and discoveries."
+    ),
+    entry!(
+        "engram.description_project",
+        "Memoria de los agentes de IA · proyecto {project}",
+        "AI agents' memory · project {project}"
+    ),
+    entry!(
+        "engram.loading",
+        "Cargando la memoria…",
+        "Loading the memory…"
+    ),
+    entry!(
+        "engram.status_failed",
+        "No se pudo consultar Engram",
+        "Could not query Engram"
+    ),
+    entry!(
+        "engram.list_failed",
+        "No se pudo cargar la memoria",
+        "Could not load the memory"
+    ),
+    entry!("engram.chip_missing", "No instalado", "Not installed"),
+    entry!("engram.chip_stopped", "Parado", "Stopped"),
+    entry!("engram.chip_running", "En marcha", "Running"),
+    entry!(
+        "engram.chip_running_version",
+        "En marcha · {version}",
+        "Running · {version}"
+    ),
+    entry!(
+        "engram.not_installed_title",
+        "Engram no está instalado",
+        "Engram is not installed"
+    ),
+    entry!(
+        "engram.not_installed_hint",
+        "Engram guarda lo que los agentes de IA aprenden del proyecto entre sesiones. Al instalarlo, el MCP de Arka incluye sus herramientas mem_* sin configurar nada más.",
+        "Engram keeps what AI agents learn about the project across sessions. Once installed, Arka's MCP includes its mem_* tools with no extra setup."
+    ),
+    entry!(
+        "engram.open_third_party",
+        "Instalar desde Software de terceros",
+        "Install from Third-party software"
+    ),
+    entry!("engram.docs", "Qué es Engram", "What is Engram"),
+    entry!(
+        "engram.stopped_title",
+        "Engram no está en marcha.",
+        "Engram is not running."
+    ),
+    entry!(
+        "engram.stopped_hint",
+        "Inicia su servicio local para ver la memoria (equivale a «engram run -d»).",
+        "Start its local service to see the memory (same as “engram run -d”)."
+    ),
+    entry!("engram.start", "Iniciar Engram", "Start Engram"),
+    entry!("engram.starting", "Iniciando…", "Starting…"),
+    entry!(
+        "engram.start_failed",
+        "No se pudo iniciar Engram",
+        "Could not start Engram"
+    ),
+    entry!(
+        "engram.search_placeholder",
+        "Buscar en la memoria (Enter)",
+        "Search the memory (Enter)"
+    ),
+    entry!("engram.scope", "Ámbito", "Scope"),
+    entry!("engram.scope_project", "Este proyecto", "This project"),
+    entry!("engram.scope_all", "Todos los proyectos", "All projects"),
+    entry!(
+        "engram.list_aria",
+        "Observaciones de la memoria",
+        "Memory observations"
+    ),
+    entry!("engram.empty_title", "Sin observaciones", "No observations"),
+    entry!(
+        "engram.empty_hint",
+        "Cuando un agente guarde algo con mem_save aparecerá aquí.",
+        "When an agent saves something with mem_save it will show up here."
+    ),
+    entry!(
+        "engram.pick",
+        "Elige una observación",
+        "Pick an observation"
+    ),
+    entry!("engram.revisions", "{n} revisiones", "{n} revisions"),
+    entry!("engram.no_content", "Sin contenido", "No content"),
+    entry!("engram.section_what", "Qué", "What"),
+    entry!("engram.section_why", "Por qué", "Why"),
+    entry!("engram.section_where", "Dónde", "Where"),
+    entry!("engram.section_learned", "Aprendido", "Learned"),
     // #256 / #281: menú «Herramientas» de la barra de pestañas del repositorio.
     entry!("repo.tabs_more", "Herramientas", "Tools"),
     entry!(

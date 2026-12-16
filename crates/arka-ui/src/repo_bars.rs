@@ -12,13 +12,14 @@ use crate::repo_view::RepoView;
 
 /// Orden de las pestañas del repositorio. Las [`PRIMARY_VIEWS`] primeras van siempre en la
 /// barra; el resto vive en el menú «Herramientas» (salvo la activa, que se muestra tras ellas).
-pub const VIEW_ORDER: [RepoView; 12] = [
+pub const VIEW_ORDER: [RepoView; 13] = [
     RepoView::Graph,
     RepoView::Changes,
     RepoView::GitHub,
     RepoView::Health,
     RepoView::Activity,
     RepoView::Memory,
+    RepoView::Engram,
     RepoView::Reflog,
     RepoView::Submodules,
     RepoView::Hooks,
