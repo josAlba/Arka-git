@@ -11,7 +11,7 @@ use async_trait::async_trait;
 
 use crate::shared::{AppResult, Ctx, Progress};
 use crate::version_control::domain::{
-    BlameReport, FileHistoryEntry, FsckReport, MaintenanceStatus, RepositorySize,
+    BlameReport, FileHistoryEntry, FsckReport, MaintenanceStatus, OperationStep, RepositorySize,
     StaleRemoteBranch, StashEntry, TagEntry, Worktree, WorktreePathState,
 };
 
@@ -368,6 +368,25 @@ pub trait ConflictGateway: Send + Sync {
     async fn versions(&self, repo: &str, path: &str) -> AppResult<ConflictVersions>;
     /// `git add -- <path>` cuando el archivo ya no tiene marcadores.
     async fn stage(&self, repo: &str, path: &str) -> AppResult<()>;
+    /// F-07.6: diff unificado de `HEAD` al archivo del árbol de trabajo (`git diff HEAD -- path`).
+    async fn result_diff(&self, repo: &str, path: &str) -> AppResult<String>;
+}
+
+/// F-07.6: operación detenida por conflictos tal como la deja git en `.git`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OperationContext {
+    pub operation: Option<RepoOperation>,
+    /// Rama actual o, en un rebase, la que se está reescribiendo.
+    pub branch: Option<String>,
+    /// Lado `HEAD` («ours»).
+    pub ours: Option<String>,
+    /// Lado que entra («theirs»): rama o commit.
+    pub theirs: Option<String>,
+    /// Asunto del commit que se aplica.
+    pub commit_summary: Option<String>,
+    pub step: Option<OperationStep>,
+    /// Archivos que siguen sin fusionar (`git diff --diff-filter=U`).
+    pub conflicted_files: Vec<String>,
 }
 
 impl OperationOutcome {
@@ -443,6 +462,8 @@ pub trait IntegrationGateway: Send + Sync {
     async fn continue_operation(&self, repo: &str) -> AppResult<OperationOutcome>;
     async fn abort_operation(&self, repo: &str) -> AppResult<OperationOutcome>;
     async fn skip_operation(&self, repo: &str) -> AppResult<OperationOutcome>;
+    /// F-07.6: lados, rama, paso y archivos sin fusionar de la operación en curso.
+    async fn operation_context(&self, repo: &str) -> AppResult<OperationContext>;
 }
 
 /// F-17.1–F-17.4: almacén de objetos, salud, fsck y mantenimiento programado.

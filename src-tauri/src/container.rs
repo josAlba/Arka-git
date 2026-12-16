@@ -492,7 +492,15 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         )))
         .register::<ContinueOperation, _>(vc::ContinueOperationHandler::new(integration.clone()))
         .register::<AbortOperation, _>(vc::AbortOperationHandler::new(integration.clone()))
-        .register::<SkipOperation, _>(vc::SkipOperationHandler::new(integration))
+        .register::<SkipOperation, _>(vc::SkipOperationHandler::new(integration.clone()))
+        // F-07.6: Conflict Wizard (resumen de la operación y revisión del resultado).
+        .register::<VcConflictSession, _>(vc::ConflictSessionQueryHandler::new(
+            integration,
+            conflict.clone(),
+        ))
+        .register::<VcConflictResultDiff, _>(vc::ConflictResultDiffQueryHandler::new(
+            conflict.clone(),
+        ))
         .register::<VcConflictFile, _>(vc::ConflictFileQueryHandler::new(conflict.clone()))
         .register::<SaveConflictResolution, _>(vc::SaveConflictResolutionHandler::new(
             conflict.clone(),

@@ -139,6 +139,13 @@ impl ConflictGateway for GitConflict {
             .await
             .map(drop)
     }
+
+    async fn result_diff(&self, repo: &str, path: &str) -> AppResult<String> {
+        safe_ref(path)?;
+        self.git
+            .exec(repo, &git_args!["diff", "--no-color", "HEAD", "--", path])
+            .await
+    }
 }
 
 #[async_trait]

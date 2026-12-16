@@ -11,7 +11,7 @@ use async_trait::async_trait;
 use super::ports::{
     BranchGateway, CancelToken, CommitDate, CommitHistoryReader, ConflictGateway, ConflictVersions,
     FileHistoryReader, ForcePushPreview, IntegrationGateway, LogEntry, MergePreviewData,
-    OperationOutcome, PatchApplication, PatchGateway, RemoteGateway, RepoStatus,
+    OperationContext, OperationOutcome, PatchApplication, PatchGateway, RemoteGateway, RepoStatus,
     RepositoryMaintenance, StashGateway, TagGateway, TagPushResult, WorkingTreeGateway,
     WorktreeGateway,
 };
@@ -846,6 +846,8 @@ pub struct FakeConflicts {
     pub versions: Mutex<HashMap<String, ConflictVersions>>,
     pub staged: Mutex<Vec<String>>,
     pub writes: Mutex<Vec<(String, String)>>,
+    /// F-07.6: diff `HEAD` → resultado por archivo.
+    pub result_diffs: Mutex<HashMap<String, String>>,
     pub error: Option<DomainError>,
 }
 
@@ -900,6 +902,17 @@ impl ConflictGateway for FakeConflicts {
         self.staged.lock().unwrap().push(path.to_string());
         Ok(())
     }
+
+    async fn result_diff(&self, _repo: &str, path: &str) -> AppResult<String> {
+        self.check()?;
+        Ok(self
+            .result_diffs
+            .lock()
+            .unwrap()
+            .get(path)
+            .cloned()
+            .unwrap_or_default())
+    }
 }
 
 /// F-06: doble de prueba de integración de ramas; registra cada operación.
@@ -914,6 +927,8 @@ pub struct FakeIntegration {
     pub reverts: Mutex<Vec<String>>,
     pub resets: Mutex<Vec<String>>,
     pub operation_calls: Mutex<Vec<String>>,
+    /// F-07.6: contexto que devuelve `operation_context`.
+    pub context: Mutex<OperationContext>,
     pub error: Option<DomainError>,
 }
 
@@ -1046,6 +1061,13 @@ impl IntegrationGateway for FakeIntegration {
     async fn skip_operation(&self, _repo: &str) -> AppResult<OperationOutcome> {
         self.operation_calls.lock().unwrap().push("skip".into());
         self.result()
+    }
+
+    async fn operation_context(&self, _repo: &str) -> AppResult<OperationContext> {
+        match &self.error {
+            Some(e) => Err(e.clone()),
+            None => Ok(self.context.lock().unwrap().clone()),
+        }
     }
 }
 

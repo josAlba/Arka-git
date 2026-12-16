@@ -534,7 +534,14 @@ fn bus() -> Bus {
         ))
         .register::<ContinueOperation, _>(vc::ContinueOperationHandler::new(integration.clone()))
         .register::<AbortOperation, _>(vc::AbortOperationHandler::new(integration.clone()))
-        .register::<SkipOperation, _>(vc::SkipOperationHandler::new(integration))
+        .register::<SkipOperation, _>(vc::SkipOperationHandler::new(integration.clone()))
+        .register::<VcConflictSession, _>(vc::ConflictSessionQueryHandler::new(
+            integration,
+            conflicts.clone(),
+        ))
+        .register::<VcConflictResultDiff, _>(vc::ConflictResultDiffQueryHandler::new(
+            conflicts.clone(),
+        ))
         .register::<VcConflictFile, _>(vc::ConflictFileQueryHandler::new(conflicts.clone()))
         .register::<SaveConflictResolution, _>(vc::SaveConflictResolutionHandler::new(
             conflicts.clone(),
@@ -819,7 +826,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         OpenBlob::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 306 - app_only.len());
+    assert_eq!(registered.len(), 308 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

@@ -6164,6 +6164,102 @@ aside.detail[aria-busy="true"] > .detail-head {
   background: rgba(247, 118, 142, 0.12);
 }
 /* Editor de conflictos (F-07.2/F-07.3) */
+/* F-07.6: Conflict Wizard */
+.conflict-wizard-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.conflict-progress {
+  width: 120px;
+  accent-color: var(--ok);
+}
+.conflict-sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.conflict-side-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-2);
+}
+.conflict-side-card.ours {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-2));
+}
+.conflict-side-card.theirs {
+  border-color: var(--accent-2);
+  background: color-mix(in srgb, var(--accent-2) 8%, var(--bg-2));
+}
+.conflict-options {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+.conflict-wizard-files {
+  display: grid;
+  grid-template-columns: minmax(180px, 240px) 1fr;
+  gap: 12px;
+  min-height: 360px;
+}
+.conflict-file-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow: auto;
+}
+.conflict-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-1);
+  color: var(--fg-0);
+  text-align: left;
+  cursor: pointer;
+}
+.conflict-file:hover {
+  background: var(--bg-hover);
+}
+.conflict-file.active {
+  border-color: var(--accent);
+}
+.conflict-wizard-editor {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.conflict-review {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.conflict-wizard-abort {
+  margin-top: 12px;
+}
+.conflict-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: var(--font-sm);
+  margin: 4px 0;
+}
+.conflict-editor:focus {
+  outline: none;
+}
+
 .conflict-editor {
   display: flex;
   flex-direction: column;
