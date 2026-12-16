@@ -6251,7 +6251,7 @@ aside.detail[aria-busy="true"] > .detail-head {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  font-size: 12px;
+  font-size: var(--font-sm);
   margin: 4px 0;
 }
 .conflict-editor:focus {
