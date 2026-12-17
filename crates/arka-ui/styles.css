@@ -4391,6 +4391,11 @@ aside.detail[aria-busy="true"] > .detail-head {
   color: var(--fg-2);
 }
 /* #365: vista dividida (antiguo | nuevo). */
+/* Audit-P2: diff enorme cortado hasta «Mostrar todo». */
+.diff-show-all {
+  display: block;
+  margin: 8px auto;
+}
 .diff-split .ln.split-pair {
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr) 44px minmax(0, 1fr);

@@ -3677,6 +3677,11 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("diff_view.differences", "Diferencias", "Differences"),
     entry!(
+        "diff_view.show_all",
+        "Mostrar todo ({n} líneas más)",
+        "Show all ({n} more lines)"
+    ),
+    entry!(
         "history_filters.none",
         "Sin filtros activos",
         "No active filters"
