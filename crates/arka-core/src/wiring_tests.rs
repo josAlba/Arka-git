@@ -24,7 +24,8 @@ use crate::integrations::application as forge;
 use crate::integrations::application::fakes::FakeForgeApi;
 use crate::memory::application as memory;
 use crate::memory::application::commit_review::{
-    CommitReviewQueries, CommitReviewQueue, CommitReviewService,
+    CancelCommitReviewHandler, CommitNotesHandler, CommitReviewPlanHandler, CommitReviewService,
+    CommitReviewStatusHandler, CommitTimelineHandler, ReviewCommitsHandler, SetCommitReviewHandler,
 };
 use crate::memory::application::fakes::{
     FakeCommitLog, FakeInsightModel, InMemoryInsightStore, ManualReviewer,
@@ -774,23 +775,22 @@ fn bus() -> Bus {
         ))
         .register::<MemoryStatus, _>(memory::StatusHandler::new(memory_service.clone()))
         .register::<MemoryModuleMap, _>(memory::ModuleMapHandler::new(memory_service.clone()))
-        .register::<MemoryCommitNotes, _>(CommitReviewQueries::new(commit_review.clone()))
-        .register::<MemoryCommitTimeline, _>(CommitReviewQueries::new(commit_review.clone()))
-        .register::<MemoryCommitReviewPlan, _>(CommitReviewQueries::new(commit_review.clone()))
-        .register::<MemoryCommitReviewStatus, _>(CommitReviewQueue::new(
+        .register::<MemoryCommitNotes, _>(CommitNotesHandler::new(commit_review.clone()))
+        .register::<MemoryCommitTimeline, _>(CommitTimelineHandler::new(commit_review.clone()))
+        .register::<MemoryCommitReviewPlan, _>(CommitReviewPlanHandler::new(commit_review.clone()))
+        .register::<MemoryCommitReviewStatus, _>(CommitReviewStatusHandler::new(
             commit_review.clone(),
             commit_worker.clone(),
         ))
-        .register::<MemorySetCommitReview, _>(CommitReviewQueue::new(
+        .register::<MemorySetCommitReview, _>(SetCommitReviewHandler::new(
             commit_review.clone(),
             commit_worker.clone(),
         ))
-        .register::<MemoryReviewCommits, _>(CommitReviewQueue::new(
+        .register::<MemoryReviewCommits, _>(ReviewCommitsHandler::new(
             commit_review.clone(),
             commit_worker.clone(),
         ))
-        .register::<MemoryCancelCommitReview, _>(CommitReviewQueue::new(
-            commit_review.clone(),
+        .register::<MemoryCancelCommitReview, _>(CancelCommitReviewHandler::new(
             commit_worker.clone(),
         ))
         .register::<MemorySearch, _>(memory::SearchHandler::new(memory_service.clone()))

@@ -418,9 +418,16 @@ impl SqliteMemoryStore {
         self.registry.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Identidad para lecturas (queries, auditoría #414): no crea `meta.json` ni registra el repo.
+    /// Sin identidad previa se usa la derivada de la ruta, que no tiene índice: resultado vacío.
+    fn existing_repo_id(&self, repo: &str) -> String {
+        repo_identity_with(Path::new(repo), false).0
+    }
+
+    /// Identidad para escrituras: la crea si hace falta y registra el repo.
     fn repo_id(&self, repo: &str) -> AppResult<String> {
         if self.read_only {
-            return Ok(repo_identity_with(Path::new(repo), false).0);
+            return Ok(self.existing_repo_id(repo));
         }
         let (id, root) = repo_identity(Path::new(repo));
         let wt = worktree_id(&root);
@@ -1086,7 +1093,7 @@ impl SqliteMemoryStore {
     }
 
     fn load_meta(&self, repo: &str) -> AppResult<IndexMeta> {
-        let id = self.repo_id(repo)?;
+        let id = self.existing_repo_id(repo);
         let wt = worktree_id(&self.root(repo));
         let enabled = self.enabled(&id);
         let path = self.index_path(&id);
@@ -1247,7 +1254,7 @@ impl MemoryStore for SqliteMemoryStore {
     }
 
     async fn load_snapshot(&self, repo: &str, rev: Option<&str>) -> AppResult<Option<Snapshot>> {
-        let id = self.repo_id(repo)?;
+        let id = self.existing_repo_id(repo);
         let path = self.index_path(&id);
         if !path.exists() {
             return Ok(None);
@@ -1265,7 +1272,7 @@ impl MemoryStore for SqliteMemoryStore {
         limit: u32,
         cursor: Option<&str>,
     ) -> AppResult<SearchPage> {
-        let id = self.repo_id(repo)?;
+        let id = self.existing_repo_id(repo);
         let path = self.index_path(&id);
         if !path.exists() {
             return Ok(SearchPage::default());
@@ -1368,7 +1375,7 @@ impl MemoryStore for SqliteMemoryStore {
     }
 
     async fn symbol(&self, repo: &str, id: &str) -> AppResult<Option<Node>> {
-        let id_repo = self.repo_id(repo)?;
+        let id_repo = self.existing_repo_id(repo);
         let path = self.index_path(&id_repo);
         if !path.exists() {
             return Ok(None);
@@ -1427,7 +1434,7 @@ impl MemoryStore for SqliteMemoryStore {
     }
 
     async fn delete_info(&self, repo: &str, running: bool) -> AppResult<DeleteInfo> {
-        let id = self.repo_id(repo)?;
+        let id = self.existing_repo_id(repo);
         let path = self.index_path(&id);
         Ok(DeleteInfo {
             repo_id: id,
@@ -1499,7 +1506,7 @@ impl MemoryStore for SqliteMemoryStore {
                 ..Default::default()
             });
         };
-        let id = self.repo_id(repo)?;
+        let id = self.existing_repo_id(repo);
         let path = self.index_path(&id);
         if !path.exists() {
             return Ok(StoreDiagnostics {
@@ -1583,7 +1590,7 @@ impl MemoryStore for SqliteMemoryStore {
     }
 
     async fn job(&self, repo: &str) -> AppResult<Option<JobProgress>> {
-        let id = self.repo_id(repo)?;
+        let id = self.existing_repo_id(repo);
         let conn = self.registry_lock();
         conn.query_row(
             "SELECT running,phase,progress,message FROM jobs WHERE repo_id=?1",
@@ -1850,6 +1857,42 @@ mod tests {
             !repo.path().join(".git/arka/meta.json").exists(),
             "no debe escribir la identidad del repo"
         );
+    }
+
+    /// Auditoría #414: las queries no tienen efectos secundarios; leer la memoria de un repo
+    /// nunca indexado no crea su identidad ni lo registra.
+    #[tokio::test]
+    async fn audit_3_las_lecturas_no_crean_la_identidad_ni_registran_el_repo() {
+        let (_data, store) = store();
+        let repo = repo();
+        let path = repo.path().to_string_lossy().to_string();
+
+        let page = store.search(&path, "foo", 10, None).await.unwrap();
+        let snap = store.load_snapshot(&path, None).await.unwrap();
+        let symbol = store.symbol(&path, "x").await.unwrap();
+        let meta = store.meta(&path).await.unwrap();
+        let job = store.job(&path).await.unwrap();
+        store.delete_info(&path, false).await.unwrap();
+        store.diagnostics(Some(&path)).await.unwrap();
+
+        assert!(page.hits.is_empty() && snap.is_none() && symbol.is_none() && job.is_none());
+        assert_eq!(meta.schema_version, 0);
+        assert!(
+            !repo.path().join(".git/arka/meta.json").exists(),
+            "una lectura no escribe la identidad del repo"
+        );
+        let registered: i64 = store
+            .registry_lock()
+            .query_row("SELECT COUNT(*) FROM repos", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(registered, 0, "una lectura no registra el repo");
+
+        // Tras indexar, las lecturas encuentran el índice con la identidad creada al escribir.
+        store.save_snapshot(&path, &snapshot("r1")).await.unwrap();
+        assert!(repo.path().join(".git/arka/meta.json").exists());
+        assert!(store.load_snapshot(&path, None).await.unwrap().is_some());
+        let page = store.search(&path, "foo", 10, None).await.unwrap();
+        assert_eq!(page.hits.len(), 1);
     }
 
     #[tokio::test]

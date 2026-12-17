@@ -332,6 +332,61 @@ pub fn Field(
     }
 }
 
+/// Regla 6 (#412): confirmación de una acción destructiva con un resumen de lo que se pierde y,
+/// si aplica, el comando que se ejecutará. El foco empieza en «Cancelar».
+#[component]
+pub fn ConfirmDanger(
+    #[prop(into)] title: Signal<String>,
+    /// Resumen de lo que se pierde.
+    #[prop(into)]
+    warning: Signal<String>,
+    #[prop(into)] confirm_label: Signal<String>,
+    /// Comando de git que se ejecutará (se muestra en un `CommandPreview`).
+    #[prop(optional, into)]
+    command: Option<String>,
+    #[prop(optional, into)] busy: Signal<bool>,
+    #[prop(into)] on_cancel: Callback<()>,
+    #[prop(into)] on_confirm: Callback<()>,
+    /// Detalle extra (lista de archivos, nombre…).
+    #[prop(optional)]
+    children: Option<Children>,
+) -> impl IntoView {
+    view! {
+        <Dialog
+            title=title
+            on_close=move |()| {
+                if !busy.get_untracked() {
+                    on_cancel.run(());
+                }
+            }
+            kind=DialogKind::Danger
+            footer=Box::new(move || {
+                view! {
+                    <button
+                        class="btn ghost dialog-cancel"
+                        disabled=move || busy.get()
+                        on:click=move |_| on_cancel.run(())
+                    >
+                        {move || t("common.cancel")}
+                    </button>
+                    <button
+                        class="btn danger solid confirm-danger"
+                        disabled=move || busy.get()
+                        on:click=move |_| on_confirm.run(())
+                    >
+                        {move || confirm_label.get()}
+                    </button>
+                }
+                    .into_any()
+            })
+        >
+            <div class="callout danger">{move || warning.get()}</div>
+            {children.map(|c| c())}
+            {command.map(|c| view! { <CommandPreview>{c}</CommandPreview> })}
+        </Dialog>
+    }
+}
+
 #[component]
 pub fn CommandPreview(children: Children) -> impl IntoView {
     view! { <div class="cmd-preview">{children()}</div> }

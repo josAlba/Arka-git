@@ -154,8 +154,8 @@ pub fn NoteEditorWizard(
             match call(msg).await {
                 Ok(()) => {
                     store.success(t("notes.saved"), Some(t("notes.not_pushed")));
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("notes.save_failed")),
             }
@@ -236,8 +236,8 @@ pub fn RemoveNoteWizard(
             match call(msg).await {
                 Ok(()) => {
                     store.success(t("notes.removed"), None);
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("notes.remove_failed")),
             }

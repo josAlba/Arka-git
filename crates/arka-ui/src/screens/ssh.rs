@@ -98,10 +98,12 @@ fn RemoteRepoRow(repo: SshRepositoryDto, #[prop(into)] on_removed: Callback<()>)
                 .await
                 {
                     Ok(()) => {
-                        if store.ssh_selected.get_untracked().as_ref() == Some(&target) {
+                        if store.ssh_selected.try_get_untracked().flatten().as_ref()
+                            == Some(&target)
+                        {
                             store.ssh_selected.set(None);
                         }
-                        on_removed.run(());
+                        on_removed.try_run(());
                     }
                     Err(e) => store.report(&e, &t("ssh.remove_failed")),
                 }
@@ -235,8 +237,8 @@ fn FindRemoteReposWizard(
                             count,
                         )),
                     );
-                    on_added.run(());
-                    on_close.run(());
+                    on_added.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => {
                     error.try_set(Some(e.message));
@@ -404,18 +406,20 @@ fn DeleteConnectionDialog(
     let remove = move |_| {
         busy.set(true);
         spawn(async move {
-            match call(DeleteSshConnection { id: id.get_value() }).await {
+            let id = id.get_value();
+            match call(DeleteSshConnection { id: id.clone() }).await {
                 Ok(()) => {
                     store.toast(ToastKind::Info, t("ssh.deleted"), None);
                     if store
                         .ssh_selected
-                        .get_untracked()
-                        .is_some_and(|s| s.connection_id == id.get_value())
+                        .try_get_untracked()
+                        .flatten()
+                        .is_some_and(|s| s.connection_id == id)
                     {
                         store.ssh_selected.set(None);
                     }
-                    on_deleted.run(());
-                    on_close.run(());
+                    on_deleted.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => {
                     error.try_set(Some(e.message));

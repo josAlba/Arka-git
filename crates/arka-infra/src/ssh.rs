@@ -100,21 +100,22 @@ pub fn find_command(root: &RemotePath, depth: u8, limit: usize) -> String {
     )
 }
 
-/// F-24.4: `git clone --progress` en el servidor.
-pub fn clone_command(req: &RemoteCloneRequest) -> String {
+/// F-24.4: `git clone --progress` en el servidor. Falla si la URL o la rama no se pueden
+/// entrecomillar con seguridad (contienen `\\`, ver [`shell_quote`]).
+pub fn clone_command(req: &RemoteCloneRequest) -> AppResult<String> {
     let mut cmd = String::from("LC_ALL=C git clone --progress");
     if let Some(branch) = &req.branch {
         cmd.push_str(" --branch ");
-        cmd.push_str(&shell_quote(branch));
+        cmd.push_str(&shell_quote(branch)?);
     }
     if let Some(depth) = req.depth {
         cmd.push_str(&format!(" --depth {depth}"));
     }
     cmd.push_str(" -- ");
-    cmd.push_str(&shell_quote(&req.url));
+    cmd.push_str(&shell_quote(&req.url)?);
     cmd.push(' ');
     cmd.push_str(&req.destination.to_shell());
-    cmd
+    Ok(cmd)
 }
 
 /// F-24.5: estado del repositorio remoto (formato estable de git).
@@ -408,7 +409,7 @@ impl SshGateway for SshCli {
             cancel: Some(ctx.cancelled.clone()),
             ..RunOptions::default()
         };
-        let out = self.run(c, &clone_command(req), opts).await?;
+        let out = self.run(c, &clone_command(req)?, opts).await?;
         if out.code != 0 {
             return Err(map_remote_git_error(&out.stderr));
         }
@@ -527,9 +528,28 @@ mod tests {
             depth: Some(1),
         };
         assert_eq!(
-            clone_command(&req),
+            clone_command(&req).unwrap(),
             "LC_ALL=C git clone --progress --branch 'feature/x' --depth 1 -- 'https://github.com/a/b.git' \"$HOME\"/'src/b'"
         );
+    }
+
+    #[test]
+    fn audit_a2_el_clonado_rechaza_valores_que_fish_ejecutaria() {
+        let evil = "a\\';touch pwned;#".to_string();
+        let base = RemoteCloneRequest {
+            url: "https://github.com/a/b.git".into(),
+            destination: p("~/src/b"),
+            branch: None,
+            depth: None,
+        };
+        let by_branch = RemoteCloneRequest {
+            branch: Some(evil.clone()),
+            ..base.clone()
+        };
+        let by_url = RemoteCloneRequest { url: evil, ..base };
+        for req in [by_branch, by_url] {
+            assert_eq!(clone_command(&req).unwrap_err().code, "ssh.unsafe-argument");
+        }
     }
 
     #[test]
@@ -752,7 +772,7 @@ mod tests {
             branch: Some("main".into()),
             depth: None,
         };
-        let out = sh(&clone_command(&req), &home).await;
+        let out = sh(&clone_command(&req).unwrap(), &home).await;
         assert_eq!(out.code, 0, "{}", out.stderr);
         let cloned = home.join("clones/mi copia");
         assert!(cloned.join("a.txt").exists());
@@ -764,7 +784,7 @@ mod tests {
         assert_eq!(st.branch.as_deref(), Some("main"));
         assert_eq!(st.files.len(), 1);
 
-        let again = sh(&clone_command(&req), &home).await;
+        let again = sh(&clone_command(&req).unwrap(), &home).await;
         assert_ne!(again.code, 0);
         assert_eq!(
             map_remote_git_error(&again.stderr).code,

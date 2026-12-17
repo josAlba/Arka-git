@@ -1,5 +1,6 @@
 //! F-33.1: qué se revisa (una PR o una rama frente a su base) y su clave estable de persistencia.
 
+use crate::shared::{GitRevision, RepoRelativePath};
 use arka_contract::ReviewTargetDto;
 
 use crate::shared::{AppResult, fail};
@@ -14,15 +15,12 @@ pub struct ReviewTarget {
 
 /// Ref escrita por el usuario: no vacía, sin espacios, sin aspecto de opción ni de rango.
 fn safe_ref(raw: &str) -> AppResult<String> {
-    let r = raw.trim();
-    if r.is_empty()
-        || r.starts_with('-')
-        || r.contains("..")
-        || r.chars().any(|c| c.is_whitespace() || c.is_control())
-    {
-        return fail("review.invalid-ref", format!("Referencia no válida: {raw}"));
-    }
-    Ok(r.to_string())
+    GitRevision::parse(
+        raw,
+        "review.invalid-ref",
+        format!("Referencia no válida: {raw}"),
+    )
+    .map(GitRevision::into_inner)
 }
 
 impl ReviewTarget {
@@ -56,16 +54,12 @@ impl ReviewTarget {
 
 /// Ruta relativa de un archivo del diff: no vacía, sin `..`, absoluta ni con aspecto de opción.
 pub fn safe_path(raw: &str) -> AppResult<String> {
-    let p = raw.trim();
-    if p.is_empty()
-        || p.starts_with('-')
-        || p.starts_with('/')
-        || p.contains('\0')
-        || p.split('/').any(|seg| seg == "..")
-    {
-        return fail("review.invalid-path", format!("Ruta no válida: {raw}"));
-    }
-    Ok(p.to_string())
+    RepoRelativePath::parse(
+        raw.trim(),
+        "review.invalid-path",
+        format!("Ruta no válida: {raw}"),
+    )
+    .map(RepoRelativePath::into_inner)
 }
 
 #[cfg(test)]

@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arka_contract::{DoctorSeverityDto, McpStatusDto, MemoryDoctorDto};
-use arka_core::memory::application::fakes::{NullEnricher, NullHistory};
 use arka_core::memory::application::handlers::MemoryService;
+use arka_core::memory::application::null::{NullEnricher, NullHistory};
 use arka_core::memory::application::{McpControl, MemoryStore, RepoSource};
 use arka_infra::GitRunner;
 use arka_infra::memory::{MemoryIndexer, MemoryRepoSource, SqliteMemoryStore};

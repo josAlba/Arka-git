@@ -63,8 +63,8 @@ pub fn IgnoreWizard(
             match call(msg).await {
                 Ok(()) => {
                     store.success(t("ignore.done"), None);
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("ignore.failed")),
             }

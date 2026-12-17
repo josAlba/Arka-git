@@ -124,8 +124,8 @@ pub fn RecoverStateWizard(
                     }) {
                         store.undo_hint(&repo);
                     }
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("recover.failed")),
             }

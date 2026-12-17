@@ -52,14 +52,15 @@ pub fn start_removal(store: Store, msg: RemoveWorktree, name: String) -> Option<
         if ok {
             // La lista se actualiza aunque la pantalla de worktrees no esté abierta.
             let active = store.repo(&repo).worktree;
-            if active.get_untracked().as_deref() == Some(path.as_str()) {
+            if active.try_get_untracked().flatten().as_deref() == Some(path.as_str()) {
                 store.set_worktree(&repo, None);
             }
             store.refresh(&repo);
         }
         let background = store
             .worktree_removals
-            .with_untracked(|r| r.get(id).is_some_and(|x| x.background));
+            .try_with_untracked(|r| r.get(id).is_some_and(|x| x.background))
+            .unwrap_or(false);
         if background && ok {
             store.success(t("worktrees.deleted"), Some(path.clone()));
             set_timeout(

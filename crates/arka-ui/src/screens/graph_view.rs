@@ -1854,7 +1854,7 @@ pub fn GraphView(
                                             store.success(t("changes.discard_done"), None);
                                             wip_discard.try_set(None);
                                             store.refresh(&repo);
-                                            on_changed.run(());
+                                            on_changed.try_run(());
                                         }
                                         Err(e) => store.report(&e, &t("changed_files.discard_failed")),
                                     }

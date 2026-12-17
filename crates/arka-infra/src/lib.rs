@@ -15,6 +15,7 @@ pub mod forge;
 pub mod git;
 pub mod git_history;
 pub mod github;
+pub mod http;
 pub mod mcp;
 pub mod memory;
 pub mod process;

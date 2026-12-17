@@ -189,6 +189,35 @@ test.describe('F-36 E2E · Exportar e importar parches', () => {
     await expect(banner.locator('.conflict-list')).toContainText('README.md');
   });
 
+  test('A7 (#412): abortar o saltar el git am pide confirmación con resumen', async ({ page }) => {
+    await gotoProjects(page, {
+      fixtures: {
+        status: {
+          ...status,
+          operation: 'am',
+          conflicted: [{ path: 'README.md', index: 'conflicted', worktree: 'conflicted' }],
+        } as unknown as typeof status,
+      },
+    });
+    await openMainRepo(page);
+    const banner = page.locator('.operation-banner');
+
+    await banner.getByRole('button', { name: 'Abortar' }).click();
+    const abort = page.getByRole('dialog', { name: '¿Abortar el am?' });
+    await expect(abort).toBeVisible();
+    await expect(abort.locator('.cmd-preview')).toContainText('git am --abort');
+    await expect(abort.locator('.summary-list')).toContainText('README.md');
+    await abort.getByRole('button', { name: 'Cancelar' }).click();
+    await expect(abort).toBeHidden();
+    expect(await calls(page, 'vc.operation.abort')).toHaveLength(0);
+
+    await banner.getByRole('button', { name: 'Saltar' }).click();
+    const skip = page.getByRole('dialog', { name: '¿Saltar el commit actual del am?' });
+    await expect(skip.locator('.cmd-preview')).toContainText('git am --skip');
+    await skip.getByRole('button', { name: 'Saltar' }).click();
+    await expect.poll(async () => (await calls(page, 'vc.operation.skip')).length).toBe(1);
+  });
+
   test('los wizards no tienen violaciones WCAG 2.1 AA serias en ningún tema', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await gotoProjects(page);

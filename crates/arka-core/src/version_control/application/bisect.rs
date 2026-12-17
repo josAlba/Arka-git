@@ -1,5 +1,6 @@
 //! F-35: bisect guiado (un handler por mensaje).
 
+use crate::shared::GitRevision;
 use std::sync::Arc;
 
 use arka_contract::{
@@ -14,15 +15,12 @@ use crate::version_control::domain::{BisectParts, build_bisect_state, estimate_s
 
 /// Ref escrita por el usuario: no vacía, sin espacios ni aspecto de opción o rango.
 fn safe_ref(raw: &str) -> AppResult<&str> {
-    let r = raw.trim();
-    if r.is_empty()
-        || r.starts_with('-')
-        || r.contains("..")
-        || r.chars().any(|c| c.is_whitespace() || c.is_control())
-    {
-        return fail("bisect.invalid-ref", format!("Referencia no válida: {raw}"));
-    }
-    Ok(r)
+    GitRevision::parse(
+        raw,
+        "bisect.invalid-ref",
+        format!("Referencia no válida: {raw}"),
+    )?;
+    Ok(raw.trim())
 }
 
 /// Resuelve y valida el par bueno/malo: hashes y si el bueno es ancestro del malo.

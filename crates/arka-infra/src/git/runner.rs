@@ -9,6 +9,9 @@ use arka_core::integrations::domain::HostCredential;
 use arka_core::shared::{AppResult, Ctx, DomainError, Progress};
 use async_trait::async_trait;
 
+use super::credential_hosts::{
+    ConfiguredUrl, URL_KEYS_PATTERN, credentials_for_hosts, operation_hosts, parse_config_urls,
+};
 use super::hooks::{HookRunLog, HookTrace, hook_error, record_failure, runs_hooks};
 use crate::process::{self, Interrupted, ProcessOutput, RunOptions};
 
@@ -273,6 +276,64 @@ impl GitRunner {
         }
     }
 
+    /// F-23.2 / auditoría A3: entorno con las credenciales de los hosts a los que habla `args`.
+    /// Vacío si no es un comando de red, no hay cuentas o no se puede determinar el host.
+    pub async fn network_credential_env(
+        &self,
+        cwd: Option<&str>,
+        args: &[String],
+    ) -> Vec<(String, String)> {
+        let Some(source) = &self.credentials else {
+            return Vec::new();
+        };
+        if !is_network_command(args) {
+            return Vec::new();
+        }
+        let urls = match cwd {
+            Some(dir) => self.configured_urls(dir, args).await,
+            None => Vec::new(),
+        };
+        let hosts = operation_hosts(args, &urls);
+        if hosts.is_empty() {
+            return Vec::new();
+        }
+        credential_env(&credentials_for_hosts(source.credentials().await, &hosts))
+    }
+
+    /// URLs de remotos y submódulos del repositorio (`git config`, sin auditoría ni hooks).
+    async fn configured_urls(&self, cwd: &str, args: &[String]) -> Vec<ConfiguredUrl> {
+        let program = crate::binary::resolve_program(&self.git_path());
+        let read = |extra: &[&str]| {
+            let mut a = git_args!["config"];
+            a.extend(extra.iter().map(|s| (*s).to_string()));
+            a.extend(git_args!["--get-regexp", URL_KEYS_PATTERN]);
+            let mut env = git_args_env();
+            env.extend(self.env.iter().cloned());
+            let program = program.clone();
+            async move {
+                process::run(
+                    &program,
+                    &a,
+                    RunOptions {
+                        cwd: Some(PathBuf::from(cwd)),
+                        env,
+                        timeout: Some(self.timeouts.local),
+                        ..RunOptions::default()
+                    },
+                )
+                .await
+            }
+        };
+        let mut urls = parse_config_urls(&read(&[]).await.stdout);
+        // `submodule update --init` lee las URLs de `.gitmodules` antes de copiarlas a la config.
+        if args.first().map(String::as_str) == Some("submodule") {
+            urls.extend(parse_config_urls(
+                &read(&["--file", ".gitmodules"]).await.stdout,
+            ));
+        }
+        urls
+    }
+
     /// Ejecuta git y devuelve la salida cruda (sin interpretar el código de salida).
     pub async fn run_raw(
         &self,
@@ -285,11 +346,7 @@ impl GitRunner {
         full.extend(args.iter().cloned());
         let mut env = git_args_env();
         env.extend(self.env.iter().cloned());
-        if let Some(source) = &self.credentials
-            && is_network_command(args)
-        {
-            env.extend(credential_env(&source.credentials().await));
-        }
+        env.extend(self.network_credential_env(cwd, args).await);
         env.extend(opts.env.iter().cloned());
         let limit = opts
             .timeout
@@ -600,6 +657,51 @@ mod tests {
         assert!(!get("GIT_CONFIG_VALUE_1").unwrap().contains("ghp_secreto"));
         assert_eq!(get("ARKA_FORGE_TOKEN_0"), Some("ghp_secreto"));
         assert!(credential_env(&[]).is_empty());
+    }
+
+    struct FixedCredentials(Vec<HostCredential>);
+
+    #[async_trait]
+    impl CredentialSource for FixedCredentials {
+        async fn credentials(&self) -> Vec<HostCredential> {
+            self.0.clone()
+        }
+    }
+
+    /// Auditoría A3: un push a GitHub no exporta el token de GitLab (ni otros) al entorno de git.
+    #[tokio::test]
+    async fn audit_a3_solo_se_exporta_el_token_del_host_del_remoto() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().to_str().unwrap();
+        let git = GitRunner::new().with_credentials(Arc::new(FixedCredentials(vec![
+            cred("github.com", "x-access-token", "tok-github"),
+            cred("gitlab.com", "oauth2", "tok-gitlab"),
+        ])));
+        git.exec(repo, &git_args!["init", "-q"]).await.unwrap();
+        git.exec(
+            repo,
+            &git_args!["remote", "add", "origin", "https://github.com/a/b.git"],
+        )
+        .await
+        .unwrap();
+        let tokens = |env: Vec<(String, String)>| {
+            env.into_iter()
+                .filter(|(k, _)| k.starts_with("ARKA_FORGE_TOKEN_"))
+                .map(|(_, v)| v)
+                .collect::<Vec<_>>()
+        };
+        let push = git
+            .network_credential_env(Some(repo), &git_args!["push", "origin", "main"])
+            .await;
+        assert_eq!(tokens(push), ["tok-github"]);
+        let unknown = git
+            .network_credential_env(Some(repo), &git_args!["push", "otro"])
+            .await;
+        assert!(unknown.is_empty());
+        let local = git
+            .network_credential_env(Some(repo), &git_args!["status"])
+            .await;
+        assert!(local.is_empty());
     }
 
     /// Integración real: `git credential fill` usa el helper inyectado para su host y no otro.

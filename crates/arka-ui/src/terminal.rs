@@ -41,8 +41,14 @@ fn text_payload(value: &JsValue) -> Option<String> {
 
 /// Destino de una pestaña de terminal: shell local en `cwd` o sesión `ssh` (F-24.5).
 pub enum SessionTarget {
-    Local { cwd: String, shell: Option<String> },
-    Ssh { connection_id: String, path: String },
+    /// El shell lo decide el backend con los Ajustes (auditoría A5): la webview no lo envía.
+    Local {
+        cwd: String,
+    },
+    Ssh {
+        connection_id: String,
+        path: String,
+    },
 }
 
 /// F-18.2 / F-24.5: abre el PTY. `on_output` recibe trozos de texto y `on_exit` el código de salida.
@@ -70,12 +76,8 @@ pub async fn open_session(
 
     let args = Object::new();
     let command = match &target {
-        SessionTarget::Local { cwd, shell } => {
+        SessionTarget::Local { cwd } => {
             set(&args, "cwd", &JsValue::from_str(cwd))?;
-            match shell {
-                Some(shell) => set(&args, "shell", &JsValue::from_str(shell))?,
-                None => set(&args, "shell", &JsValue::NULL)?,
-            }
             "terminal_open"
         }
         SessionTarget::Ssh {

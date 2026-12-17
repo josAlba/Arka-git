@@ -1,5 +1,6 @@
 //! F-26: submódulos y Git LFS (consultas y acciones; un handler por mensaje).
 
+use crate::shared::RepoRelativePath;
 use std::sync::Arc;
 
 use arka_contract::{
@@ -26,13 +27,11 @@ fn safe_path(raw: Option<&str>) -> AppResult<Option<&str>> {
     let Some(p) = raw.map(str::trim).filter(|p| !p.is_empty()) else {
         return Ok(None);
     };
-    if p.starts_with('-')
-        || p.starts_with('/')
-        || p.contains('\\')
-        || p.split('/').any(|seg| seg == "..")
-    {
+    // Además de las reglas comunes, git guarda las rutas de submódulos con `/`: se rechaza `\`.
+    if p.contains('\\') {
         return fail("submodule.invalid-path", "Ruta de submódulo no válida");
     }
+    RepoRelativePath::parse(p, "submodule.invalid-path", "Ruta de submódulo no válida")?;
     Ok(Some(p))
 }
 
