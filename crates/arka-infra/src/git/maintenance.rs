@@ -1,8 +1,10 @@
-//! Adaptador de `RepositoryMaintenance` (F-17.1–F-17.4) sobre `git count-objects`, `gc`,
+//! Adaptador de `RepositoryMaintenanceReader` y `RepositoryMaintenanceWriter` (F-17.1–F-17.4) sobre `git count-objects`, `gc`,
 //! `remote prune`, `fsck` y `maintenance`.
 
 use arka_core::shared::{AppResult, DomainError, Progress};
-use arka_core::version_control::application::ports::{CancelToken, RepositoryMaintenance};
+use arka_core::version_control::application::ports::{
+    CancelToken, RepositoryMaintenanceReader, RepositoryMaintenanceWriter,
+};
 use arka_core::version_control::domain::{
     FsckReport, MaintenanceStatus, RepositorySize, StaleRemoteBranch, parse_maintenance_tasks,
     parse_remote_prune, repo_is_registered, supports_maintenance,
@@ -90,40 +92,13 @@ impl GitRepositoryMaintenance {
 }
 
 #[async_trait]
-impl RepositoryMaintenance for GitRepositoryMaintenance {
+impl RepositoryMaintenanceReader for GitRepositoryMaintenance {
     async fn size(&self, repo: &str) -> AppResult<RepositorySize> {
         let out = self
             .git
             .exec(repo, &git_args!["count-objects", "-v"])
             .await?;
         RepositorySize::parse(&out)
-    }
-
-    async fn optimize(
-        &self,
-        repo: &str,
-        aggressive: bool,
-        progress: Option<Progress>,
-        cancel: Option<CancelToken>,
-    ) -> AppResult<()> {
-        if let Some(p) = &progress {
-            p("Analizando objetos sueltos…".into());
-        }
-        let opts = GitOptions {
-            progress: progress.clone(),
-            cancel,
-            ..Default::default()
-        };
-        let result = self
-            .git
-            .exec_with(Some(repo), &gc_args(aggressive), &opts)
-            .await;
-        if result.is_ok()
-            && let Some(p) = &progress
-        {
-            p("Objetos empaquetados".into());
-        }
-        result.map(drop)
     }
 
     async fn remotes(&self, repo: &str) -> AppResult<Vec<String>> {
@@ -150,25 +125,6 @@ impl RepositoryMaintenance for GitRepositoryMaintenance {
             }
         }
         Ok(stale)
-    }
-
-    async fn prune_remote(
-        &self,
-        repo: &str,
-        remote: &str,
-        progress: Option<Progress>,
-        cancel: Option<CancelToken>,
-    ) -> AppResult<()> {
-        let remote = safe_ref(remote)?;
-        let opts = GitOptions {
-            progress,
-            cancel,
-            ..Default::default()
-        };
-        self.git
-            .exec_with(Some(repo), &git_args!["remote", "prune", remote], &opts)
-            .await
-            .map(drop)
     }
 
     async fn fsck(
@@ -217,6 +173,55 @@ impl RepositoryMaintenance for GitRepositoryMaintenance {
             enabled: repo_is_registered(&config, &root),
             tasks: parse_maintenance_tasks(&config),
         })
+    }
+}
+
+#[async_trait]
+impl RepositoryMaintenanceWriter for GitRepositoryMaintenance {
+    async fn optimize(
+        &self,
+        repo: &str,
+        aggressive: bool,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<()> {
+        if let Some(p) = &progress {
+            p("Analizando objetos sueltos…".into());
+        }
+        let opts = GitOptions {
+            progress: progress.clone(),
+            cancel,
+            ..Default::default()
+        };
+        let result = self
+            .git
+            .exec_with(Some(repo), &gc_args(aggressive), &opts)
+            .await;
+        if result.is_ok()
+            && let Some(p) = &progress
+        {
+            p("Objetos empaquetados".into());
+        }
+        result.map(drop)
+    }
+
+    async fn prune_remote(
+        &self,
+        repo: &str,
+        remote: &str,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<()> {
+        let remote = safe_ref(remote)?;
+        let opts = GitOptions {
+            progress,
+            cancel,
+            ..Default::default()
+        };
+        self.git
+            .exec_with(Some(repo), &git_args!["remote", "prune", remote], &opts)
+            .await
+            .map(drop)
     }
 
     async fn maintenance_run(

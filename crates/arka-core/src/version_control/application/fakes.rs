@@ -12,8 +12,8 @@ use super::ports::{
     BranchGateway, CancelToken, CommitDate, CommitHistoryReader, ConflictGateway, ConflictVersions,
     FileHistoryReader, ForcePushPreview, IntegrationGateway, LogEntry, MergePreviewData,
     OperationContext, OperationOutcome, PatchApplication, PatchGateway, RemoteGateway, RepoStatus,
-    RepositoryMaintenance, StashGateway, TagGateway, TagPushResult, WorkingTreeGateway,
-    WorktreeGateway,
+    RepositoryMaintenanceReader, RepositoryMaintenanceWriter, StashGateway, TagGateway,
+    TagPushResult, WorkingTreeGateway, WorktreeGateway,
 };
 use crate::shared::{AppResult, DomainError, Progress, fail};
 use crate::version_control::domain::{
@@ -735,12 +735,41 @@ impl FakeMaintenance {
 }
 
 #[async_trait]
-impl RepositoryMaintenance for FakeMaintenance {
+impl RepositoryMaintenanceReader for FakeMaintenance {
     async fn size(&self, _repo: &str) -> AppResult<RepositorySize> {
         self.check()?;
         Ok(self.size)
     }
 
+    async fn remotes(&self, _repo: &str) -> AppResult<Vec<String>> {
+        self.check()?;
+        Ok(self.remotes.clone())
+    }
+
+    async fn stale_remote_branches(&self, _repo: &str) -> AppResult<Vec<StaleRemoteBranch>> {
+        self.check()?;
+        Ok(self.stale.clone())
+    }
+
+    async fn fsck(
+        &self,
+        repo: &str,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<FsckReport> {
+        self.check()?;
+        self.record(format!("fsck:{repo}"), progress, cancel);
+        Ok(self.fsck.clone())
+    }
+
+    async fn maintenance_status(&self, _repo: &str) -> AppResult<MaintenanceStatus> {
+        self.check()?;
+        Ok(self.status.clone())
+    }
+}
+
+#[async_trait]
+impl RepositoryMaintenanceWriter for FakeMaintenance {
     async fn optimize(
         &self,
         repo: &str,
@@ -760,16 +789,6 @@ impl RepositoryMaintenance for FakeMaintenance {
         Ok(())
     }
 
-    async fn remotes(&self, _repo: &str) -> AppResult<Vec<String>> {
-        self.check()?;
-        Ok(self.remotes.clone())
-    }
-
-    async fn stale_remote_branches(&self, _repo: &str) -> AppResult<Vec<StaleRemoteBranch>> {
-        self.check()?;
-        Ok(self.stale.clone())
-    }
-
     async fn prune_remote(
         &self,
         repo: &str,
@@ -780,22 +799,6 @@ impl RepositoryMaintenance for FakeMaintenance {
         self.check()?;
         self.record(format!("pruneRemote:{repo}:{remote}"), progress, cancel);
         Ok(())
-    }
-
-    async fn fsck(
-        &self,
-        repo: &str,
-        progress: Option<Progress>,
-        cancel: Option<CancelToken>,
-    ) -> AppResult<FsckReport> {
-        self.check()?;
-        self.record(format!("fsck:{repo}"), progress, cancel);
-        Ok(self.fsck.clone())
-    }
-
-    async fn maintenance_status(&self, _repo: &str) -> AppResult<MaintenanceStatus> {
-        self.check()?;
-        Ok(self.status.clone())
     }
 
     async fn maintenance_run(
