@@ -6230,8 +6230,8 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "memory.delete_hint",
-        "Se borrará el índice local. El repositorio no cambia.",
-        "The local index will be deleted. The repository is unchanged."
+        "Se borrará el índice local. El repositorio no cambia, y las notas ya publicadas en Engram siguen allí.",
+        "The local index will be deleted. The repository is unchanged, and notes already published to Engram stay there."
     ),
     entry!(
         "memory.delete_running",
@@ -6557,6 +6557,97 @@ pub const DICT: &[Entry] = &[
         "memory.review.load_failed",
         "No se pudo cargar la revisión de commits.",
         "Could not load the commit review."
+    ),
+    entry!("memory.engram.title", "Engram", "Engram"),
+    entry!(
+        "memory.engram.hint",
+        "Publica también las notas en Engram para que las vean tus agentes fuera de Arka. Solo se envía la nota (nunca el diff).",
+        "Also publish notes to Engram so your agents can see them outside Arka. Only the note is sent (never the diff)."
+    ),
+    entry!(
+        "memory.engram.not_detected",
+        "Engram no está instalado o no está en marcha. Arka funciona igual sin él.",
+        "Engram is not installed or not running. Arka works the same without it."
+    ),
+    entry!(
+        "memory.engram.not_detected_hint",
+        "Puedes instalarlo o iniciarlo en Herramientas → Engram.",
+        "You can install or start it in Tools → Engram."
+    ),
+    entry!(
+        "memory.engram.unreachable",
+        "Engram no responde en {host}: {reason}.",
+        "Engram is not responding at {host}: {reason}."
+    ),
+    entry!(
+        "memory.engram.available",
+        "Conectado a {host}",
+        "Connected to {host}"
+    ),
+    entry!(
+        "memory.engram.publish",
+        "Publicar notas en Engram",
+        "Publish notes to Engram"
+    ),
+    entry!(
+        "memory.engram.waiting",
+        "La publicación está activa; las notas esperan hasta que Engram vuelva a responder.",
+        "Publishing is on; notes wait until Engram responds again."
+    ),
+    entry!(
+        "memory.engram.counts",
+        "{published} publicadas · {pending} pendientes · {failed} fallidas",
+        "{published} published · {pending} pending · {failed} failed"
+    ),
+    entry!(
+        "memory.engram.last_error",
+        "Último error: {error}",
+        "Last error: {error}"
+    ),
+    entry!(
+        "memory.engram.existing_one",
+        "Publicar 1 nota existente",
+        "Publish 1 existing note"
+    ),
+    entry!(
+        "memory.engram.existing_many",
+        "Publicar {n} notas existentes",
+        "Publish {n} existing notes"
+    ),
+    entry!(
+        "memory.engram.existing_confirm",
+        "Se enviarán {n} notas a Engram en segundo plano. Volver a publicar una nota la actualiza, no la duplica.",
+        "{n} notes will be sent to Engram in the background. Publishing a note again updates it instead of duplicating it."
+    ),
+    entry!(
+        "memory.engram.retry_failed",
+        "Reintentar fallidas",
+        "Retry failed"
+    ),
+    entry!(
+        "memory.engram.on",
+        "Las notas nuevas se publicarán en Engram",
+        "New notes will be published to Engram"
+    ),
+    entry!(
+        "memory.engram.off",
+        "Publicación en Engram desactivada",
+        "Engram publishing turned off"
+    ),
+    entry!(
+        "memory.engram.queued",
+        "Publicación en Engram en marcha",
+        "Publishing to Engram started"
+    ),
+    entry!(
+        "memory.engram.save_failed",
+        "No se pudo cambiar la publicación en Engram",
+        "Could not change Engram publishing"
+    ),
+    entry!(
+        "memory.engram.load_failed",
+        "No se pudo comprobar Engram.",
+        "Could not check Engram."
     ),
     entry!(
         "memory.review.no_ai",

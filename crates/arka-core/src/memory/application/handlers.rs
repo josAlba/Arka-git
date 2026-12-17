@@ -31,7 +31,7 @@ use crate::shared::ai::SecretsPolicy;
 use crate::shared::{AppResult, Ctx, DomainError};
 
 /// F-21.2: versión de esquema que entiende este núcleo.
-pub const SCHEMA_VERSION: i64 = 4;
+pub const SCHEMA_VERSION: i64 = 5;
 
 /// Bundle de contexto cacheado junto a la huella de los ficheros leídos con el árbol sucio.
 #[derive(Clone)]

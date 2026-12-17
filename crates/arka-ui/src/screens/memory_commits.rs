@@ -2,20 +2,21 @@
 //! «Revisar historial de la rama principal».
 
 use arka_contract::{
-    CommitReviewPlanDto, CommitReviewStatusDto, MemoryCancelCommitReview, MemoryCommitReviewPlan,
-    MemoryReviewCommits, MemorySetCommitReview,
+    CommitReviewPlanDto, CommitReviewStatusDto, EngramPublishStatusDto, MemoryCancelCommitReview,
+    MemoryCommitReviewPlan, MemoryEngramPublishStatus, MemoryPublishCommitNotes,
+    MemoryReviewCommits, MemorySetCommitReview, MemorySetEngramPublish,
 };
 use leptos::prelude::*;
 
 use crate::components::model_switcher::ModelSwitcher;
 use crate::components::ui::{Callout, CommandPreview, Field, Toggle, Wizard};
 use crate::format::format_size;
-use crate::i18n::{t, tf, tp, ts};
+use crate::i18n::{t, tf, tp, tpf, ts};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::memory_graph::{self, DEFAULT_REVIEW_LIMIT, LimitError};
 use crate::store::Store;
-use crate::util::{format_date, spawn};
+use crate::util::{format_date, spawn, use_async};
 
 use super::memory_views::{MemoryCtx, note_head, note_view, review_shas};
 
@@ -352,11 +353,232 @@ pub fn CommitsPanel(ctx: MemoryCtx) -> impl IntoView {
         <div class="memory-panel" role="tabpanel" aria-label=move || t("memory.tab_commits")>
             <p class="muted health-hint">{move || t("memory.review.subtitle")}</p>
             {status}
+            <EngramSection ctx=ctx />
             <div class="memory-section">
                 <span class="muted">{move || t("memory.review.latest")}</span>
                 {notes}
             </div>
         </div>
+    }
+}
+
+/// F-21.34: activa o desactiva la publicación en Engram.
+fn set_engram(
+    repo: String,
+    store: Store,
+    enabled: bool,
+    busy: RwSignal<bool>,
+    engram: crate::util::Async<EngramPublishStatusDto>,
+) {
+    busy.set(true);
+    spawn(async move {
+        match call(MemorySetEngramPublish { repo, enabled }).await {
+            Ok(()) => store.success(
+                if enabled {
+                    t("memory.engram.on")
+                } else {
+                    t("memory.engram.off")
+                },
+                None,
+            ),
+            Err(e) => store.report(&e, &t("memory.engram.save_failed")),
+        }
+        engram.reload();
+        busy.try_set(false);
+    });
+}
+
+/// F-21.34: publica las notas existentes y/o reintenta las fallidas.
+fn publish_notes(
+    repo: String,
+    store: Store,
+    retry_failed: bool,
+    busy: RwSignal<bool>,
+    engram: crate::util::Async<EngramPublishStatusDto>,
+) {
+    busy.set(true);
+    spawn(async move {
+        match call(MemoryPublishCommitNotes { repo, retry_failed }).await {
+            Ok(()) => store.success(t("memory.engram.queued"), None),
+            Err(e) => store.report(&e, &t("memory.engram.save_failed")),
+        }
+        engram.reload();
+        busy.try_set(false);
+    });
+}
+
+fn engram_body(
+    repo: String,
+    store: Store,
+    s: EngramPublishStatusDto,
+    engram: crate::util::Async<EngramPublishStatusDto>,
+) -> impl IntoView {
+    let busy = RwSignal::new(false);
+    let confirm = RwSignal::new(false);
+    let available = s.state == "available";
+    let publishing = s.publishing;
+    let host = s
+        .endpoint_host
+        .clone()
+        .unwrap_or_else(|| "127.0.0.1".into());
+    let state_line = match s.state.as_str() {
+        "available" => view! {
+            <p class="health-hint muted mc-engram-state">
+                <span class="mc-engram-dot ok" aria-hidden="true"></span>
+                {tf("memory.engram.available", &[("host", host.clone())])}
+            </p>
+        }
+        .into_any(),
+        "unreachable" => view! {
+            <Callout kind="warn">
+                {tf(
+                    "memory.engram.unreachable",
+                    &[("host", host.clone()), ("reason", s.reason.clone().unwrap_or_default())],
+                )}
+            </Callout>
+        }
+        .into_any(),
+        _ => view! {
+            <p class="health-hint muted mc-engram-state">
+                {move || t("memory.engram.not_detected")} " "
+                {move || t("memory.engram.not_detected_hint")}
+            </p>
+        }
+        .into_any(),
+    };
+    let toggle_repo = repo.clone();
+    // Sin Engram el interruptor no se muestra (salvo para poder desactivarlo).
+    let toggle = (available || publishing).then(|| {
+        view! {
+            <Toggle
+                checked=Signal::derive(move || publishing)
+                on_change=Callback::new(move |on: bool| {
+                    if !busy.get_untracked() {
+                        set_engram(toggle_repo.clone(), store, on, busy, engram);
+                    }
+                })
+                label=Signal::derive(move || t("memory.engram.publish"))
+            />
+        }
+    });
+    let waiting = (publishing && !available)
+        .then(|| view! { <p class="health-hint muted">{move || t("memory.engram.waiting")}</p> });
+    let counts = (publishing || s.published > 0 || s.failed > 0).then(|| {
+        view! {
+            <p class="health-hint muted mono">
+                {tf(
+                    "memory.engram.counts",
+                    &[
+                        ("published", s.published.to_string()),
+                        ("pending", s.pending.to_string()),
+                        ("failed", s.failed.to_string()),
+                    ],
+                )}
+            </p>
+        }
+    });
+    let last_error = s
+        .last_error
+        .clone()
+        .map(|e| view! { <p class="health-hint muted">{tf("memory.engram.last_error", &[("error", e)])}</p> });
+    let unpublished = s.unpublished as usize;
+    let confirm_repo = repo.clone();
+    let existing = (publishing && available && unpublished > 0).then(move || {
+        view! {
+            <div class="mc-engram-existing">
+                {move || {
+                    if confirm.get() {
+                        let repo = confirm_repo.clone();
+                        view! {
+                            <Callout kind="info">
+                                {tf("memory.engram.existing_confirm", &[("n", unpublished.to_string())])}
+                                <div class="health-actions">
+                                    <button class="btn sm" on:click=move |_| confirm.set(false)>
+                                        {move || t("common.cancel")}
+                                    </button>
+                                    <button
+                                        class="btn sm primary"
+                                        disabled=move || busy.get()
+                                        on:click=move |_| {
+                                            confirm.set(false);
+                                            publish_notes(repo.clone(), store, false, busy, engram);
+                                        }
+                                    >
+                                        {move || t("common.confirm")}
+                                    </button>
+                                </div>
+                            </Callout>
+                        }
+                        .into_any()
+                    } else {
+                        view! {
+                            <button class="btn sm" on:click=move |_| confirm.set(true)>
+                                <Icon name="refresh" />
+                                {tpf(
+                                    "memory.engram.existing_one",
+                                    "memory.engram.existing_many",
+                                    unpublished,
+                                    &[],
+                                )}
+                            </button>
+                        }
+                        .into_any()
+                    }
+                }}
+            </div>
+        }
+    });
+    let retry_repo = repo.clone();
+    let retry = (publishing && available && s.failed > 0).then(move || {
+        view! {
+            <button
+                class="btn sm"
+                disabled=move || busy.get()
+                on:click=move |_| publish_notes(retry_repo.clone(), store, true, busy, engram)
+            >
+                {move || t("memory.engram.retry_failed")}
+            </button>
+        }
+    });
+    view! {
+        {state_line}
+        {toggle}
+        {waiting}
+        {counts}
+        {last_error}
+        {existing}
+        {retry}
+    }
+}
+
+/// F-21.34: sección «Engram» de la pestaña Commits. Sin Engram solo muestra una línea.
+#[component]
+fn EngramSection(ctx: MemoryCtx) -> impl IntoView {
+    let store = Store::get();
+    let engram = use_async(move || {
+        let repo = ctx.repo.get_value();
+        async move { call(MemoryEngramPublishStatus { repo }).await }
+    });
+    let body = move || {
+        if let Some(e) = engram.error.get()
+            && engram.data.with(Option::is_none)
+        {
+            return view! {
+                <p class="health-hint muted">{move || t("memory.engram.load_failed")} " " {e.message}</p>
+            }
+            .into_any();
+        }
+        match engram.data.get() {
+            Some(s) => engram_body(ctx.repo.get_value(), store, s, engram).into_any(),
+            None => view! { <span class="spinner"></span> }.into_any(),
+        }
+    };
+    view! {
+        <section class="memory-section mc-engram" aria-label=move || t("memory.engram.title")>
+            <strong>{move || t("memory.engram.title")}</strong>
+            <p class="health-hint muted">{move || t("memory.engram.hint")}</p>
+            {body}
+        </section>
     }
 }
 

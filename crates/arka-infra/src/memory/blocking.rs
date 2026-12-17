@@ -9,8 +9,10 @@ use std::sync::Arc;
 
 use arka_contract::CommitInsightDto;
 use arka_core::memory::application::ports::{
-    CommitInsightStore, MemoryStore, ReviewSettings, SearchPage,
+    CommitInsightStore, MemoryStore, NoteOutbox, OutboxCounts, OutboxEntry, ReviewSettings,
+    SearchPage,
 };
+use arka_core::memory::domain::external_note::ExternalNote;
 use arka_core::memory::domain::types::{
     DeleteInfo, IndexMeta, JobProgress, Node, Snapshot, StoreDiagnostics,
 };
@@ -144,6 +146,71 @@ where
             limit,
             path.as_deref()
         ))
+    }
+}
+
+#[async_trait]
+impl<S> NoteOutbox for BlockingMemoryStore<S>
+where
+    S: NoteOutbox + 'static,
+{
+    async fn publish_enabled(&self, repo: &str, target: &str) -> AppResult<bool> {
+        offloaded!(self, |inner, repo, target| inner
+            .publish_enabled(&repo, &target))
+    }
+    async fn set_publish_enabled(&self, repo: &str, target: &str, enabled: bool) -> AppResult<()> {
+        offloaded!(self, |inner, repo, target| inner
+            .set_publish_enabled(&repo, &target, enabled))
+    }
+    async fn enqueue(
+        &self,
+        repo: &str,
+        target: &str,
+        note: &ExternalNote,
+        now: i64,
+    ) -> AppResult<()> {
+        let note = note.clone();
+        offloaded!(self, |inner, repo, target| inner
+            .enqueue(&repo, &target, &note, now))
+    }
+    async fn due(
+        &self,
+        repo: &str,
+        target: &str,
+        now: i64,
+        limit: u32,
+    ) -> AppResult<Vec<OutboxEntry>> {
+        offloaded!(self, |inner, repo, target| inner
+            .due(&repo, &target, now, limit))
+    }
+    async fn mark_published(&self, repo: &str, target: &str, sha: &str, now: i64) -> AppResult<()> {
+        offloaded!(self, |inner, repo, target, sha| inner
+            .mark_published(&repo, &target, &sha, now))
+    }
+    async fn mark_failed(
+        &self,
+        repo: &str,
+        target: &str,
+        sha: &str,
+        attempts: u32,
+        next_at: Option<i64>,
+        error: &str,
+    ) -> AppResult<()> {
+        offloaded!(self, |inner, repo, target, sha, error| inner
+            .mark_failed(&repo, &target, &sha, attempts, next_at, &error))
+    }
+    async fn retry_failed(&self, repo: &str, target: &str, now: i64) -> AppResult<u32> {
+        offloaded!(self, |inner, repo, target| inner
+            .retry_failed(&repo, &target, now))
+    }
+    async fn counts(&self, repo: &str, target: &str) -> AppResult<OutboxCounts> {
+        offloaded!(self, |inner, repo, target| inner.counts(&repo, &target))
+    }
+    async fn known(&self, repo: &str, target: &str) -> AppResult<BTreeSet<String>> {
+        offloaded!(self, |inner, repo, target| inner.known(&repo, &target))
+    }
+    async fn last_error(&self, repo: &str, target: &str) -> AppResult<Option<String>> {
+        offloaded!(self, |inner, repo, target| inner.last_error(&repo, &target))
     }
 }
 

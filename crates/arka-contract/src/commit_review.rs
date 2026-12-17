@@ -272,3 +272,68 @@ message!(
     Command,
     ()
 );
+
+/// F-21.34: estado de Engram como destino de las notas de commits (distinto de la vista
+/// de F-44, `EngramStatusDto`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngramPublishStatusDto {
+    pub repo: String,
+    /// `not-detected`, `unreachable` o `available`.
+    pub state: String,
+    /// Solo el host y el puerto, nunca credenciales.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endpoint_host: Option<String>,
+    /// Motivo legible cuando no está disponible.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// La publicación está activada en este repositorio.
+    pub publishing: bool,
+    pub pending: u32,
+    pub published: u32,
+    pub failed: u32,
+    /// Notas locales que aún no están en la bandeja (para «Publicar notas existentes»).
+    pub unpublished: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<String>,
+}
+
+/// F-21.34: estado de la publicación en Engram para el repositorio.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MemoryEngramPublishStatus {
+    pub repo: String,
+}
+message!(
+    MemoryEngramPublishStatus,
+    "memory.engramPublishStatus",
+    Query,
+    EngramPublishStatusDto
+);
+
+/// F-21.34: activa o desactiva la publicación de notas en Engram.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MemorySetEngramPublish {
+    pub repo: String,
+    pub enabled: bool,
+}
+message!(
+    MemorySetEngramPublish,
+    "memory.setEngramPublish",
+    Command,
+    ()
+);
+
+/// F-21.34: publica las notas existentes y, si se pide, reintenta las fallidas.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryPublishCommitNotes {
+    pub repo: String,
+    #[serde(default)]
+    pub retry_failed: bool,
+}
+message!(
+    MemoryPublishCommitNotes,
+    "memory.publishCommitNotes",
+    Command,
+    ()
+);

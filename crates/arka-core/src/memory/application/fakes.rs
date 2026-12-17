@@ -536,3 +536,233 @@ impl BackgroundCommitReviewer for ManualReviewer {
         self.progress.lock().unwrap().get(repo).cloned()
     }
 }
+
+// ───────────────────────────── F-21.34 ─────────────────────────────
+
+use super::ports::{KnowledgeSink, NoteOutbox, OutboxCounts, OutboxEntry, SinkStatus};
+use crate::memory::domain::external_note::ExternalNote;
+
+/// Fila de la bandeja en memoria.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutboxRow {
+    pub note: ExternalNote,
+    /// `pending`, `published` o `failed`.
+    pub status: String,
+    pub attempts: u32,
+    pub next_at: i64,
+    pub error: Option<String>,
+}
+
+/// Bandeja de salida en memoria.
+#[derive(Default)]
+pub struct InMemoryOutbox {
+    pub enabled: Mutex<HashMap<(String, String), bool>>,
+    /// Por (repo, destino), en orden de llegada.
+    pub rows: Mutex<HashMap<(String, String), Vec<OutboxRow>>>,
+}
+
+impl InMemoryOutbox {
+    pub fn rows_of(&self, repo: &str, target: &str) -> Vec<OutboxRow> {
+        self.rows
+            .lock()
+            .unwrap()
+            .get(&(repo.to_string(), target.to_string()))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn with_row(&self, repo: &str, target: &str, sha: &str, f: impl FnOnce(&mut OutboxRow)) {
+        if let Some(row) = self
+            .rows
+            .lock()
+            .unwrap()
+            .get_mut(&(repo.to_string(), target.to_string()))
+            .and_then(|rows| rows.iter_mut().find(|r| r.note.sha == sha))
+        {
+            f(row);
+        }
+    }
+}
+
+#[async_trait]
+impl NoteOutbox for InMemoryOutbox {
+    async fn publish_enabled(&self, repo: &str, target: &str) -> AppResult<bool> {
+        Ok(*self
+            .enabled
+            .lock()
+            .unwrap()
+            .get(&(repo.to_string(), target.to_string()))
+            .unwrap_or(&false))
+    }
+    async fn set_publish_enabled(&self, repo: &str, target: &str, enabled: bool) -> AppResult<()> {
+        self.enabled
+            .lock()
+            .unwrap()
+            .insert((repo.to_string(), target.to_string()), enabled);
+        Ok(())
+    }
+    async fn enqueue(
+        &self,
+        repo: &str,
+        target: &str,
+        note: &ExternalNote,
+        now: i64,
+    ) -> AppResult<()> {
+        let mut rows = self.rows.lock().unwrap();
+        let list = rows
+            .entry((repo.to_string(), target.to_string()))
+            .or_default();
+        list.retain(|r| r.note.sha != note.sha);
+        list.push(OutboxRow {
+            note: note.clone(),
+            status: "pending".into(),
+            attempts: 0,
+            next_at: now,
+            error: None,
+        });
+        Ok(())
+    }
+    async fn due(
+        &self,
+        repo: &str,
+        target: &str,
+        now: i64,
+        limit: u32,
+    ) -> AppResult<Vec<OutboxEntry>> {
+        Ok(self
+            .rows_of(repo, target)
+            .into_iter()
+            .filter(|r| r.status == "pending" && r.next_at <= now)
+            .take(limit as usize)
+            .map(|r| OutboxEntry {
+                note: r.note,
+                attempts: r.attempts,
+            })
+            .collect())
+    }
+    async fn mark_published(
+        &self,
+        repo: &str,
+        target: &str,
+        sha: &str,
+        _now: i64,
+    ) -> AppResult<()> {
+        self.with_row(repo, target, sha, |r| {
+            r.status = "published".into();
+            r.error = None;
+        });
+        Ok(())
+    }
+    async fn mark_failed(
+        &self,
+        repo: &str,
+        target: &str,
+        sha: &str,
+        attempts: u32,
+        next_at: Option<i64>,
+        error: &str,
+    ) -> AppResult<()> {
+        self.with_row(repo, target, sha, |r| {
+            r.attempts = attempts;
+            r.error = Some(error.into());
+            match next_at {
+                Some(at) => r.next_at = at,
+                None => r.status = "failed".into(),
+            }
+        });
+        Ok(())
+    }
+    async fn retry_failed(&self, repo: &str, target: &str, now: i64) -> AppResult<u32> {
+        let mut count = 0;
+        if let Some(rows) = self
+            .rows
+            .lock()
+            .unwrap()
+            .get_mut(&(repo.to_string(), target.to_string()))
+        {
+            for r in rows.iter_mut().filter(|r| r.status == "failed") {
+                r.status = "pending".into();
+                r.attempts = 0;
+                r.next_at = now;
+                count += 1;
+            }
+        }
+        Ok(count)
+    }
+    async fn counts(&self, repo: &str, target: &str) -> AppResult<OutboxCounts> {
+        let rows = self.rows_of(repo, target);
+        let count = |s: &str| rows.iter().filter(|r| r.status == s).count() as u32;
+        Ok(OutboxCounts {
+            pending: count("pending"),
+            published: count("published"),
+            failed: count("failed"),
+        })
+    }
+    async fn known(
+        &self,
+        repo: &str,
+        target: &str,
+    ) -> AppResult<std::collections::BTreeSet<String>> {
+        Ok(self
+            .rows_of(repo, target)
+            .into_iter()
+            .map(|r| r.note.sha)
+            .collect())
+    }
+    async fn last_error(&self, repo: &str, target: &str) -> AppResult<Option<String>> {
+        Ok(self
+            .rows_of(repo, target)
+            .into_iter()
+            .filter(|r| r.status != "published")
+            .filter_map(|r| r.error)
+            .next_back())
+    }
+}
+
+/// Destino falso: estado configurable y registro de lo publicado.
+pub struct FakeSink {
+    pub status: Mutex<SinkStatus>,
+    pub published: Mutex<Vec<(String, ExternalNote)>>,
+    /// Si es `Some`, cada publicación falla con este mensaje.
+    pub fail_with: Mutex<Option<String>>,
+}
+
+impl FakeSink {
+    pub fn available() -> Self {
+        Self {
+            status: Mutex::new(SinkStatus::Available {
+                host: Some("127.0.0.1:7437".into()),
+            }),
+            published: Mutex::new(Vec::new()),
+            fail_with: Mutex::new(None),
+        }
+    }
+    pub fn not_detected() -> Self {
+        let sink = Self::available();
+        *sink.status.lock().unwrap() = SinkStatus::NotDetected;
+        sink
+    }
+    pub fn set_status(&self, status: SinkStatus) {
+        *self.status.lock().unwrap() = status;
+    }
+    pub fn fail(&self, message: Option<&str>) {
+        *self.fail_with.lock().unwrap() = message.map(str::to_string);
+    }
+}
+
+#[async_trait]
+impl KnowledgeSink for FakeSink {
+    async fn status(&self) -> SinkStatus {
+        self.status.lock().unwrap().clone()
+    }
+    async fn publish(&self, repo: &str, note: &ExternalNote) -> AppResult<()> {
+        if let Some(message) = self.fail_with.lock().unwrap().clone() {
+            return Err(DomainError::new("memory.engram.publish", message));
+        }
+        self.published
+            .lock()
+            .unwrap()
+            .push((repo.to_string(), note.clone()));
+        Ok(())
+    }
+}

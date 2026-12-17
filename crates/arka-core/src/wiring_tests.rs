@@ -27,8 +27,11 @@ use crate::memory::application::commit_review::{
     CancelCommitReviewHandler, CommitNotesHandler, CommitReviewPlanHandler, CommitReviewService,
     CommitReviewStatusHandler, CommitTimelineHandler, ReviewCommitsHandler, SetCommitReviewHandler,
 };
+use crate::memory::application::external_publish::{
+    EngramPublishStatusHandler, NotePublisher, PublishCommitNotesHandler, SetEngramPublishHandler,
+};
 use crate::memory::application::fakes::{
-    FakeCommitLog, FakeInsightModel, InMemoryInsightStore, ManualReviewer,
+    FakeCommitLog, FakeInsightModel, FakeSink, InMemoryInsightStore, InMemoryOutbox, ManualReviewer,
 };
 use crate::memory::application::fakes::{
     FakeFacade, FakeMcp, InMemoryMemoryStore, InMemorySource, ManualIndexer, NullEnricher,
@@ -129,13 +132,24 @@ fn bus() -> Bus {
         Arc::new(FakeMcp::default()),
         "/home/ci".into(),
     ));
-    let commit_review = Arc::new(CommitReviewService::new(
-        Arc::new(FakeCommitLog::default()),
-        Arc::new(InMemoryInsightStore::default()),
-        Arc::new(FakeInsightModel::new(false, "")),
+    let insight_store = Arc::new(InMemoryInsightStore::default());
+    let note_publisher = Arc::new(NotePublisher::new(
+        insight_store.clone(),
+        Arc::new(InMemoryOutbox::default()),
+        Arc::new(FakeSink::not_detected()),
         clock.clone(),
         "/home/ci".into(),
     ));
+    let commit_review = Arc::new(
+        CommitReviewService::new(
+            Arc::new(FakeCommitLog::default()),
+            insight_store,
+            Arc::new(FakeInsightModel::new(false, "")),
+            clock.clone(),
+            "/home/ci".into(),
+        )
+        .with_publisher(note_publisher.clone()),
+    );
     let commit_worker = Arc::new(ManualReviewer::default());
 
     let ssh_store = Arc::new(InMemoryDocumentStore::new(Vec::new()));
@@ -790,6 +804,15 @@ fn bus() -> Bus {
             commit_review.clone(),
             commit_worker.clone(),
         ))
+        .register::<MemoryEngramPublishStatus, _>(EngramPublishStatusHandler::new(
+            note_publisher.clone(),
+            commit_worker.clone(),
+        ))
+        .register::<MemorySetEngramPublish, _>(SetEngramPublishHandler::new(note_publisher.clone()))
+        .register::<MemoryPublishCommitNotes, _>(PublishCommitNotesHandler::new(
+            note_publisher.clone(),
+            commit_worker.clone(),
+        ))
         .register::<MemoryCancelCommitReview, _>(CancelCommitReviewHandler::new(
             commit_worker.clone(),
         ))
@@ -841,7 +864,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         OpenBlob::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 313 - app_only.len());
+    assert_eq!(registered.len(), 316 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 
