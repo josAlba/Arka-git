@@ -724,7 +724,7 @@ mod tests {
     fn audit_415_activar_o_desactivar_propaga_el_fallo_de_la_cola() {
         futures::executor::block_on(async {
             let f = fixture(true, OK_JSON);
-            let queue = CommitReviewQueue::new(f.service.clone(), Arc::new(BrokenReviewer));
+            let queue = SetCommitReviewHandler::new(f.service.clone(), Arc::new(BrokenReviewer));
             for auto in [true, false] {
                 let err = queue
                     .handle(
