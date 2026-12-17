@@ -135,7 +135,8 @@ impl ConflictGateway for GitConflict {
 
     async fn stage(&self, repo: &str, path: &str) -> AppResult<()> {
         self.git
-            .exec(repo, &git_args!["add", "--", path])
+            // A1 (#412): ruta literal; `--` no desactiva la magia de pathspec (`[x]` casaría `x`).
+            .exec(repo, &git_args!["--literal-pathspecs", "add", "--", path])
             .await
             .map(drop)
     }

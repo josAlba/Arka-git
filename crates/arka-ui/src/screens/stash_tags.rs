@@ -824,8 +824,8 @@ pub fn TagCreateDialog(
                         tf("tags.created", &[("name", tag.clone())]),
                         Some(tf("tags.on", &[("target", t.clone())])),
                     );
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &crate::i18n::t("tags.create_failed")),
             }
@@ -941,8 +941,8 @@ pub fn DeleteTagDialog(
                         tf("tags.deleted", &[("name", name.clone())]),
                         remote.then(|| t("tags.deleted_remote")),
                     );
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("tags.delete_failed")),
             }
@@ -1064,7 +1064,7 @@ pub fn PushTagsDialog(
                 Err(e) => store.report(&e, &t("tags.publish_failed")),
             }
             busy.try_set(false);
-            on_done.run(());
+            on_done.try_run(());
         });
     };
 

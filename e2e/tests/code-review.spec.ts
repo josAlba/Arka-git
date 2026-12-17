@@ -119,7 +119,14 @@ test.describe('F-33 E2E · Revisión de código', () => {
     await expect(drafts(page).first()).toContainText('Valida el nombre antes de guardarlo');
     expect((await calls(page, 'review.saveDraft')).at(-1)?.payload.id).toBe('d1');
 
+    // Regla 6 (#412): borrar un borrador se confirma antes.
     await drafts(page).first().getByRole('button', { name: 'Eliminar' }).click();
+    const confirm = page.getByRole('dialog', { name: '¿Eliminar el borrador?' });
+    await confirm.getByRole('button', { name: 'Cancelar' }).click();
+    await expect(drafts(page)).toHaveCount(1);
+    expect(await calls(page, 'review.deleteDraft')).toHaveLength(0);
+    await drafts(page).first().getByRole('button', { name: 'Eliminar' }).click();
+    await confirm.getByRole('button', { name: 'Eliminar' }).click();
     await expect(drafts(page)).toHaveCount(0);
   });
 

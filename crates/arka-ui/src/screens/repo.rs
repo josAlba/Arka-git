@@ -50,7 +50,9 @@ use crate::components::audit_panel::AuditPanel;
 use crate::components::highlight::Highlighted;
 use crate::components::split_tool::SplitTool;
 use crate::components::terminal_panel::TerminalPanel;
-use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Splitter, Toggle, Wizard};
+use crate::components::ui::{
+    Callout, CommandPreview, ConfirmDanger, Dialog, Field, Splitter, Toggle, Wizard,
+};
 use crate::components::view_tabs::ViewTabs;
 use crate::fetch_changes::{fetch_brought_changes, refs_changed};
 use crate::format::{basename, format_bytes, volume_for_path, worktree_color};
@@ -151,9 +153,11 @@ pub(crate) fn NewBranchDialog(
         };
         spawn(async move {
             if let Ok(v) = call(msg).await {
-                if !path_touched.get_untracked()
+                if path_touched.try_get_untracked() == Some(false)
                     && !v.suggested_path.is_empty()
-                    && wt_path.get_untracked() != v.suggested_path
+                    && wt_path
+                        .try_get_untracked()
+                        .is_some_and(|p| p != v.suggested_path)
                 {
                     wt_path.set(v.suggested_path.clone());
                 }
@@ -203,7 +207,7 @@ pub(crate) fn NewBranchDialog(
                 path: path.clone(),
                 create_branch: true,
             };
-            let open = open_after.get_untracked();
+            let open = open_after.get_untracked().then(|| tab.get_value());
             spawn(async move {
                 match call(msg).await {
                     Ok(()) => {
@@ -211,11 +215,11 @@ pub(crate) fn NewBranchDialog(
                             tf("repo.branch_wt_created", &[("name", n)]),
                             Some(path.clone()),
                         );
-                        if open {
-                            store.set_worktree(&tab.get_value(), Some(path));
+                        if let Some(tab) = open {
+                            store.set_worktree(&tab, Some(path));
                         }
-                        on_done.run(());
-                        on_close.run(());
+                        on_done.try_run(());
+                        on_close.try_run(());
                     }
                     Err(e) => store.report(&e, &t("repo.branch_wt_failed")),
                 }
@@ -233,8 +237,8 @@ pub(crate) fn NewBranchDialog(
             match call(msg).await {
                 Ok(()) => {
                     store.success(tf("repo.branch_created", &[("name", n)]), None);
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("repo.branch_create_failed")),
             }
@@ -381,8 +385,8 @@ fn DeleteBranchWizard(
             match call(msg).await {
                 Ok(()) => {
                     store.success(tf("repo.branch_deleted", &[("name", name)]), None);
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("repo.branch_delete_failed")),
             }
@@ -529,12 +533,14 @@ fn Sidebar(
             {
                 Ok(()) => {
                     store.success(tf("repo.switched", &[("ref", reference.clone())]), None);
-                    on_changed.run(());
+                    on_changed.try_run(());
                 }
                 Err(e) => {
-                    let retry = retry_checkout.get_value().map(|cb| {
+                    let retry = retry_checkout.try_get_value().flatten().map(|cb| {
                         let reference = reference.clone();
-                        Callback::new(move |()| cb.run(reference.clone()))
+                        Callback::new(move |()| {
+                            cb.try_run(reference.clone());
+                        })
                     });
                     store.report_retry(&e, &tf("repo.switch_failed", &[("ref", reference)]), retry);
                 }
@@ -1711,6 +1717,8 @@ fn OperationBanner(
     let store = Store::get();
     let base = StoredValue::new(request_repo);
     let busy = RwSignal::new(false);
+    // A7 (#412): «Abortar» (1) y «Saltar» (2) descartan trabajo: se confirman con un resumen.
+    let pending = RwSignal::new(None::<u8>);
 
     let run = Callback::new(move |action: u8| {
         busy.set(true);
@@ -1732,7 +1740,8 @@ fn OperationBanner(
                 Err(e) => store.report(&e, &t("repo.operation_failed")),
             }
             busy.try_set(false);
-            on_done.run(());
+            pending.try_set(None);
+            on_done.try_run(());
         });
     });
 
@@ -1741,6 +1750,7 @@ fn OperationBanner(
         let op = s.operation?;
         let name = operation_name(op);
         let conflicts = s.conflicted.clone();
+        let confirm_files: Vec<String> = conflicts.iter().map(|f| f.path.clone()).collect();
         let count = conflicts.len();
         let can_skip = matches!(op, RepoOperation::Rebase | RepoOperation::Am);
         Some(view! {
@@ -1783,7 +1793,7 @@ fn OperationBanner(
                     <button
                         class="btn danger sm"
                         disabled=move || busy.get()
-                        on:click=move |_| run.run(1)
+                        on:click=move |_| pending.set(Some(1))
                         title=move || t("repo.conflicts_abort_hint")
                     >
                         {move || t("repo.conflicts_abort")}
@@ -1792,7 +1802,7 @@ fn OperationBanner(
                         <button
                             class="btn sm"
                             disabled=move || busy.get()
-                            on:click=move |_| run.run(2)
+                            on:click=move |_| pending.set(Some(2))
                             title=move || t("repo.conflicts_skip_hint")
                         >
                             {move || t("repo.conflicts_skip")}
@@ -1814,6 +1824,36 @@ fn OperationBanner(
                         t("repo.conflicts_done")
                     }}
                 </div>
+                {move || {
+                    let action = pending.get()?;
+                    let skip = action == 2;
+                    let args = &[("name", name.to_string())];
+                    let files = confirm_files
+                        .iter()
+                        .map(|f| view! { <li>{f.clone()}</li> })
+                        .collect_view();
+                    Some(view! {
+                        <ConfirmDanger
+                            title=if skip {
+                                tf("repo.op_skip_confirm_title", args)
+                            } else {
+                                tf("repo.op_abort_confirm_title", args)
+                            }
+                            warning=if skip {
+                                tf("repo.op_skip_confirm_warning", args)
+                            } else {
+                                tf("repo.op_abort_confirm_warning", args)
+                            }
+                            confirm_label=if skip { t("repo.conflicts_skip") } else { t("repo.conflicts_abort") }
+                            command=format!("git {name} {}", if skip { "--skip" } else { "--abort" })
+                            busy=busy
+                            on_cancel=move |()| pending.set(None)
+                            on_confirm=move |()| run.run(action)
+                        >
+                            <ul class="summary-list mono text-sm">{files}</ul>
+                        </ConfirmDanger>
+                    })
+                }}
             </div>
         })
     }
@@ -2004,9 +2044,11 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 }
                 Ok(false) => store.success(t("repo.fetch_up_to_date"), None),
                 Err(e) => {
-                    let retry = retry_remote
-                        .get_value()
-                        .map(|cb| Callback::new(move |()| cb.run(op)));
+                    let retry = retry_remote.try_get_value().flatten().map(|cb| {
+                        Callback::new(move |()| {
+                            cb.try_run(op);
+                        })
+                    });
                     store.report_retry(
                         &e,
                         &tf("notify.remote_failed", &[("op", op.label().to_string())]),
@@ -2032,7 +2074,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             busy.try_set(None);
             // Un fetch sin novedades no recarga estado, ramas ni grafo.
             if changed {
-                reload.run(());
+                reload.try_run(());
             }
         });
     };
@@ -2054,7 +2096,8 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             let at = js_sys::Date::now();
             now.try_set(at);
             let notify_failure = result.is_err()
-                && fetch_state.with_untracked(autofetch::FetchState::should_notify_failure);
+                && fetch_state.try_with_untracked(autofetch::FetchState::should_notify_failure)
+                    == Some(true);
             fetch_state.try_update(|s| match &result {
                 Ok(_) => s.succeeded(at),
                 // Sin toasts: el error queda en el tooltip del indicador.
@@ -2071,7 +2114,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             // Ahead/behind, ramas remotas e Historial se recargan con el mismo tick de siempre,
             // pero solo si el fetch trajo (o podó) referencias.
             if matches!(result, Ok(true)) {
-                reload.run(());
+                reload.try_run(());
             }
         });
     };
@@ -2252,8 +2295,10 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             }
         }
     };
-    let status_signal = Signal::derive(move || status.data.get());
-    let branches_signal = Signal::derive(move || branches.data.get());
+    // A8 (#412): `Memo` para que un refresco con el mismo estado no despierte a los efectos
+    // (que vaciaban la selección de hunks y las resoluciones de conflicto) ni clone los DTO.
+    let status_signal = Memo::new(move |_| status.data.get());
+    let branches_signal = Memo::new(move |_| branches.data.get());
 
     view! {
         <div
