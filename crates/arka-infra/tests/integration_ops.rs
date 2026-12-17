@@ -449,6 +449,56 @@ async fn f_06_rebase_conflicto_continuar() {
     );
 }
 
+/// #415 (auditoría, hallazgo 7): si la rama se mueve mientras el rebase está parado en un
+/// conflicto, al continuar no se pisa (compare-and-swap con la punta original).
+#[tokio::test]
+async fn audit_415_el_rebase_no_pisa_una_rama_movida_durante_el_conflicto() {
+    let sb = Sandbox::new().await;
+    sb.commit_file("a.txt", "base", "base").await;
+    sb.sh(&["switch", "-q", "-c", "feature"]).await;
+    sb.commit_file("a.txt", "feature", "feature").await;
+    let hash = sb.sh(&["rev-parse", "HEAD"]).await.trim().to_string();
+    sb.sh(&["switch", "-q", "main"]).await;
+    sb.commit_file("a.txt", "main", "main").await;
+    sb.sh(&["switch", "-q", "feature"]).await;
+
+    let integration = sb.integration();
+    let plan = plan(&[(hash.as_str(), RebaseAction::Pick)]);
+    let out = integration
+        .rebase(sb.root(), "main", &plan, None, None)
+        .await
+        .expect("rebase");
+    assert!(out.in_progress);
+
+    // Otra herramienta mueve la rama mientras tanto.
+    let base = sb.sh(&["rev-parse", "main~1"]).await.trim().to_string();
+    sb.sh(&["update-ref", "refs/heads/feature", &base]).await;
+
+    write(sb.root(), "a.txt", "resuelto");
+    sb.sh(&["add", "a.txt"]).await;
+    let err = integration
+        .continue_operation(sb.root())
+        .await
+        .expect_err("la rama movida no se pisa");
+    assert_eq!(err.code, "rebase.branch-moved", "{}", err.message);
+    assert_eq!(
+        sb.sh(&["rev-parse", "feature"]).await.trim(),
+        base,
+        "la rama conserva el valor que le dio la otra herramienta"
+    );
+    // El resultado del rebase sigue accesible en HEAD.
+    assert_eq!(sb.subjects("main..HEAD").await, ["feature"]);
+    // El estado de Arka se limpió: no queda un rebase «colgado».
+    assert_eq!(
+        sb.working_tree()
+            .status(sb.root())
+            .await
+            .expect("status")
+            .operation,
+        None
+    );
+}
+
 #[tokio::test]
 async fn f_06_rebase_conflicto_abortar_y_saltar() {
     let sb = Sandbox::new().await;
