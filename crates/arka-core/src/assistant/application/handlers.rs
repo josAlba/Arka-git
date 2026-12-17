@@ -31,10 +31,10 @@ use crate::assistant::domain::{
     validate_prompt,
 };
 use crate::memory::application::ports::ContextFacade;
-use crate::memory::domain::context::{
+use crate::memory::application::{
     ContextRequest, render_bundle_for_chat, render_readme, render_repo_overview,
 };
-use crate::memory::domain::redaction::SecretsPolicy;
+use crate::shared::ai::SecretsPolicy;
 use crate::shared::{
     AppResult, Clock, Ctx, DocumentStore, DocumentStoreExt, DomainError, Handler, fail,
 };

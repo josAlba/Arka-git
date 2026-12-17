@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use arka_core::memory::application::ports::{
     BackgroundIndexer, MemoryStore, RepoSource, SourceFile,
 };
-use arka_core::memory::domain::redaction::SecretsPolicy;
+use arka_core::shared::ai::SecretsPolicy;
 use arka_core::memory::domain::rust::{SymbolRef, parse_markdown, parse_rust, resolve_refs};
 use arka_core::memory::domain::types::{
     Confidence, Edge, EdgeKind, FileFingerprint, Gap, JobProgress, Node, Snapshot,

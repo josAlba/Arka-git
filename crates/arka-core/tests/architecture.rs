@@ -252,3 +252,31 @@ fn el_escaner_de_codigo_detecta_violaciones_e_ignora_comentarios() {
     assert_eq!(found.len(), 3, "{found:?}");
     assert!(found[0].starts_with("2:") && found[1].starts_with("3:") && found[2].starts_with("5:"));
 }
+
+/// Ficheros de `src/<dir>` (sin tests) cuyo código menciona `pattern`.
+fn files_mentioning(dir: &str, pattern: &str) -> Vec<String> {
+    rust_files(&crate_dir().join("src").join(dir))
+        .iter()
+        .filter_map(|f| {
+            let source = std::fs::read_to_string(f).expect("fichero legible");
+            production_lines(&source)
+                .iter()
+                .any(|(_, raw)| raw.split("//").next().unwrap_or_default().contains(pattern))
+                .then(|| f.display().to_string())
+        })
+        .collect()
+}
+
+#[test]
+fn audit_7_assistant_y_memory_no_forman_un_ciclo_de_dominio() {
+    assert_eq!(
+        files_mentioning("memory/domain", "assistant::"),
+        Vec::<String>::new(),
+        "el dominio de memory no puede depender de assistant (usa shared::ai)"
+    );
+    assert_eq!(
+        files_mentioning("assistant", "memory::domain"),
+        Vec::<String>::new(),
+        "assistant no puede depender del dominio de memory (usa shared::ai o memory::application)"
+    );
+}

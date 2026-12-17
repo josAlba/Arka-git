@@ -20,15 +20,15 @@ use crate::assistant::application::chat_memory_attachment;
 use crate::assistant::application::ports::{
     Prompt, PromptMessage, ReasoningEffort, RepoTextSource,
 };
-use crate::assistant::domain::estimate_tokens;
 use crate::memory::application::ports::ContextFacade;
-use crate::memory::domain::redaction::SecretsPolicy;
 use crate::review::domain::{
     BudgetedDiff, MAX_CONTEXT_CHARS, MAX_IMPROVEMENTS_DIFF_CHARS, ReviewTarget,
     ai_metadata_signals, budget_diff, clip_context, improvements_overdue,
     improvements_system_prompt, improvements_user_prompt, merge_estimates, parse_improvements,
     validate_patch,
 };
+use crate::shared::ai::SecretsPolicy;
+use crate::shared::ai::estimate_tokens;
 use crate::shared::{AppResult, Clock, Ctx, DomainError, Handler, Progress, fail};
 use crate::version_control::application::ports::RefCompareGateway;
 

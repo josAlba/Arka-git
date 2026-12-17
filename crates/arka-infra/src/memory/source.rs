@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use arka_core::memory::application::ports::{RepoSource, SourceFile};
-use arka_core::memory::domain::redaction::SecretsPolicy;
+use arka_core::shared::ai::SecretsPolicy;
 use arka_core::shared::{AppResult, DomainError};
 use async_trait::async_trait;
 use walkdir::WalkDir;

@@ -474,7 +474,7 @@ impl CommitInsightStore for InMemoryInsightStore {
 pub struct FakeInsightModel {
     pub configured: bool,
     pub reply: String,
-    pub prompts: Mutex<Vec<crate::assistant::domain::Prompt>>,
+    pub prompts: Mutex<Vec<crate::shared::ai::Prompt>>,
 }
 
 impl FakeInsightModel {
@@ -498,7 +498,7 @@ impl InsightModel for FakeInsightModel {
     }
     async fn complete(
         &self,
-        prompt: crate::assistant::domain::Prompt,
+        prompt: crate::shared::ai::Prompt,
         _ctx: &Ctx,
     ) -> AppResult<(String, String)> {
         self.prompts.lock().unwrap().push(prompt);

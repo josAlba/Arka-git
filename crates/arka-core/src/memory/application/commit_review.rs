@@ -14,14 +14,14 @@ use super::ports::{
     ReviewProgress,
 };
 use crate::assistant::application::Completion;
-use crate::assistant::domain::Prompt;
 use crate::memory::domain::commit_review::{
     AUTO_WINDOW, DIFF_BUDGET_BYTES, InsightMeta, MAX_BACKFILL, ReviewMode, build_prompt,
     empty_insight, estimate, insight_dto, parse_insight, prepare_diff, review_mode, select_auto,
     select_backfill,
 };
 use crate::memory::domain::module_map::modules_for_paths;
-use crate::memory::domain::redaction::SecretsPolicy;
+use crate::shared::ai::Prompt;
+use crate::shared::ai::SecretsPolicy;
 use crate::shared::{AppResult, Clock, Ctx, DomainError, Handler};
 
 /// El proveedor de IA activo (F-12) redacta las notas.

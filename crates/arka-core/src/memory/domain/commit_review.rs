@@ -12,8 +12,8 @@ use arka_contract::{
 };
 use serde_json::Value;
 
-use super::redaction::SecretsPolicy;
-use crate::assistant::domain::{Prompt, PromptMessage};
+use crate::shared::ai::SecretsPolicy;
+use crate::shared::ai::{Prompt, PromptMessage};
 use crate::shared::{AppResult, DomainError};
 
 /// Presupuesto del diff que se envía por commit (bytes).

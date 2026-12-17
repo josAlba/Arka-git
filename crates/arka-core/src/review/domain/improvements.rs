@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use super::ai::{annotate_diff, first_value, normalize_path, number, text};
 use super::target::safe_path;
-use crate::memory::domain::redaction::SecretsPolicy;
+use crate::shared::ai::SecretsPolicy;
 use crate::shared::{AppResult, DomainError};
 
 /// Presupuesto total de diff (caracteres ya numerados) que se envía al modelo.
