@@ -1,5 +1,6 @@
 //! F-25.7 y F-25.8: caducidad del reflog y «Recuperar estado» (un handler por mensaje).
 
+use crate::shared::GitRevision;
 use std::sync::Arc;
 
 use arka_contract::{
@@ -22,16 +23,8 @@ use crate::version_control::domain::{
 
 /// Hash o selector del reflog seguro para pasarlo a git.
 fn safe_target(raw: &str) -> AppResult<&str> {
-    let t = raw.trim();
-    if t.is_empty()
-        || t.starts_with('-')
-        || t.contains("..")
-        || t.chars().any(|c| c.is_whitespace() || c.is_control())
-    {
-        fail("recover.invalid-target", "Estado no válido")
-    } else {
-        Ok(t)
-    }
+    GitRevision::parse(raw, "recover.invalid-target", "Estado no válido")?;
+    Ok(raw.trim())
 }
 
 /// F-25.7: política de caducidad del reflog.

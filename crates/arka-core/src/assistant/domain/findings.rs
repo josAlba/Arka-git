@@ -6,6 +6,7 @@
 //! hallazgo: los que no cumplen se descartan, y un bloque mal formado se trata como «sin
 //! hallazgos» en lugar de inventarlos a partir del texto libre.
 
+use crate::shared::RepoRelativePath;
 use arka_contract::{FindingDto, FindingKindDto};
 use serde::Deserialize;
 
@@ -60,12 +61,7 @@ fn clip(text: &str, max: usize) -> String {
 /// Ruta relativa razonable (sin saltos de línea, sin `..`, no absoluta).
 fn valid_path(raw: &str) -> Option<String> {
     let path = raw.trim().trim_matches('`');
-    let ok = !path.is_empty()
-        && path.len() <= MAX_PATH
-        && !path.contains(['\n', '\r'])
-        && !path.starts_with('/')
-        && !path.split(['/', '\\']).any(|seg| seg == "..");
-    ok.then(|| path.to_string())
+    (path.len() <= MAX_PATH && RepoRelativePath::new(path).is_ok()).then(|| path.to_string())
 }
 
 fn valid_line(raw: Option<serde_json::Value>) -> Option<u32> {

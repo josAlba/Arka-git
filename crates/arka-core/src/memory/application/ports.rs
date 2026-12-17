@@ -209,7 +209,7 @@ pub trait InsightModel: Send + Sync {
     /// Texto y modelo que respondió.
     async fn complete(
         &self,
-        prompt: crate::assistant::domain::Prompt,
+        prompt: crate::shared::ai::Prompt,
         ctx: &Ctx,
     ) -> AppResult<(String, String)>;
 }

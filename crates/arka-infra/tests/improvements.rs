@@ -8,6 +8,7 @@ use arka_core::review::application::{
     ApplySuggestedPatchHandler, CheckSuggestedPatchHandler, ReviewGitReader, SuggestedPatchGateway,
 };
 use arka_core::review::domain::{ai_metadata_signals, budget_diff, normalize_patch};
+use arka_core::shared::ai::SecretsPolicy;
 use arka_core::shared::{Ctx, Handler};
 use arka_infra::{GitReview, GitRunner};
 use tempfile::TempDir;
@@ -111,7 +112,7 @@ async fn f_41_1_diff_y_mensajes_de_un_commit_incluido_el_raiz() {
     let first = git.commit_diff(&sb.root(), &root).await.unwrap();
     assert!(first.contains("+++ b/src/a.rs"));
     let last = git.commit_diff(&sb.root(), &head).await.unwrap();
-    let budget = budget_diff(&last, 10_000);
+    let budget = budget_diff(&last, 10_000, &SecretsPolicy::default());
     assert_eq!(budget.files, vec!["src/c.rs"]);
     assert_eq!(budget.omitted, vec![".env"]);
     assert!(!budget.text.contains("TOKEN=abc"));

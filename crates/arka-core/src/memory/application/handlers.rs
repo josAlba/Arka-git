@@ -24,9 +24,9 @@ use crate::memory::domain::decisions::explain_decision;
 use crate::memory::domain::eval;
 use crate::memory::domain::evolution::evolution_dto;
 use crate::memory::domain::module_map::build_module_map;
-use crate::memory::domain::redaction::SecretsPolicy;
 use crate::memory::domain::repo_map::{ranked_with, repo_map_from};
 use crate::memory::domain::types::{Confidence, IndexMeta, Node, Snapshot, SymbolHit};
+use crate::shared::ai::SecretsPolicy;
 use crate::shared::{AppResult, Ctx, DomainError};
 
 /// F-21.2: versión de esquema que entiende este núcleo.

@@ -1,5 +1,6 @@
 //! Casos de uso de `version_control` (un handler por mensaje, constitución IV-V).
 
+use crate::shared::{GitRevision, RepoRelativePath};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
@@ -685,18 +686,12 @@ paths_command!(
 
 /// La ruta debe ser relativa, no vacía y no escapar del repositorio.
 pub(crate) fn safe_diff_path(path: &str) -> AppResult<()> {
-    use std::path::{Component, Path};
-    let invalid = path.trim().is_empty()
-        || path.starts_with('-')
-        || path.contains(['\n', '\r'])
-        || Path::new(path).is_absolute()
-        || Path::new(path)
-            .components()
-            .any(|c| matches!(c, Component::ParentDir));
-    if invalid {
-        return fail("vc.path-outside-repo", format!("Ruta no válida: {path}"));
-    }
-    Ok(())
+    RepoRelativePath::parse(
+        path,
+        "vc.path-outside-repo",
+        format!("Ruta no válida: {path}"),
+    )
+    .map(|_| ())
 }
 
 /// F-04.2/F-04.3: aplica solo los hunks/líneas marcados; el backend recalcula el diff actual.
@@ -780,12 +775,8 @@ impl Handler<Commit> for CommitHandler {
 
 /// Una referencia de git no vacía que no se pueda confundir con una opción.
 fn safe_ref<'a>(raw: &'a str, message: &str) -> AppResult<&'a str> {
-    let r = raw.trim();
-    if r.is_empty() || r.starts_with('-') {
-        fail("vc.invalid-ref", message)
-    } else {
-        Ok(r)
-    }
+    GitRevision::parse(raw, "vc.invalid-ref", message)?;
+    Ok(raw.trim())
 }
 
 /// F-05: cambiar de rama o commit.
@@ -2126,6 +2117,27 @@ mod tests {
         assert!(page.has_more);
         assert_eq!(page.rows[0].short_hash, "c1");
         assert_eq!(fake.calls(), ["history:dir/a b.txt:4"]);
+    }
+
+    /// Auditoría #414: la ruta se valida con `RepoRelativePath` igual en todos los SO.
+    #[test]
+    fn audit_6_las_rutas_de_diff_usan_las_reglas_comunes() {
+        for bad in [
+            "a\\..\\..\\b",
+            "C:\\x",
+            "\\\\srv\\x",
+            "a\0b",
+            "-p",
+            "/etc/x",
+            "a\nb",
+        ] {
+            assert_eq!(
+                safe_diff_path(bad).unwrap_err().code,
+                "vc.path-outside-repo",
+                "{bad:?}"
+            );
+        }
+        assert!(safe_diff_path("dir/a b.txt").is_ok());
     }
 
     #[test]
