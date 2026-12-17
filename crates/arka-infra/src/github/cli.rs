@@ -141,8 +141,8 @@ impl GhCli {
                 cwd: cwd.map(str::to_string),
                 code: out.code,
                 duration: started.elapsed(),
-                stdout: out.stdout.clone(),
-                stderr: out.stderr.clone(),
+                stdout: crate::audit::audit_excerpt(&out.stdout),
+                stderr: crate::audit::audit_excerpt(&out.stderr),
             });
         }
         out

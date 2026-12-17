@@ -133,6 +133,16 @@ impl AuditTrail for AuditLog {
     }
 }
 
+/// Extracto de la salida de un proceso que basta para auditarlo: el registro nunca guarda más
+/// de [`MAX_AUDIT_OUTPUT`] caracteres, así que se recorta *antes* de copiarla (un carácter de
+/// más conserva la marca de «salida truncada»).
+pub fn audit_excerpt(text: &str) -> String {
+    match text.char_indices().nth(MAX_AUDIT_OUTPUT + 1) {
+        Some((end, _)) => text[..end].to_string(),
+        None => text.to_string(),
+    }
+}
+
 /// Construye la salida que se guarda: sin binarios ni controles, prioriza stderr en errores y
 /// recorta el texto grande *antes* de redactar para no penalizar comandos con mucha salida.
 fn render_output(event: &CommandAuditEvent) -> (String, bool) {
@@ -710,6 +720,26 @@ mod tests {
         assert!(log.list(&AuditFilter::default()).is_empty());
         log.record(event(AuditOrigin::Git, &["fetch"], 0, "ok", ""));
         assert_eq!(log.list(&AuditFilter::default())[0].id, latest_id + 1);
+    }
+
+    #[test]
+    fn audit_p5_el_extracto_acota_la_salida_sin_cambiar_la_entrada() {
+        let huge = "línea con texto\n".repeat(50_000);
+        let excerpt = audit_excerpt(&huge);
+        assert_eq!(excerpt.chars().count(), MAX_AUDIT_OUTPUT + 1);
+        assert!(huge.starts_with(&excerpt));
+        assert_eq!(audit_excerpt("corto"), "corto");
+
+        let full = AuditLog::with_clock(10, Arc::new(FixedClock::at("2026-11-29T10:00:00Z")));
+        let cut = AuditLog::with_clock(10, Arc::new(FixedClock::at("2026-11-29T10:00:00Z")));
+        full.record(event(AuditOrigin::Git, &["log"], 1, &huge, &huge));
+        cut.record(event(AuditOrigin::Git, &["log"], 1, &excerpt, &excerpt));
+        let (full, cut) = (
+            &full.list(&AuditFilter::default())[0],
+            &cut.list(&AuditFilter::default())[0],
+        );
+        assert!(cut.output_truncated);
+        assert_eq!((&full.output, &full.summary), (&cut.output, &cut.summary));
     }
 
     #[test]

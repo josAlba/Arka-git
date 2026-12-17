@@ -27,7 +27,7 @@ pub struct CommandRecord {
     pub cwd: Option<String>,
     pub code: i32,
     pub duration: Duration,
-    /// Salida cruda; el registro de auditoría la sanea y redacta antes de guardarla.
+    /// Extracto de la salida (`audit_excerpt`); el registro lo sanea y redacta antes de guardarlo.
     pub stdout: String,
     pub stderr: String,
 }
@@ -320,8 +320,8 @@ impl GitRunner {
                 cwd: cwd.map(str::to_string),
                 code: out.code,
                 duration: started.elapsed(),
-                stdout: out.stdout.clone(),
-                stderr: out.stderr.clone(),
+                stdout: crate::audit::audit_excerpt(&out.stdout),
+                stderr: crate::audit::audit_excerpt(&out.stderr),
             });
         }
         out
