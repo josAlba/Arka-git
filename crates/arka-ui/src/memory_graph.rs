@@ -596,9 +596,45 @@ pub fn percent(part: u32, whole: u32) -> u32 {
     }
 }
 
+/// Audit-P9: progreso visible de una revisión de commits en curso (`None` si no corre).
+pub fn review_progress(
+    review: Option<&arka_contract::CommitReviewStatusDto>,
+) -> Option<(u32, u64)> {
+    review.filter(|r| r.running).map(|r| (r.done, r.notes))
+}
+
+/// Audit-P9: la Historia solo se recarga cuando la revisión en curso avanza, no en cada sondeo.
+pub fn timeline_needs_reload(previous: Option<(u32, u64)>, now: Option<(u32, u64)>) -> bool {
+    matches!((previous, now), (Some(before), Some(after)) if before != after)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audit_p9_la_historia_se_recarga_solo_si_avanza_la_revision() {
+        assert!(!timeline_needs_reload(None, Some((0, 0))), "empieza");
+        assert!(
+            !timeline_needs_reload(Some((1, 1)), Some((1, 1))),
+            "sin cambios"
+        );
+        assert!(timeline_needs_reload(Some((1, 1)), Some((2, 1))));
+        assert!(timeline_needs_reload(Some((1, 1)), Some((1, 2))));
+        assert!(
+            !timeline_needs_reload(Some((1, 1)), None),
+            "al terminar ya se recarga"
+        );
+        let mut dto = arka_contract::CommitReviewStatusDto {
+            running: true,
+            done: 3,
+            notes: 2,
+            ..Default::default()
+        };
+        assert_eq!(review_progress(Some(&dto)), Some((3, 2)));
+        dto.running = false;
+        assert_eq!(review_progress(Some(&dto)), None);
+    }
     use arka_contract::ModuleLinkDto;
 
     fn module(id: &str, group: &str, symbols: u32) -> ModuleNodeDto {

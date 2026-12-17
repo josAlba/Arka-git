@@ -14,7 +14,9 @@ use super::ui::Avatar;
 use crate::action_tone::Tone;
 use crate::branch_drop::{DragRef, DropTarget, drop_options};
 use crate::branch_reveal::{restore_saved_scroll, should_reveal_selection};
-use crate::format::{basename, head_anchor, lane_color, wip_connector_end, worktree_color};
+use crate::format::{
+    basename, graph_row_fingerprint, head_anchor, lane_color, wip_connector_end, worktree_color,
+};
 use crate::graph_geometry::{edge_path, is_ring_node};
 use crate::graph_scale::{
     avatar_size, clamp_pan, column_width, lane_in_view, lane_x, lanes_width, max_pan, node_size,
@@ -848,11 +850,12 @@ pub fn CommitGraph(
     let visible_rows = move || {
         let (first, last) = range.get();
         rows.with(|rows| {
-            // #338: solo índice y hash; la fila se clona al crear su hijo, no en cada scroll.
+            // #338: solo hash y huella; la fila se clona al crear su hijo, no en cada scroll.
+            // Audit-P3: sin el índice en la clave, una recarga que desplaza las filas (commit
+            // nuevo arriba) las reutiliza; la posición llega por el índice reactivo.
             rows[first..last]
                 .iter()
-                .enumerate()
-                .map(|(i, r)| (first + i, r.hash.clone()))
+                .map(|r| (r.hash.clone(), graph_row_fingerprint(r)))
                 .collect::<Vec<_>>()
         })
     };
@@ -1130,12 +1133,15 @@ pub fn CommitGraph(
             >
                 <div style=move || format!("height: {}px; position: relative", rows.with(Vec::len) as f64 * ROW)>
                     {svg}
-                    <For
+                    <ForEnumerate
                         each=visible_rows
-                        key=|(i, hash)| (*i, hash.clone())
-                        children=move |(idx, hash)| {
+                        key=|item| item.clone()
+                        children=move |index, (hash, _)| {
+                            // Posición absoluta: primera fila visible + índice dentro de la ventana.
+                            let idx = move || range.get().0 + index.get();
                             let Some(r) = rows.with_untracked(|rows| {
-                                rows.get(idx).filter(|r| r.hash == hash).cloned()
+                                let at = range.get_untracked().0 + index.get_untracked();
+                                rows.get(at).filter(|r| r.hash == hash).cloned()
                             }) else {
                                 return ().into_any();
                             };
@@ -1280,7 +1286,7 @@ pub fn CommitGraph(
                                     style=move || {
                                         format!(
                                             "top: {}px; padding-left: {}px; gap: 0",
-                                            idx as f64 * ROW,
+                                            idx() as f64 * ROW,
                                             refs_width.get() + graph_width.get(),
                                         )
                                     }

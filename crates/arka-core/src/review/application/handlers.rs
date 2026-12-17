@@ -9,6 +9,7 @@ use arka_contract::{
 };
 use async_trait::async_trait;
 use chrono::SecondsFormat;
+use futures::StreamExt;
 
 use super::ports::{
     DraftIdGenerator, PublishedComment, PullRequestReviewGateway, ReviewGitReader,
@@ -97,6 +98,9 @@ pub(super) async fn resolve_range(
     })
 }
 
+/// `git diff` simultáneos como máximo al seguir borradores y comentarios.
+const TRACK_CONCURRENCY: usize = 8;
+
 /// F-33.7: estado de un comentario frente al head (solo lanza git si hay algo que comparar).
 async fn track(
     compare: &dyn RefCompareGateway,
@@ -170,17 +174,20 @@ impl Handler<ReviewOpen> for OpenReviewHandler {
                 }
             })
             .collect();
-        let mut drafts = Vec::new();
-        for d in book.drafts(&p.repo, &key) {
-            let status = track(
-                compare,
-                &p.repo,
-                &range.head_hash,
-                (&d.path, d.line, d.side, &d.commit),
-            )
+        // Un `git diff` por borrador: en paralelo (acotado) y en el orden original.
+        let (repo, head) = (p.repo.as_str(), range.head_hash.as_str());
+        let tracking: Vec<_> = book
+            .drafts(repo, &key)
+            .iter()
+            .map(|d| async move {
+                let status = track(compare, repo, head, (&d.path, d.line, d.side, &d.commit)).await;
+                d.to_dto(status)
+            })
+            .collect();
+        let drafts: Vec<_> = futures::stream::iter(tracking)
+            .buffered(TRACK_CONCURRENCY)
+            .collect()
             .await;
-            drafts.push(d.to_dto(status));
-        }
         let reviewed = files
             .iter()
             .filter(|f| f.state == ReviewFileStateDto::Reviewed)
@@ -403,26 +410,35 @@ impl Handler<ReviewPrComments> for ReviewPrCommentsHandler {
         };
         let compare = self.compare.as_ref();
         let head = resolve_head(compare, &p.repo, &target).await?;
-        let mut out = Vec::new();
-        for c in self.gateway.review_comments(&p.repo, number).await? {
-            // Comentarios de archivo (sin línea): fuera del MVP.
-            let Some(original) = c.original_line.or(c.line) else {
-                continue;
-            };
-            let status = track(
-                compare,
-                &p.repo,
-                &head,
-                (&c.path, original, c.side, &c.original_commit),
-            )
+        // Comentarios de archivo (sin línea): fuera del MVP.
+        let comments = self
+            .gateway
+            .review_comments(&p.repo, number)
+            .await?
+            .into_iter()
+            .filter_map(|c| c.original_line.or(c.line).map(|original| (c, original)));
+        let (repo, head) = (p.repo.as_str(), head.as_str());
+        let tracking: Vec<_> = comments
+            .map(|(c, original)| async move {
+                let status = track(
+                    compare,
+                    repo,
+                    head,
+                    (&c.path, original, c.side, &c.original_commit),
+                )
+                .await;
+                let line = if same_commit(&c.original_commit, head) {
+                    original
+                } else {
+                    c.line.unwrap_or(original)
+                };
+                published_dto(c, line, status)
+            })
+            .collect();
+        let out = futures::stream::iter(tracking)
+            .buffered(TRACK_CONCURRENCY)
+            .collect()
             .await;
-            let line = if same_commit(&c.original_commit, &head) {
-                original
-            } else {
-                c.line.unwrap_or(original)
-            };
-            out.push(published_dto(c, line, status));
-        }
         Ok(out)
     }
 }
@@ -778,6 +794,42 @@ mod tests {
         );
         assert!(dto.drafts.iter().all(|d| d.draft));
         assert_eq!(dto.drafts[0].created_at, "2026-12-09T10:00:00Z");
+    }
+
+    #[test]
+    fn audit_p8_el_seguimiento_de_los_borradores_va_en_paralelo() {
+        let s = setup();
+        let handler = SaveReviewDraftHandler::new(
+            s.store.clone(),
+            Arc::new(SeqDraftIds::default()),
+            Arc::new(FixedClock::at("2026-12-09T10:00:00Z")),
+        );
+        for line in 1..=4 {
+            run(
+                &handler,
+                SaveReviewDraft {
+                    repo: "/r".into(),
+                    target: target(Some(7)),
+                    id: None,
+                    path: "src/a.rs".into(),
+                    line,
+                    side: ReviewSideDto::Right,
+                    body: "Borrador antiguo".into(),
+                    commit: OLD_HEAD.into(),
+                },
+            )
+            .unwrap();
+        }
+        let dto = s.open(Some(7)).unwrap();
+        assert_eq!(dto.drafts.len(), 4);
+        assert!(
+            dto.drafts.iter().map(|d| d.line).eq(1..=4),
+            "conserva el orden de los borradores"
+        );
+        assert!(
+            s.compare.max_diffs_in_flight() > 1,
+            "los diffs de seguimiento se piden a la vez"
+        );
     }
 
     #[test]

@@ -4,6 +4,7 @@ use arka_contract::{
     BranchDto, BranchKind, CommitFileDto, FileChangeDto, FileState, SubmoduleChangeDto, TagDto,
 };
 use arka_core::version_control::application::ports::{LogEntry, RepoStatus};
+use std::collections::HashMap;
 
 /// Formato de `git log` para [`parse_log`].
 pub const LOG_FORMAT: &str = "%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1e";
@@ -278,7 +279,8 @@ pub fn parse_commit_files(name_status: &str, numstat: &str) -> Vec<CommitFileDto
     }
 
     let n: Vec<&str> = numstat.split('\0').collect();
-    let mut stats: Vec<(String, (u32, u32))> = Vec::new();
+    // Mapa path → (añadidas, borradas); si un path se repite, gana la última entrada.
+    let mut stats: HashMap<&str, (u32, u32)> = HashMap::new();
     let mut i = 0;
     while i < n.len() {
         let rec = n[i];
@@ -294,17 +296,17 @@ pub fn parse_commit_files(name_status: &str, numstat: &str) -> Vec<CommitFileDto
         if path.is_empty() {
             // renombrado: los dos tokens siguientes son origen y destino
             let dest = n.get(i + 1).copied().unwrap_or_default();
-            stats.push((dest.to_string(), (add, del)));
+            stats.insert(dest, (add, del));
             i += 2;
         } else {
             let path = path.strip_prefix('\n').unwrap_or(path);
-            stats.push((path.to_string(), (add, del)));
+            stats.insert(path, (add, del));
         }
     }
     for f in &mut files {
-        if let Some((_, (a, d))) = stats.iter().rev().find(|(p, _)| p == &f.path) {
-            f.additions = *a;
-            f.deletions = *d;
+        if let Some(&(a, d)) = stats.get(f.path.as_str()) {
+            f.additions = a;
+            f.deletions = d;
         }
     }
     files
@@ -555,6 +557,36 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn audit_p4_parse_commit_files_escala_lineal_con_muchos_archivos() {
+        // 30k archivos: con la búsqueda lineal (O(n·m)) tardaba segundos; con un mapa es inmediato.
+        let n = 30_000;
+        let ns: Vec<String> = (0..n)
+            .flat_map(|i| ["M".to_string(), format!("src/modulo/archivo_{i:06}.rs")])
+            .collect();
+        let num: Vec<String> = (0..n)
+            .map(|i| format!("{}\t1\tsrc/modulo/archivo_{i:06}.rs", i % 7))
+            .collect();
+        let started = std::time::Instant::now();
+        let files = parse_commit_files(&ns.join("\0"), &num.join("\0"));
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(1500),
+            "{:?}",
+            started.elapsed()
+        );
+        assert_eq!(files.len(), n);
+        assert_eq!(files[n - 1].additions, ((n - 1) % 7) as u32);
+        assert_eq!(files[n - 1].deletions, 1);
+    }
+
+    #[test]
+    fn audit_p4_parse_commit_files_la_ultima_estadistica_de_un_path_gana() {
+        let ns = ["M", "a.ts", ""].join("\0");
+        let num = ["1\t1\ta.ts", "5\t2\ta.ts", ""].join("\0");
+        let files = parse_commit_files(&ns, &num);
+        assert_eq!((files[0].additions, files[0].deletions), (5, 2));
     }
 
     // ── Fixtures capturadas de git real (tests/fixtures/), con espacios, unicode y renombrados ──

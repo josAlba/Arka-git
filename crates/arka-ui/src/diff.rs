@@ -207,6 +207,18 @@ pub fn diff_lines(old: &str, new: &str) -> Vec<DiffLine> {
     out
 }
 
+/// Audit-P2: filas de diff que se pintan de golpe; el resto espera a «Mostrar todo».
+pub const DIFF_RENDER_LIMIT: usize = 3_000;
+
+/// Audit-P2: `(filas que se pintan, filas ocultas)` de un diff de `total` filas.
+pub fn render_cut(total: usize, show_all: bool) -> (usize, usize) {
+    if show_all || total <= DIFF_RENDER_LIMIT {
+        (total, 0)
+    } else {
+        (DIFF_RENDER_LIMIT, total - DIFF_RENDER_LIMIT)
+    }
+}
+
 /// #365: fila de la vista dividida (antiguo a la izquierda, nuevo a la derecha).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SplitRow {
@@ -265,6 +277,20 @@ pub fn split_rows(lines: &[DiffLine]) -> Vec<SplitRow> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audit_p2_un_diff_enorme_se_corta_hasta_mostrar_todo() {
+        assert_eq!(render_cut(10, false), (10, 0));
+        assert_eq!(render_cut(DIFF_RENDER_LIMIT, false), (DIFF_RENDER_LIMIT, 0));
+        assert_eq!(
+            render_cut(DIFF_RENDER_LIMIT + 500, false),
+            (DIFF_RENDER_LIMIT, 500)
+        );
+        assert_eq!(
+            render_cut(DIFF_RENDER_LIMIT + 500, true),
+            (DIFF_RENDER_LIMIT + 500, 0)
+        );
+    }
 
     fn ln(kind: DiffKind, text: &str, old_no: Option<u32>, new_no: Option<u32>) -> DiffLine {
         DiffLine::new(kind, text, old_no, new_no)
