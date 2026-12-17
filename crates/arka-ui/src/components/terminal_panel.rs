@@ -140,7 +140,7 @@ pub fn TerminalPanel(
                     connection_id: r.connection_id,
                     path: cwd,
                 },
-                None => SessionTarget::Local { cwd, shell },
+                None => SessionTarget::Local { cwd },
             };
             let result = terminal::open_session(
                 tab_id.clone(),
