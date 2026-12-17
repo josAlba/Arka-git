@@ -285,15 +285,15 @@ impl RepoSource for MemoryRepoSource {
     }
 
     async fn changed_paths(&self, repo: &str, staged: bool) -> AppResult<Vec<String>> {
-        let mut args = vec!["diff".to_string(), "--name-only".into()];
+        // #415: `-z` para no recibir rutas entrecomilladas ni recortarlas.
+        let mut args = vec!["diff".to_string(), "--name-only".into(), "-z".into()];
         if staged {
             args.push("--cached".into());
         }
         let out = self.git.exec(repo, &args).await?;
         Ok(out
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
+            .split('\0')
+            .filter(|p| !p.is_empty())
             .map(str::to_string)
             .collect())
     }

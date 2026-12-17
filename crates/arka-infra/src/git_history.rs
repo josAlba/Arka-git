@@ -64,8 +64,9 @@ impl GitHistorySource {
             "--follow",
             "-M",
             "--date=short",
-            "--format=%H%x1f%h%x1f%s%x1f%ad%x1f%p",
+            "--format=%x1e%H%x1f%h%x1f%s%x1f%ad%x1f%p",
             "--name-status",
+            "-z",
             format!("--max-count={limit}"),
             "--",
             path
@@ -228,61 +229,62 @@ impl HistorySource for GitHistorySource {
     }
 }
 
-/// Interpreta la salida de `git log --follow --name-status`.
+/// Interpreta la salida de `git log --follow --name-status -z` con registros que empiezan
+/// por `0x1e`.
 ///
 /// El historial llega del más reciente al más antiguo. Cuando un commit renombra el archivo,
 /// se anota `previous_path` y el resto de commits anteriores se asocian a la ruta antigua.
+/// Con `-z` (#415) las rutas llegan tal cual (espacios, comillas, tildes o saltos de línea).
 fn parse_follow(output: &str, requested_path: &str) -> Vec<SymbolEvolutionStepDto> {
     let mut steps: Vec<SymbolEvolutionStepDto> = Vec::new();
     let mut current_path = requested_path.replace('\\', "/");
-    let mut current_index: Option<usize> = None;
 
-    for line in output.lines() {
-        if line.contains('\x1f') {
-            let mut parts = line.splitn(5, '\x1f');
-            let hash = parts.next().unwrap_or_default().trim();
-            if hash.is_empty() {
-                continue;
-            }
-            let short_hash = parts.next().unwrap_or_default().trim();
-            let summary = parts.next().unwrap_or_default().trim();
-            let date = parts.next().unwrap_or_default().trim();
-            steps.push(SymbolEvolutionStepDto {
-                hash: hash.into(),
-                short_hash: short_hash.into(),
-                summary: summary.into(),
-                date: date.into(),
-                path: current_path.clone(),
-                confidence: ConfidenceDto::Ambiguous,
-                previous_path: None,
-            });
-            current_index = Some(steps.len() - 1);
-        } else if let Some(index) = current_index
-            && let Some((old, new)) = parse_rename(line)
-        {
-            if let Some(step) = steps.get_mut(index) {
-                step.path = new;
-                step.previous_path = Some(old.clone());
-            }
+    for record in output.split('\x1e') {
+        let (header, rest) = record.split_once('\0').unwrap_or((record, ""));
+        let mut parts = header.trim_end_matches('\n').splitn(5, '\x1f');
+        let hash = parts.next().unwrap_or_default().trim();
+        if hash.is_empty() {
+            continue;
+        }
+        let short_hash = parts.next().unwrap_or_default().trim();
+        let summary = parts.next().unwrap_or_default().trim();
+        let date = parts.next().unwrap_or_default().trim();
+        let mut step = SymbolEvolutionStepDto {
+            hash: hash.into(),
+            short_hash: short_hash.into(),
+            summary: summary.into(),
+            date: date.into(),
+            path: current_path.clone(),
+            confidence: ConfidenceDto::Ambiguous,
+            previous_path: None,
+        };
+        if let Some((old, new)) = find_rename(rest.strip_prefix('\n').unwrap_or(rest)) {
+            step.path = new;
+            step.previous_path = Some(old.clone());
             current_path = old;
         }
+        steps.push(step);
     }
     steps
 }
 
-/// Extrae `(anterior, nuevo)` de una línea `R100\tviejo\tnuevo` de `--name-status`.
-fn parse_rename(line: &str) -> Option<(String, String)> {
-    let mut parts = line.split('\t');
-    let status = parts.next()?;
-    if !status.starts_with('R') {
-        return None;
+/// Busca un renombrado (`R100\0viejo\0nuevo\0`) entre las entradas `-z` de `--name-status`.
+fn find_rename(entries: &str) -> Option<(String, String)> {
+    let mut tokens = entries.split('\0');
+    while let Some(status) = tokens.next() {
+        if status.is_empty() {
+            continue;
+        }
+        // Renombrados y copias llevan dos rutas; el resto, una.
+        let first = tokens.next()?;
+        if status.starts_with(['R', 'C']) {
+            let second = tokens.next()?;
+            if status.starts_with('R') && !first.is_empty() && !second.is_empty() {
+                return Some((first.to_string(), second.to_string()));
+            }
+        }
     }
-    let old = parts.next()?.trim();
-    let new = parts.next()?.trim();
-    if old.is_empty() || new.is_empty() {
-        return None;
-    }
-    Some((old.into(), new.into()))
+    None
 }
 
 /// Interpreta los registros de `git log --format=%H%x1f%s%x1f%b%x1e`.
@@ -518,6 +520,50 @@ mod tests {
         assert_eq!(rename.path, "src.rs");
         assert_eq!(rename.previous_path.as_deref(), Some("lib.rs"));
         assert!(steps.iter().any(|s| s.path == "lib.rs"));
+    }
+
+    /// #415 (auditoría, hallazgo 4): renombrados con rutas raras (espacios, comillas, tildes y
+    /// salto de línea) se siguen sin comillas ni recortes.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn audit_415_un_renombrado_con_rutas_raras_conserva_las_rutas_exactas() {
+        let tmp = tempfile::tempdir().unwrap();
+        let runner = runner();
+        let repo = init_repo(tmp.path(), &runner).await;
+        let old = " viejo \"ñ\".rs";
+        let new = "nuevo\nsalto é .rs";
+        tokio::fs::write(
+            tmp.path().join(old),
+            "fn parser() {\n    let a = 1;\n    let b = 2;\n}\n",
+        )
+        .await
+        .unwrap();
+        commit_all(&repo, &runner, "feat: primer parser").await;
+        runner
+            .exec(&repo, &git_args!["mv", "--", old, new])
+            .await
+            .unwrap();
+        commit_all(&repo, &runner, "refactor: mueve parser").await;
+
+        let steps = GitHistorySource::new(runner)
+            .follow_steps(&repo, new, 10)
+            .await;
+        assert_eq!(steps.len(), 2, "{steps:?}");
+        assert_eq!(steps[0].summary, "refactor: mueve parser");
+        assert_eq!(steps[0].path, new);
+        assert_eq!(steps[0].previous_path.as_deref(), Some(old));
+        assert_eq!(steps[1].path, old);
+    }
+
+    #[test]
+    fn audit_415_parsea_follow_con_z() {
+        let out = "\x1eaaaa\x1faa\x1fdos\x1f2026-01-02\x1fbbbb\0\nM\0otro.rs\0R090\0 a b \0c\nd\0\x1ebbbb\x1fbb\x1funo\x1f2026-01-01\x1f\0\nA\0 a b \0";
+        let steps = parse_follow(out, "c\nd");
+        assert_eq!(steps.len(), 2);
+        assert_eq!(steps[0].path, "c\nd");
+        assert_eq!(steps[0].previous_path.as_deref(), Some(" a b "));
+        assert_eq!(steps[1].path, " a b ");
+        assert_eq!(steps[1].summary, "uno");
     }
 
     #[tokio::test]

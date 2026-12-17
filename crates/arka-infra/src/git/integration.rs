@@ -565,6 +565,7 @@ impl IntegrationGateway for GitIntegration {
                     "merge-tree",
                     "--write-tree",
                     "--name-only",
+                    "-z",
                     "--no-messages",
                     target,
                     source
@@ -575,7 +576,7 @@ impl IntegrationGateway for GitIntegration {
         let conflicted_files = if tree.code <= 1
             && tree
                 .stdout
-                .lines()
+                .split(['\0', '\n'])
                 .next()
                 .is_some_and(|l| l.len() >= 40 && l.chars().all(|c| c.is_ascii_hexdigit()))
         {

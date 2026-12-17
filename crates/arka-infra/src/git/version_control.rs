@@ -1665,12 +1665,15 @@ impl RepoTextSource for GitRepoTextSource {
     async fn conflicted_files(&self, repo: &str) -> AppResult<Vec<String>> {
         let out = self
             .git
-            .exec(repo, &git_args!["diff", "--name-only", "--diff-filter=U"])
+            .exec(
+                repo,
+                &git_args!["diff", "--name-only", "--diff-filter=U", "-z"],
+            )
             .await?;
+        // #415: con `-z` las rutas llegan tal cual (sin comillas ni recortes).
         Ok(out
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
+            .split('\0')
+            .filter(|p| !p.is_empty())
             .map(str::to_string)
             .collect())
     }
