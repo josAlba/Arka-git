@@ -1,43 +1,31 @@
 //! F-30: comparar dos ramas, tags o commits (un handler por mensaje).
 
+use crate::shared::{GitRevision, RepoRelativePath};
 use std::sync::Arc;
 
 use arka_contract::{RefsComparisonDto, VcCompareFileDiff, VcCompareRefs};
 use async_trait::async_trait;
 
 use super::ports::RefCompareGateway;
-use crate::shared::{AppResult, Ctx, Handler, fail};
+use crate::shared::{AppResult, Ctx, Handler};
 use crate::version_control::domain::{
     COMPARE_COMMIT_LIMIT, ComparisonParts, build_comparison, parse_merge_base,
 };
 
 /// Ref escrita por el usuario: no vacía, sin espacios, sin aspecto de opción ni de rango.
 fn safe_ref(raw: &str) -> AppResult<&str> {
-    let r = raw.trim();
-    if r.is_empty()
-        || r.starts_with('-')
-        || r.contains("..")
-        || r.chars().any(|c| c.is_whitespace() || c.is_control())
-    {
-        return fail(
-            "compare.invalid-ref",
-            format!("Referencia no válida: {raw}"),
-        );
-    }
-    Ok(r)
+    GitRevision::parse(
+        raw,
+        "compare.invalid-ref",
+        format!("Referencia no válida: {raw}"),
+    )?;
+    Ok(raw.trim())
 }
 
 /// Ruta relativa del diff: no vacía, sin `..`, absoluta ni con aspecto de opción.
 fn safe_path(raw: &str) -> AppResult<&str> {
     let p = raw.trim();
-    if p.is_empty()
-        || p.starts_with('-')
-        || p.starts_with('/')
-        || p.contains('\0')
-        || p.split('/').any(|seg| seg == "..")
-    {
-        return fail("compare.invalid-path", format!("Ruta no válida: {raw}"));
-    }
+    RepoRelativePath::parse(p, "compare.invalid-path", format!("Ruta no válida: {raw}"))?;
     Ok(p)
 }
 

@@ -1,6 +1,7 @@
 //! Casos de uso de integración de ramas (F-06): merge, rebase, cherry-pick, revert, reset y
 //! continuación de operaciones en curso.
 
+use crate::shared::GitRevision;
 use std::sync::Arc;
 
 use arka_contract::{
@@ -20,12 +21,8 @@ use crate::version_control::domain::{
 
 /// Una referencia segura (no vacía y que no pueda interpretarse como una opción).
 pub(super) fn reference<'a>(raw: &'a str, code: &str, message: &str) -> AppResult<&'a str> {
-    let value = raw.trim();
-    if value.is_empty() || value.starts_with('-') {
-        fail(code, message)
-    } else {
-        Ok(value)
-    }
+    GitRevision::parse(raw, code, message)?;
+    Ok(raw.trim())
 }
 
 fn outcome(dto: OperationOutcome) -> OperationOutcomeDto {
