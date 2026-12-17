@@ -340,7 +340,9 @@ fn ProjectCard(
             CardMenuAction::Remove => {
                 let path = path.get_value();
                 spawn(async move {
-                    let _ = call(RemoveRecent { path }).await;
+                    if let Err(e) = call(RemoveRecent { path }).await {
+                        store.report(&e, &t("projects.remove_failed"));
+                    }
                     on_changed.try_run(());
                 });
             }

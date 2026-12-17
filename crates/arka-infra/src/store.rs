@@ -152,14 +152,21 @@ where
     }
 
     /// Conserva los bytes dañados para poder recuperarlos a mano.
+    ///
+    /// #415: el nombre deriva del contenido (`.corrupt-<sha256 corto>`), así cada lectura de un
+    /// documento que sigue dañado reutiliza la misma copia en vez de crear otra.
     async fn backup_corrupt(&self, bytes: &[u8]) -> Option<PathBuf> {
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or(0);
+        use sha2::{Digest, Sha256};
+        let digest = hex::encode(Sha256::digest(bytes));
         let mut name = self.file.clone().into_os_string();
-        name.push(format!(".corrupt-{stamp}"));
+        name.push(format!(".corrupt-{}", &digest[..16]));
         let path = PathBuf::from(name);
+        if tokio::fs::read(&path)
+            .await
+            .is_ok_and(|existing| existing == bytes)
+        {
+            return Some(path);
+        }
         tokio::fs::write(&path, bytes).await.ok().map(|()| path)
     }
 }
@@ -373,6 +380,34 @@ mod tests {
             std::fs::read(backup.path()).unwrap(),
             std::fs::read(file).unwrap()
         );
+    }
+
+    /// #415 (auditoría, hallazgo 8): leer varias veces un documento dañado no llena la carpeta
+    /// de copias; otro contenido dañado sí tiene su propia copia.
+    #[tokio::test]
+    async fn audit_415_un_json_corrupto_se_copia_una_sola_vez() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("doc.json");
+        std::fs::write(&file, "{ no es json").unwrap();
+        let store = JsonDocumentStore::new(&file, defaults());
+        let backups = || {
+            std::fs::read_dir(dir.path())
+                .unwrap()
+                .flatten()
+                .filter(|e| {
+                    e.file_name()
+                        .to_string_lossy()
+                        .starts_with("doc.json.corrupt-")
+                })
+                .count()
+        };
+        for _ in 0..3 {
+            assert_eq!(store.load().await.unwrap_err().code, "store.corrupt");
+        }
+        assert_eq!(backups(), 1);
+        std::fs::write(&file, "{ otro daño").unwrap();
+        assert!(store.load().await.is_err());
+        assert_eq!(backups(), 2);
     }
 
     #[tokio::test]

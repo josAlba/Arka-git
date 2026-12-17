@@ -661,18 +661,29 @@ impl MemoryService {
         Ok(explain_decision(repo, topic, evidence))
     }
 
+    /// Indexa y vigila los cambios. #415: si el vigía no puede crearse la indexación sigue en
+    /// marcha, pero el fallo se informa (antes se perdía en silencio).
     pub fn index(&self, repo: &str, incremental: bool) -> AppResult<()> {
-        let _ = self.indexer.watch(repo);
-        self.indexer.start(repo, incremental)
+        self.indexer.start(repo, incremental)?;
+        self.indexer.watch(repo).map_err(|e| {
+            DomainError::new(
+                "memory.watch",
+                format!(
+                    "El índice se está actualizando, pero no se vigilarán los cambios: {}",
+                    e.message
+                ),
+            )
+        })
     }
 
     /// F-21.3: al abrir un repositorio se indexa si está activo y desfasado, sin bloquear.
-    pub async fn auto_index(&self, repo: &str) {
+    /// Devuelve el fallo al lanzar la indexación para que el llamador lo registre (#415).
+    pub async fn auto_index(&self, repo: &str) -> AppResult<()> {
         let Ok(meta) = self.store.meta(repo).await else {
-            return;
+            return Ok(());
         };
         if !meta.enabled {
-            return;
+            return Ok(());
         }
         let head = self.source.head_rev(repo).await.ok();
         let stale = meta.indexed_rev.is_none()
@@ -680,8 +691,9 @@ impl MemoryService {
                 .as_deref()
                 .is_some_and(|h| Some(h) != meta.indexed_rev.as_deref());
         if stale {
-            let _ = self.index(repo, true);
+            self.index(repo, true)?;
         }
+        Ok(())
     }
     pub fn pause(&self, repo: &str) -> AppResult<()> {
         self.indexer.pause(repo)
@@ -965,6 +977,65 @@ mod tests {
             "/home/ana".into(),
         );
         (service, source, indexer)
+    }
+
+    /// Indexador cuyo vigía no puede crearse (p. ej. límite de inotify agotado).
+    #[derive(Default)]
+    struct NoWatchIndexer(crate::memory::application::fakes::ManualIndexer);
+
+    impl BackgroundIndexer for NoWatchIndexer {
+        fn start(&self, repo: &str, incremental: bool) -> AppResult<()> {
+            self.0.start(repo, incremental)
+        }
+        fn pause(&self, repo: &str) -> AppResult<()> {
+            self.0.pause(repo)
+        }
+        fn resume(&self, repo: &str) -> AppResult<()> {
+            self.0.resume(repo)
+        }
+        fn cancel(&self, repo: &str) -> AppResult<()> {
+            self.0.cancel(repo)
+        }
+        fn progress(&self, repo: &str) -> Option<crate::memory::domain::types::JobProgress> {
+            self.0.progress(repo)
+        }
+        fn running(&self, repo: &str) -> bool {
+            self.0.running(repo)
+        }
+        fn watch(&self, _repo: &str) -> AppResult<()> {
+            crate::shared::fail("memory.watch", "inotify agotado")
+        }
+    }
+
+    /// #415 (auditoría, hallazgo 9): el fallo del vigía se informa (indexar y al abrir el
+    /// repo) sin impedir que la indexación arranque.
+    #[test]
+    fn audit_415_el_fallo_del_vigia_se_informa_y_la_indexacion_sigue() {
+        use crate::memory::application::fakes::{
+            FakeMcp, InMemoryMemoryStore, InMemorySource, NullEnricher, NullHistory,
+        };
+        let indexer = Arc::new(NoWatchIndexer::default());
+        let service = MemoryService::new(
+            Arc::new(InMemoryMemoryStore::default()),
+            Arc::new(InMemorySource::default()),
+            Arc::new(NullHistory),
+            Arc::new(NullEnricher),
+            indexer.clone(),
+            Arc::new(FakeMcp::default()),
+            "/home/ana".into(),
+        );
+        let err = service.index("/repo/x", true).unwrap_err();
+        assert_eq!(err.code, "memory.watch");
+        assert!(err.message.contains("inotify agotado"), "{}", err.message);
+        assert!(
+            indexer.running("/repo/x"),
+            "la indexación arrancó igualmente"
+        );
+
+        indexer.cancel("/repo/x").unwrap();
+        let err = futures::executor::block_on(service.auto_index("/repo/y")).unwrap_err();
+        assert_eq!(err.code, "memory.watch");
+        assert!(indexer.running("/repo/y"));
     }
 
     fn insight_store() -> Arc<crate::memory::application::fakes::InMemoryInsightStore> {

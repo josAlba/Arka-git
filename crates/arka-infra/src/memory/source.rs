@@ -1,5 +1,6 @@
 //! F-21.3: lectura del worktree con exclusiones y deny-list antes de leer.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -8,7 +9,6 @@ use arka_core::memory::application::ports::{RepoSource, SourceFile};
 use arka_core::shared::ai::SecretsPolicy;
 use arka_core::shared::{AppResult, DomainError};
 use async_trait::async_trait;
-use walkdir::WalkDir;
 
 use super::super::git::GitRunner;
 
@@ -39,113 +39,34 @@ impl MemoryRepoSource {
     }
 }
 
-/// Regla de `.gitignore`/`.arkaignore` (subconjunto: `*`, `?`, `**`, `/` y `!`).
-#[derive(Debug, Clone)]
-struct IgnoreRule {
-    pattern: String,
-    negated: bool,
-    dir_only: bool,
-    anchored: bool,
+/// Carpetas que nunca entran en el índice (dependencias, compilados, metadatos de editores).
+const EXCLUDED_DIRS: &[&str] = &[
+    ".git",
+    "target",
+    "node_modules",
+    "dist",
+    "vendor",
+    ".venv",
+    "__pycache__",
+    ".idea",
+    ".vscode",
+];
+
+/// F-21.3: la ruta relativa (con `/`) cae dentro de una carpeta excluida del índice: las de
+/// [`EXCLUDED_DIRS`] o cualquier carpeta oculta. El vigía usa la misma regla (#415).
+pub(crate) fn in_excluded_dir(rel: &str) -> bool {
+    let mut parts = rel.split('/').filter(|p| !p.is_empty()).peekable();
+    while let Some(part) = parts.next() {
+        let is_last = parts.peek().is_none();
+        if EXCLUDED_DIRS.contains(&part) || (!is_last && part.starts_with('.') && part.len() > 1) {
+            return true;
+        }
+    }
+    false
 }
 
-/// F-21.3: reglas de exclusión del worktree, leídas una vez por pasada.
-#[derive(Debug, Clone, Default)]
-pub struct IgnoreRules {
-    rules: Vec<IgnoreRule>,
-}
-
-impl IgnoreRules {
-    /// Lee `.gitignore` y `.arkaignore` de la raíz (en ese orden; la última regla gana).
-    pub fn load(root: &Path) -> Self {
-        let text = [".gitignore", ".arkaignore"]
-            .iter()
-            .filter_map(|name| fs::read_to_string(root.join(name)).ok())
-            .collect::<Vec<_>>()
-            .join("\n");
-        Self::parse(&text)
-    }
-
-    pub fn parse(text: &str) -> Self {
-        let rules = text
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty() && !l.starts_with('#'))
-            .filter_map(|line| {
-                let (negated, line) = match line.strip_prefix('!') {
-                    Some(rest) => (true, rest),
-                    None => (false, line),
-                };
-                let dir_only = line.ends_with('/');
-                let line = line.trim_end_matches('/');
-                let anchored = line.contains('/');
-                let pattern = line.trim_start_matches('/').to_string();
-                (!pattern.is_empty()).then_some(IgnoreRule {
-                    pattern,
-                    negated,
-                    dir_only,
-                    anchored,
-                })
-            })
-            .collect();
-        Self { rules }
-    }
-
-    /// Una ruta queda fuera si lo está ella o cualquiera de sus carpetas (como en Git, no se
-    /// puede reincluir algo dentro de una carpeta excluida).
-    pub fn is_ignored(&self, rel: &str, is_dir: bool) -> bool {
-        if self.rules.is_empty() {
-            return false;
-        }
-        let parent_ignored = rel
-            .char_indices()
-            .filter(|(_, ch)| *ch == '/')
-            .any(|(i, _)| self.matches(&rel[..i], true));
-        parent_ignored || self.matches(rel, is_dir)
-    }
-
-    fn matches(&self, path: &str, is_dir: bool) -> bool {
-        let name = path.rsplit('/').next().unwrap_or(path);
-        let mut ignored = false;
-        for rule in &self.rules {
-            if rule.dir_only && !is_dir {
-                continue;
-            }
-            let target = if rule.anchored { path } else { name };
-            if glob(rule.pattern.as_bytes(), target.as_bytes()) {
-                ignored = !rule.negated;
-            }
-        }
-        ignored
-    }
-}
-
-/// Comodines de gitignore: `*` y `?` no cruzan `/`; `**` sí (y `**/` admite cero carpetas).
-fn glob(pattern: &[u8], text: &[u8]) -> bool {
-    match pattern.first() {
-        None => text.is_empty(),
-        Some(b'*') if pattern.get(1) == Some(&b'*') => {
-            let rest = &pattern[2..];
-            let zero_dirs = rest
-                .strip_prefix(b"/")
-                .is_some_and(|after_slash| glob(after_slash, text));
-            zero_dirs || (0..=text.len()).any(|i| glob(rest, &text[i..]))
-        }
-        Some(b'*') => {
-            let rest = &pattern[1..];
-            for i in 0..=text.len() {
-                if glob(rest, &text[i..]) {
-                    return true;
-                }
-                if text.get(i) == Some(&b'/') {
-                    break;
-                }
-            }
-            false
-        }
-        Some(b'?') => text.first().is_some_and(|c| *c != b'/') && glob(&pattern[1..], &text[1..]),
-        Some(c) => text.first() == Some(c) && glob(&pattern[1..], &text[1..]),
-    }
-}
+/// Archivo opcional con exclusiones propias de Arka (sintaxis de `.gitignore`, en la raíz).
+const ARKAIGNORE: &str = ".arkaignore";
 
 fn io(context: &str, e: impl std::fmt::Display) -> DomainError {
     DomainError::new("memory.source", format!("{context}: {e}"))
@@ -194,57 +115,60 @@ impl RepoSource for MemoryRepoSource {
         Ok(Path::new(repo).join(".git/shallow").exists())
     }
 
+    /// #415: la lista sale de `git ls-files` (seguidos + no seguidos no ignorados), que aplica
+    /// todas las reglas de git (`.gitignore` anidados, `info/exclude`, `core.excludesFile`) en
+    /// una sola llamada. `.arkaignore` (raíz) excluye además lo que indique, seguido o no.
     async fn list_files(&self, repo: &str) -> AppResult<Vec<SourceFile>> {
         let root = PathBuf::from(repo);
         if !root.exists() {
             return Err(io("repositorio inexistente", repo));
         }
-        let rules = IgnoreRules::load(&root);
-        let relative = |path: &Path| {
-            path.strip_prefix(&root)
-                .map(|p| p.to_string_lossy().replace('\\', "/"))
-                .unwrap_or_default()
+        let arkaignore = root.join(ARKAIGNORE).is_file();
+        let exclude_from = format!("--exclude-from={ARKAIGNORE}");
+        let mut args = vec![
+            "ls-files".to_string(),
+            "-z".into(),
+            "-co".into(),
+            "--exclude-standard".into(),
+        ];
+        if arkaignore {
+            args.push(exclude_from.clone());
+        }
+        let listed = self.git.exec(repo, &args).await?;
+        // `--exclude-from` solo filtra los no seguidos: los seguidos que casan se piden aparte.
+        let arka_ignored: HashSet<String> = if arkaignore {
+            let args = vec![
+                "ls-files".to_string(),
+                "-z".into(),
+                "-ci".into(),
+                exclude_from,
+            ];
+            self.git
+                .exec(repo, &args)
+                .await?
+                .split('\0')
+                .filter(|p| !p.is_empty())
+                .map(str::to_string)
+                .collect()
+        } else {
+            HashSet::new()
         };
         let mut files = Vec::new();
-        for entry in WalkDir::new(&root)
-            .follow_links(false)
-            .into_iter()
-            .filter_entry(|e| {
-                if !e.file_type().is_dir() || e.depth() == 0 {
-                    return true;
-                }
-                let name = e.file_name().to_string_lossy();
-                !matches!(
-                    name.as_ref(),
-                    ".git"
-                        | "target"
-                        | "node_modules"
-                        | "dist"
-                        | "vendor"
-                        | ".venv"
-                        | "__pycache__"
-                        | ".idea"
-                        | ".vscode"
-                ) && !(name.starts_with('.') && name.len() > 1)
-                    && !rules.is_ignored(&relative(e.path()), true)
-            })
-            .filter_map(Result::ok)
-        {
-            if !entry.file_type().is_file() {
+        for rel in listed.split('\0').filter(|p| !p.is_empty()) {
+            if arka_ignored.contains(rel) || in_excluded_dir(rel) {
                 continue;
             }
-            let path = entry.path();
-            let Some(language) = Self::relevant(path) else {
+            let Some(language) = Self::relevant(Path::new(rel)) else {
                 continue;
             };
-            let rel = relative(path);
-            if rel.is_empty() || self.policy.is_denied_path(&rel) || rules.is_ignored(&rel, false) {
+            if self.policy.is_denied_path(rel) {
                 continue;
             }
-            let Ok(meta) = entry.metadata() else {
+            // Sin seguir enlaces: un enlace podría apuntar fuera del repositorio.
+            let Ok(meta) = fs::symlink_metadata(root.join(rel)) else {
                 continue;
             };
-            if meta.len() > MAX_FILE_BYTES {
+            if !meta.file_type().is_file() || meta.len() > MAX_FILE_BYTES {
                 continue;
             }
             let modified_ms = meta
@@ -255,7 +179,7 @@ impl RepoSource for MemoryRepoSource {
                 .unwrap_or(0);
             // Solo metadatos: el contenido se lee una vez, al parsear (#324).
             files.push(SourceFile {
-                path: rel,
+                path: rel.to_string(),
                 size: meta.len(),
                 modified_ms,
                 hash: String::new(),
@@ -263,6 +187,7 @@ impl RepoSource for MemoryRepoSource {
             });
         }
         files.sort_by(|a, b| a.path.cmp(&b.path));
+        files.dedup_by(|a, b| a.path == b.path);
         Ok(files)
     }
 
@@ -285,15 +210,15 @@ impl RepoSource for MemoryRepoSource {
     }
 
     async fn changed_paths(&self, repo: &str, staged: bool) -> AppResult<Vec<String>> {
-        let mut args = vec!["diff".to_string(), "--name-only".into()];
+        // #415: `-z` para no recibir rutas entrecomilladas ni recortarlas.
+        let mut args = vec!["diff".to_string(), "--name-only".into(), "-z".into()];
         if staged {
             args.push("--cached".into());
         }
         let out = self.git.exec(repo, &args).await?;
         Ok(out
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
+            .split('\0')
+            .filter(|p| !p.is_empty())
             .map(str::to_string)
             .collect())
     }
@@ -309,31 +234,47 @@ mod tests {
     use super::*;
     use tempfile::tempdir;
 
-    #[test]
-    fn f_21_3_exclusiones_por_nombre_y_extension() {
+    async fn git_init(dir: &Path) {
+        let out = GitRunner::new()
+            .exec(dir.to_str().unwrap(), &["init".into(), "-q".into()])
+            .await;
+        out.unwrap();
+    }
+
+    async fn list(root: &Path) -> Vec<String> {
+        let source = MemoryRepoSource::new(GitRunner::new(), "/home/ana");
+        source
+            .list_files(root.to_str().unwrap())
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|f| f.path)
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn f_21_3_exclusiones_por_nombre_y_extension() {
         let root = tempdir().unwrap();
+        git_init(root.path()).await;
         fs::create_dir_all(root.path().join("target")).unwrap();
         fs::write(root.path().join("target/x.rs"), "fn x(){}").unwrap();
+        fs::create_dir_all(root.path().join(".github")).unwrap();
+        fs::write(root.path().join(".github/x.md"), "# x").unwrap();
         fs::create_dir_all(root.path().join("src")).unwrap();
         fs::write(root.path().join("src/a.rs"), "fn a(){}").unwrap();
         fs::write(root.path().join("README.md"), "# Hola").unwrap();
         fs::write(root.path().join("logo.png"), "no").unwrap();
-        let source = MemoryRepoSource::new(GitRunner::new(), "/home/ana");
-        let files =
-            futures::executor::block_on(source.list_files(root.path().to_str().unwrap())).unwrap();
-        let paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
-        assert!(paths.contains(&"src/a.rs"));
-        assert!(paths.contains(&"README.md"));
-        assert!(!paths.iter().any(|p| p.starts_with("target/")));
-        assert!(!paths.contains(&"logo.png"));
+        let paths = list(root.path()).await;
+        assert_eq!(paths, ["README.md", "src/a.rs"]);
     }
 
     #[cfg(unix)]
-    #[test]
-    fn f_21_3_lista_un_repo_abierto_por_enlace_sin_seguir_los_interiores() {
+    #[tokio::test]
+    async fn f_21_3_lista_un_repo_abierto_por_enlace_sin_seguir_los_interiores() {
         use std::os::unix::fs::symlink;
         let real = tempdir().unwrap();
         let outside = tempdir().unwrap();
+        git_init(real.path()).await;
         fs::write(real.path().join("a.rs"), "fn a(){}").unwrap();
         fs::write(outside.path().join("fuera.rs"), "fn f(){}").unwrap();
         symlink(outside.path(), real.path().join("enlace")).unwrap();
@@ -341,84 +282,100 @@ mod tests {
         let links = tempdir().unwrap();
         let root = links.path().join("repo");
         symlink(real.path(), &root).unwrap();
-        let source = MemoryRepoSource::new(GitRunner::new(), "/home/ana");
-        let files = futures::executor::block_on(source.list_files(root.to_str().unwrap())).unwrap();
-        let paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
-        assert_eq!(paths, ["a.rs"]);
+        assert_eq!(list(&root).await, ["a.rs"]);
     }
 
-    #[test]
-    fn f_21_30_no_lee_env_ni_claves() {
+    #[tokio::test]
+    async fn f_21_30_no_lee_env_ni_claves() {
         let root = tempdir().unwrap();
+        git_init(root.path()).await;
         fs::write(root.path().join(".env"), "TOKEN=secreto").unwrap();
         fs::write(root.path().join("id.pem"), "key").unwrap();
-        let source = MemoryRepoSource::new(GitRunner::new(), "/home/ana");
-        let files =
-            futures::executor::block_on(source.list_files(root.path().to_str().unwrap())).unwrap();
-        assert!(files.is_empty());
+        assert!(list(root.path()).await.is_empty());
     }
 
-    #[test]
-    fn f_21_3_respeta_arkaignore() {
+    #[tokio::test]
+    async fn f_21_3_respeta_arkaignore_tambien_en_archivos_seguidos() {
         let root = tempdir().unwrap();
+        git_init(root.path()).await;
         fs::write(root.path().join(".arkaignore"), "generated/\n").unwrap();
         fs::create_dir_all(root.path().join("generated")).unwrap();
         fs::write(root.path().join("generated/x.rs"), "fn x(){}").unwrap();
+        fs::write(root.path().join("generated/y.rs"), "fn y(){}").unwrap();
         fs::write(root.path().join("keep.rs"), "fn k(){}").unwrap();
-        let source = MemoryRepoSource::new(GitRunner::new(), "/home/ana");
-        let files =
-            futures::executor::block_on(source.list_files(root.path().to_str().unwrap())).unwrap();
-        let paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
-        assert!(paths.contains(&"keep.rs"));
-        assert!(!paths.contains(&"generated/x.rs"));
+        GitRunner::new()
+            .exec(
+                root.path().to_str().unwrap(),
+                &["add".into(), "--".into(), "generated/y.rs".into()],
+            )
+            .await
+            .unwrap();
+        assert_eq!(list(root.path()).await, ["keep.rs"]);
     }
 
-    #[test]
-    fn f_21_3_reglas_de_ignore_con_barra_comodines_y_negacion() {
-        let rules =
-            IgnoreRules::parse("src/*.rs\n!src/keep.rs\n*.md\n!/README.md\n/build\nlogs/\n# c\n");
-        assert!(rules.is_ignored("src/a.rs", false));
-        assert!(
-            !rules.is_ignored("src/keep.rs", false),
-            "la negación reincluye"
-        );
-        assert!(!rules.is_ignored("src/sub/a.rs", false), "`*` no cruza `/`");
-        assert!(
-            !rules.is_ignored("other/src/a.rs", false),
-            "con `/` se ancla a la raíz"
-        );
-        assert!(rules.is_ignored("docs/guia.md", false));
-        assert!(!rules.is_ignored("README.md", false));
-        assert!(rules.is_ignored("build/x.rs", false));
-        assert!(!rules.is_ignored("a/build/x.rs", false), "`/build` anclado");
-        assert!(
-            rules.is_ignored("a/logs/x.rs", false),
-            "carpeta a cualquier profundidad"
-        );
-        assert!(
-            !rules.is_ignored("logs", false),
-            "`logs/` solo aplica a carpetas"
-        );
-        let deep = IgnoreRules::parse("**/gen/**\n");
-        assert!(deep.is_ignored("gen/a.rs", false));
-        assert!(deep.is_ignored("x/y/gen/a.rs", false));
-    }
-
-    #[test]
-    fn f_21_3_lista_sin_leer_contenido_y_respeta_negacion() {
+    #[tokio::test]
+    async fn f_21_3_lista_sin_leer_contenido_y_respeta_negacion() {
         let root = tempdir().unwrap();
+        git_init(root.path()).await;
         fs::write(root.path().join(".gitignore"), "src/*.rs\n!src/keep.rs\n").unwrap();
         fs::create_dir_all(root.path().join("src")).unwrap();
         fs::write(root.path().join("src/a.rs"), "fn a(){}").unwrap();
         fs::write(root.path().join("src/keep.rs"), "fn k(){}").unwrap();
         let source = MemoryRepoSource::new(GitRunner::new(), "/home/ana");
-        let files =
-            futures::executor::block_on(source.list_files(root.path().to_str().unwrap())).unwrap();
+        let files = source
+            .list_files(root.path().to_str().unwrap())
+            .await
+            .unwrap();
         let paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(paths, ["src/keep.rs"]);
         // El hash se calcula al leer para parsear (una sola lectura por archivo).
         assert!(files[0].hash.is_empty());
         assert_eq!(files[0].size, 8);
         assert!(files[0].modified_ms > 0);
+    }
+
+    /// #415 (auditoría, hallazgo 6): un `.gitignore` anidado excluye sus archivos (antes solo
+    /// se leía el de la raíz y se indexaban secretos ignorados en subcarpetas).
+    #[tokio::test]
+    async fn audit_415_un_gitignore_anidado_excluye_secret_env_y_sus_reglas() {
+        let root = tempdir().unwrap();
+        git_init(root.path()).await;
+        fs::create_dir_all(root.path().join("config/local")).unwrap();
+        fs::write(
+            root.path().join("config/.gitignore"),
+            "secret.env\nlocal/\n*.gen.md\n",
+        )
+        .unwrap();
+        fs::write(root.path().join("config/secret.env"), "TOKEN=x").unwrap();
+        fs::write(root.path().join("config/local/notas.md"), "# privado").unwrap();
+        fs::write(root.path().join("config/api.gen.md"), "# generado").unwrap();
+        fs::write(root.path().join("config/guia.md"), "# guía").unwrap();
+        let source = MemoryRepoSource::new(GitRunner::new(), "/home/ana");
+        let listed = source
+            .git
+            .exec(
+                root.path().to_str().unwrap(),
+                &["ls-files".into(), "-co".into(), "--exclude-standard".into()],
+            )
+            .await
+            .unwrap();
+        assert!(!listed.contains("secret.env"), "{listed}");
+        assert_eq!(list(root.path()).await, ["config/guia.md"]);
+    }
+
+    #[test]
+    fn audit_415_carpetas_excluidas_del_indice_y_del_vigia() {
+        for excluded in [
+            ".git/index.lock",
+            "target/debug/x.rs",
+            "a/node_modules/b.md",
+            ".github/workflows/ci.md",
+            "vendor",
+        ] {
+            assert!(in_excluded_dir(excluded), "{excluded}");
+        }
+        for kept in ["src/a.rs", ".gitignore", "docs/.nota.md", "README.md"] {
+            assert!(!in_excluded_dir(kept), "{kept}");
+        }
     }
 }

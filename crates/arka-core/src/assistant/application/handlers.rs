@@ -1191,6 +1191,12 @@ fn format_search(result: &arka_contract::MemorySearchDto) -> String {
     out
 }
 
+/// Llamada a herramienta tal como la repite el historial del agente. Se serializa con
+/// `serde_json` para que un nombre con comillas o barras no rompa el JSON (#415).
+fn tool_call_json(name: &str, args: &serde_json::Value) -> String {
+    serde_json::json!({ "tool": name, "args": args }).to_string()
+}
+
 async fn run_agent_tool(
     name: &str,
     args: &serde_json::Value,
@@ -1529,11 +1535,7 @@ impl Handler<AgentRun> for AgentRunHandler {
                     steps.push(step);
                     messages.push(PromptMessage {
                         role: ChatRole::Assistant,
-                        content: format!(
-                            "{{\"tool\":\"{}\",\"args\":{}}}",
-                            name,
-                            serde_json::to_string(&args).unwrap_or_else(|_| "{}".into())
-                        ),
+                        content: tool_call_json(&name, &args),
                     });
                     messages.push(PromptMessage {
                         role: ChatRole::User,
@@ -2285,6 +2287,16 @@ mod tests {
     };
 
     const KEY: &str = "sk-or-v1-xxxxxxxxxxxx";
+
+    /// #415 (auditoría, hallazgo 11): el JSON de la llamada escapa el nombre de la herramienta.
+    #[test]
+    fn audit_415_la_llamada_a_herramienta_es_json_valido_con_comillas() {
+        let args = serde_json::json!({ "query": "a \"b\"" });
+        let raw = tool_call_json("se\"arch\\", &args);
+        let back: serde_json::Value = serde_json::from_str(&raw).expect("JSON válido");
+        assert_eq!(back["tool"], "se\"arch\\");
+        assert_eq!(back["args"], args);
+    }
 
     #[test]
     fn f_22_1_parsea_herramientas_y_final_y_acota_lecturas() {

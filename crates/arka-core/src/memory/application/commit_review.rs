@@ -434,13 +434,13 @@ impl Handler<arka_contract::MemorySetCommitReview> for SetCommitReviewHandler {
         self.service
             .set_auto(&msg.repo, msg.auto, msg.daily_limit)
             .await?;
+        // #415: un fallo de la cola se informa en vez de perderse en silencio.
         if auto {
             // Revisa ya lo que haya llegado desde la activación (normalmente nada).
-            let _ = self.worker.enqueue(&repo, ReviewJob::Auto);
+            self.worker.enqueue(&repo, ReviewJob::Auto)
         } else {
-            let _ = self.worker.cancel(&repo);
+            self.worker.cancel(&repo)
         }
-        Ok(())
     }
 }
 
@@ -697,6 +697,48 @@ mod tests {
                 vec![(REPO.to_string(), ReviewJob::Auto)]
             );
             assert_eq!(*worker.cancelled.lock().unwrap(), vec![REPO.to_string()]);
+        });
+    }
+
+    /// Cola de revisión que no puede arrancar (p. ej. sin hilos disponibles).
+    struct BrokenReviewer;
+
+    impl BackgroundCommitReviewer for BrokenReviewer {
+        fn enqueue(&self, _repo: &str, _job: ReviewJob) -> AppResult<()> {
+            crate::shared::fail("memory.review-queue", "cola no disponible")
+        }
+        fn cancel(&self, _repo: &str) -> AppResult<()> {
+            crate::shared::fail("memory.review-queue", "cola no disponible")
+        }
+        fn progress(
+            &self,
+            _repo: &str,
+        ) -> Option<crate::memory::application::ports::ReviewProgress> {
+            None
+        }
+    }
+
+    /// #415 (auditoría, hallazgo 9): activar/desactivar la revisión automática propaga el fallo
+    /// de la cola en vez de ignorarlo.
+    #[test]
+    fn audit_415_activar_o_desactivar_propaga_el_fallo_de_la_cola() {
+        futures::executor::block_on(async {
+            let f = fixture(true, OK_JSON);
+            let queue = SetCommitReviewHandler::new(f.service.clone(), Arc::new(BrokenReviewer));
+            for auto in [true, false] {
+                let err = queue
+                    .handle(
+                        MemorySetCommitReview {
+                            repo: REPO.into(),
+                            auto,
+                            daily_limit: None,
+                        },
+                        &ctx(),
+                    )
+                    .await
+                    .unwrap_err();
+                assert_eq!(err.code, "memory.review-queue");
+            }
         });
     }
 

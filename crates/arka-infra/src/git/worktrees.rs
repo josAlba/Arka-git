@@ -47,6 +47,8 @@ impl GitWorktrees {
             }
         }
         let trash = trash_path(dir)?;
+        // #415: mientras se puede devolver a su sitio, ningún barrido de restos la toca.
+        let claim = TrashClaim::new(trash.clone());
         if tokio::fs::rename(dir, &trash).await.is_err() {
             // Windows con archivos abiertos, otro volumen…: camino normal.
             return None;
@@ -58,7 +60,9 @@ impl GitWorktrees {
             .await;
         if removed.is_err() {
             if let Err(e) = tokio::fs::rename(&trash, dir).await {
-                // No se borra nada: se dice dónde está la carpeta para no perder datos.
+                // No se borra nada: se dice dónde está la carpeta para no perder datos, y se
+                // marca para que ningún barrido de restos la elimine (#415).
+                let _ = tokio::fs::write(trash.join(KEEP_MARKER), b"").await;
                 return Some(Err(DomainError::new(
                     "worktree.restore-failed",
                     format!(
@@ -69,7 +73,7 @@ impl GitWorktrees {
             }
             return None;
         }
-        spawn_trash_cleanup(trash);
+        spawn_trash_cleanup(claim);
         Some(Ok(()))
     }
 }
@@ -91,32 +95,94 @@ fn trash_path(dir: &Path) -> Option<PathBuf> {
     )))
 }
 
-/// Borra la carpeta apartada sin bloquear y, de paso, las que quedaron de una sesión anterior
-/// (la app se cerró a mitad de borrado).
-fn spawn_trash_cleanup(trash: PathBuf) {
-    let Ok(runtime) = tokio::runtime::Handle::try_current() else {
-        let _ = std::fs::remove_dir_all(&trash);
-        return;
+/// Carpetas apartadas que este proceso aún está usando (restaurando o borrando).
+fn active_trash() -> &'static std::sync::Mutex<std::collections::HashSet<PathBuf>> {
+    static ACTIVE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<PathBuf>>> =
+        std::sync::LazyLock::new(Default::default);
+    &ACTIVE
+}
+
+/// Reserva de una carpeta apartada: mientras viva, los barridos de restos la respetan.
+struct TrashClaim(PathBuf);
+
+impl TrashClaim {
+    fn new(path: PathBuf) -> Self {
+        active_trash()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(path.clone());
+        Self(path)
+    }
+}
+
+impl Drop for TrashClaim {
+    fn drop(&mut self) {
+        active_trash()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.0);
+    }
+}
+
+/// Marca dentro de una carpeta apartada que no se pudo devolver a su sitio: contiene el
+/// trabajo del usuario y no es un resto, así que los barridos no la tocan.
+const KEEP_MARKER: &str = ".arka-keep";
+
+/// Antigüedad mínima de una carpeta apartada ajena para considerarla un resto abandonado
+/// (otra instancia de Arka puede estar borrándola o devolviéndola a su sitio).
+const STALE_TRASH: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// Momento (nanosegundos UNIX) en que se apartó, según el sufijo que pone [`trash_path`].
+fn trash_stamp(name: &str) -> Option<u128> {
+    name.strip_prefix(TRASH_PREFIX)?
+        .rsplit_once('-')?
+        .1
+        .parse()
+        .ok()
+}
+
+/// Restos de borrados anteriores que se pueden eliminar: carpetas `.arka-trash-*` que nadie de
+/// este proceso tiene reservadas y que se apartaron hace más de [`STALE_TRASH`] (#415).
+fn stale_trash(parent: &Path, now: std::time::SystemTime) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return Vec::new();
     };
-    runtime.spawn_blocking(move || {
-        let _ = std::fs::remove_dir_all(&trash);
-        let Some(parent) = trash.parent() else {
-            return;
-        };
-        let Ok(entries) = std::fs::read_dir(parent) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            if entry
-                .file_name()
-                .to_string_lossy()
-                .starts_with(TRASH_PREFIX)
-                && entry.file_type().is_ok_and(|t| t.is_dir())
-            {
-                let _ = std::fs::remove_dir_all(entry.path());
+    let now = now
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    let active = active_trash().lock().unwrap_or_else(|e| e.into_inner());
+    entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|t| t.is_dir()))
+        .filter(|entry| !active.contains(&entry.path()))
+        .filter(|entry| !entry.path().join(KEEP_MARKER).exists())
+        .filter(|entry| {
+            trash_stamp(&entry.file_name().to_string_lossy())
+                .is_some_and(|stamp| now.saturating_sub(stamp) >= STALE_TRASH.as_nanos())
+        })
+        .map(|entry| entry.path())
+        .collect()
+}
+
+/// Borra la carpeta apartada sin bloquear y, de paso, las que quedaron de una sesión anterior
+/// (la app se cerró a mitad de borrado). Nunca toca las de un borrado concurrente en curso.
+fn spawn_trash_cleanup(claim: TrashClaim) {
+    let cleanup = move || {
+        let _ = std::fs::remove_dir_all(&claim.0);
+        if let Some(parent) = claim.0.parent() {
+            for leftover in stale_trash(parent, std::time::SystemTime::now()) {
+                let _ = std::fs::remove_dir_all(leftover);
             }
         }
-    });
+        drop(claim);
+    };
+    match tokio::runtime::Handle::try_current() {
+        Ok(runtime) => {
+            runtime.spawn_blocking(cleanup);
+        }
+        Err(_) => cleanup(),
+    }
 }
 
 fn split_reason(line: &str, prefix: &str) -> (bool, Option<String>) {
@@ -353,6 +419,44 @@ mod tests {
     }
 
     use super::*;
+
+    /// #415 (auditoría, hallazgo 12): el barrido de restos no toca la carpeta de un borrado
+    /// concurrente en curso (reservada o reciente), solo los restos abandonados.
+    #[test]
+    fn audit_415_el_barrido_respeta_los_borrados_en_curso() {
+        let parent = tempfile::tempdir().unwrap();
+        let now = std::time::SystemTime::now();
+        let nanos = |ago: std::time::Duration| {
+            (now - ago)
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        };
+        let make = |name: String| {
+            let p = parent.path().join(name);
+            std::fs::create_dir(&p).unwrap();
+            p
+        };
+        let old = std::time::Duration::from_secs(3600);
+        let abandoned = make(format!("{TRASH_PREFIX}a-1-{}", nanos(old)));
+        let recent = make(format!("{TRASH_PREFIX}b-1-{}", nanos(Default::default())));
+        let claimed = make(format!("{TRASH_PREFIX}c-1-{}", nanos(old)));
+        let _other = make("proyecto".into());
+        let _unparsable = make(format!("{TRASH_PREFIX}sin-sello"));
+        let kept = make(format!("{TRASH_PREFIX}d-1-{}", nanos(old)));
+        std::fs::write(kept.join(KEEP_MARKER), "").unwrap();
+        let claim = TrashClaim::new(claimed.clone());
+
+        assert_eq!(
+            stale_trash(parent.path(), now),
+            std::slice::from_ref(&abandoned)
+        );
+        drop(claim);
+        let mut after = stale_trash(parent.path(), now);
+        after.sort();
+        assert_eq!(after, [abandoned, claimed]);
+        assert!(!after.contains(&recent));
+    }
 
     #[test]
     fn parsea_worktree_list_con_bloqueos_y_huerfanos() {
