@@ -21,6 +21,7 @@ use crate::format::format_size;
 use crate::i18n::{t, tf, tp, ts};
 use crate::icons::Icon;
 use crate::ipc::call;
+use crate::memory_graph::{review_progress, timeline_needs_reload};
 use crate::store::Store;
 use crate::util::{format_date, spawn, use_async};
 
@@ -416,6 +417,17 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
         now
     });
 
+    // Audit-P9: la Historia (cara de recalcular) se recarga cuando la revisión avanza, no en
+    // cada sondeo del estado.
+    let progress = Memo::new(move |_| review.data.with(|r| review_progress(r.as_ref())));
+    Effect::new(move |previous: Option<Option<(u32, u64)>>| {
+        let now = progress.get();
+        if timeline_needs_reload(previous.flatten(), now) {
+            timeline.reload();
+        }
+        now
+    });
+
     // La indexación y la revisión corren en segundo plano: refresca mientras haya trabajo.
     Effect::new(move |_| {
         let handle = set_interval_with_handle(
@@ -425,7 +437,6 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                 }
                 if review.data.with(|r| r.as_ref().is_some_and(|r| r.running)) {
                     review.reload();
-                    timeline.reload();
                 }
             },
             Duration::from_millis(1000),
