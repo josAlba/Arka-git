@@ -752,7 +752,7 @@ impl Inner {
     }
 
     fn route(&self, request: &HttpRequest) -> HttpResponse {
-        let (path, query) = split_target(&request.target);
+        let (path, _query) = split_target(&request.target);
         // `/health` es público y no revela datos; no exige token ni cabeceras de sesión.
         if request.method == "GET" && path == "/health" {
             return json_response(200, json!({"ok": true}));
@@ -761,7 +761,7 @@ impl Inner {
             return json_response(403, json!({"error": "forbidden", "message": message}));
         }
         match (request.method.as_str(), path) {
-            ("POST", "/mcp") => self.route_mcp(request, query),
+            ("POST", "/mcp") => self.route_mcp(request),
             ("POST", _) => json_response(
                 404,
                 json!({"error": "not_found", "message": "Ruta no encontrada"}),
@@ -777,13 +777,13 @@ impl Inner {
         }
     }
 
-    fn route_mcp(&self, request: &HttpRequest, query: &str) -> HttpResponse {
+    /// Auditoría #413: el token solo se acepta en `Authorization: Bearer` (nunca en la URL).
+    fn route_mcp(&self, request: &HttpRequest) -> HttpResponse {
         let candidate = request
             .headers
             .get("authorization")
             .and_then(|value| bearer_token(value))
-            .map(str::to_string)
-            .or_else(|| query_param(query, "token"));
+            .map(str::to_string);
         if !self.token_matches(candidate.as_deref()) {
             let mut response = json_response(
                 401,
@@ -1380,14 +1380,6 @@ fn bearer_token(value: &str) -> Option<&str> {
     scheme.eq_ignore_ascii_case("bearer").then(|| token.trim())
 }
 
-fn query_param(query: &str, key: &str) -> Option<String> {
-    query
-        .split('&')
-        .filter_map(|pair| pair.split_once('='))
-        .find(|(name, _)| *name == key)
-        .map(|(_, value)| percent_decode(value))
-}
-
 fn percent_decode(value: &str) -> String {
     let bytes = value.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -1866,29 +1858,38 @@ fn backup_path(path: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
+/// Escribe un archivo privado (0600 en Unix) de forma atómica: temporal nuevo en la misma carpeta,
+/// `sync_all` y `rename`, así un fallo a mitad nunca deja `~/.claude.json` truncado. Si el
+/// destino es un enlace simbólico se escribe en el archivo real y el enlace se conserva.
 fn write_private(path: &Path, bytes: &[u8]) -> AppResult<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| io_error("mcp.write-dir", parent, e))?;
-    }
+    let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let parent = target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent).map_err(|e| io_error("mcp.write-dir", parent, e))?;
+    let name = target
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let tmp = parent.join(format!(".{name}.{}.tmp", uuid::Uuid::new_v4()));
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        let mut file = fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(path)
-            .map_err(|e| io_error("mcp.write", path, e))?;
-        file.write_all(bytes)
-            .map_err(|e| io_error("mcp.write", path, e))?;
-        file.flush().map_err(|e| io_error("mcp.write", path, e))?;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600))
-            .map_err(|e| io_error("mcp.permissions", path, e))?;
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
     }
-    #[cfg(not(unix))]
-    {
-        fs::write(path, bytes).map_err(|e| io_error("mcp.write", path, e))?;
+    let written = options
+        .open(&tmp)
+        .and_then(|mut file| {
+            file.write_all(bytes)?;
+            file.sync_all()
+        })
+        .and_then(|()| fs::rename(&tmp, &target));
+    if let Err(e) = written {
+        let _ = fs::remove_file(&tmp);
+        return Err(io_error("mcp.write", &target, e));
     }
     Ok(())
 }
@@ -2151,6 +2152,64 @@ mod tests {
         assert_eq!(status, 200);
         let value: Value = serde_json::from_str(&body).expect("json");
         assert_eq!(value, json!({"ok": true}));
+    }
+
+    /// Auditoría #413: el token solo vale en `Authorization: Bearer`; en la URL acabaría en logs
+    /// e historiales.
+    #[test]
+    fn audit_413_el_token_en_la_query_string_no_autoriza() {
+        let fixture = fixture();
+        let port = start(&fixture);
+        let token = session_token(&fixture);
+        let body = json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}).to_string();
+        let request = format!(
+            "POST /mcp?token={token} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let (status, _) = raw(port, &request);
+        assert_eq!(status, 401);
+    }
+
+    /// Auditoría #413: `write_private` sustituye el archivo de forma atómica (temporal 0600 en la
+    /// misma carpeta + rename) y no deja temporales. Si el destino es un enlace simbólico (dotfiles
+    /// gestionados con stow, p. ej.), se escribe en el archivo real y el enlace se conserva.
+    #[test]
+    fn audit_413_write_private_es_atomico_y_privado() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("sub").join("config.json");
+        write_private(&path, b"uno").expect("primera");
+        write_private(&path, b"dos").expect("segunda");
+        assert_eq!(fs::read(&path).expect("leer"), b"dos");
+        let entries: Vec<_> = fs::read_dir(path.parent().expect("padre"))
+            .expect("dir")
+            .map(|e| e.expect("entrada").file_name())
+            .collect();
+        assert_eq!(entries, [std::ffi::OsString::from("config.json")]);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&path).expect("meta").permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "{mode:o}");
+            let real = dir.path().join("dotfiles").join("claude.json");
+            fs::create_dir_all(real.parent().expect("padre")).expect("dotfiles");
+            fs::write(&real, b"{}").expect("real");
+            let link = dir.path().join("enlace.json");
+            std::os::unix::fs::symlink(&real, &link).expect("symlink");
+            write_private(&link, b"nuevo").expect("sobre enlace");
+            assert_eq!(fs::read(&real).expect("leer"), b"nuevo");
+            assert!(
+                fs::symlink_metadata(&link)
+                    .expect("meta")
+                    .file_type()
+                    .is_symlink()
+            );
+            assert_eq!(
+                fs::read_dir(real.parent().expect("padre"))
+                    .expect("dir")
+                    .count(),
+                1
+            );
+        }
     }
 
     #[test]

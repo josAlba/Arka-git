@@ -50,10 +50,16 @@ pub fn ConflictWizard(
         spawn(async move {
             match call(VcConflictSession { repo }).await {
                 Ok(s) => {
-                    let tracked = track_files(&known.get_value(), last_step.get_value(), &s);
-                    known.set_value(tracked);
+                    // A6 (#412): el asistente pudo cerrarse durante la llamada.
+                    let (Some(previous), Some(step), Some(current)) = (
+                        known.try_get_value(),
+                        last_step.try_get_value(),
+                        selected.try_get_untracked(),
+                    ) else {
+                        return;
+                    };
+                    known.set_value(track_files(&previous, step, &s));
                     last_step.set_value(s.step);
-                    let current = selected.get_untracked();
                     selected.try_set(pick_file(&s.files, current.as_deref()));
                     load_error.try_set(None);
                     session.try_set(Some(s));
@@ -106,7 +112,7 @@ pub fn ConflictWizard(
             match call(MarkConflictResolved { repo, path: file }).await {
                 Ok(()) => {
                     store.success(t("conflict.resolved"), Some(t("conflict.resolved_hint")));
-                    changed.run(());
+                    changed.try_run(());
                 }
                 Err(e) => store.report(&e, &t("conflict.mark_failed")),
             }
@@ -130,12 +136,12 @@ pub fn ConflictWizard(
                     store.success(t("conflict_wizard.next_commit"), Some(outcome.message));
                     selected.try_set(None);
                     step.try_set(STEP_SUMMARY);
-                    changed.run(());
+                    changed.try_run(());
                 }
                 Ok(outcome) => {
                     store.success(t("repo.operation_updated"), Some(outcome.message));
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("repo.operation_failed")),
             }
@@ -149,8 +155,8 @@ pub fn ConflictWizard(
             match call(AbortOperation { repo }).await {
                 Ok(outcome) => {
                     store.success(t("conflict_wizard.aborted"), Some(outcome.message));
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("repo.operation_failed")),
             }

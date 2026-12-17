@@ -15,7 +15,7 @@ use leptos::prelude::*;
 use crate::compare::{default_base, default_compared, ref_suggestions};
 use crate::components::improvements_panel::ImprovementsDialog;
 use crate::components::model_switcher::ModelSwitcher;
-use crate::components::ui::{Callout, CommandPreview, Empty, ViewHeader, Wizard};
+use crate::components::ui::{Callout, CommandPreview, ConfirmDanger, Empty, ViewHeader, Wizard};
 use crate::diff::{DiffKind, parse_unified_diff};
 use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
@@ -224,7 +224,7 @@ fn PublishReviewWizard(
                         ),
                         None,
                     );
-                    on_done.run(());
+                    on_done.try_run(());
                 }
                 Err(e) => {
                     error.try_set(Some(e.message));
@@ -339,7 +339,8 @@ pub fn ReviewView(
             match r {
                 Ok(dto) => {
                     let keep = selected
-                        .get_untracked()
+                        .try_get_untracked()
+                        .flatten()
                         .filter(|p| dto.files.iter().any(|f| &f.path == p));
                     selected.try_set(keep.or_else(|| dto.files.first().map(|f| f.path.clone())));
                     review.try_set(Some(dto));
@@ -461,7 +462,7 @@ pub fn ReviewView(
             .await;
             if let Err(e) = r {
                 store.report(&e, &t("review.mark_failed"));
-                load.run(());
+                load.try_run(());
             }
         });
     };
@@ -488,13 +489,19 @@ pub fn ReviewView(
             match r {
                 Ok(_) => {
                     composer.try_set(None);
-                    load.run(());
+                    load.try_run(());
                 }
                 Err(e) => store.report(&e, &t("review.draft_failed")),
             }
         });
     });
+    // Regla 6 (#412): borrar un borrador se confirma antes.
+    let pending_draft_delete = RwSignal::new(None::<String>);
+    let request_delete_draft = Callback::new(move |id: String| {
+        pending_draft_delete.set(Some(id));
+    });
     let delete_draft = Callback::new(move |id: String| {
+        pending_draft_delete.set(None);
         let Some(tgt) = target.get_untracked() else {
             return;
         };
@@ -506,7 +513,9 @@ pub fn ReviewView(
             })
             .await;
             match r {
-                Ok(()) => load.run(()),
+                Ok(()) => {
+                    load.try_run(());
+                }
                 Err(e) => store.report(&e, &t("review.draft_failed")),
             }
         });
@@ -767,7 +776,7 @@ pub fn ReviewView(
                                     comment_card(
                                         c,
                                         draft.then_some(edit_comment),
-                                        draft.then_some(delete_draft),
+                                        draft.then_some(request_delete_draft),
                                         None,
                                     )
                                 })
@@ -1022,7 +1031,7 @@ pub fn ReviewView(
                                     return view! { <p class="muted">{move || t("review.no_drafts")}</p> }.into_any();
                                 }
                                 list.into_iter()
-                                    .map(|c| comment_card(c, Some(edit_comment), Some(delete_draft), Some(open_comment)))
+                                    .map(|c| comment_card(c, Some(edit_comment), Some(request_delete_draft), Some(open_comment)))
                                     .collect_view()
                                     .into_any()
                             }}
@@ -1095,6 +1104,21 @@ pub fn ReviewView(
                         })
                     />
                 })
+            }}
+            {move || {
+                pending_draft_delete
+                    .get()
+                    .map(|id| {
+                        view! {
+                            <ConfirmDanger
+                                title=t("review.delete_draft_confirm_title")
+                                warning=t("review.delete_draft_confirm_warning")
+                                confirm_label=t("review.delete_draft")
+                                on_cancel=move |()| pending_draft_delete.set(None)
+                                on_confirm=move |()| delete_draft.run(id.clone())
+                            />
+                        }
+                    })
             }}
         </div>
     }

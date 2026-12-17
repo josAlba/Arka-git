@@ -63,11 +63,12 @@ pub fn OptimizeWizard(
             });
         });
         cancel.set_value(Some(c));
+        let repo = path.get_value();
         spawn(async move {
             match fut.await {
                 Ok(()) => {
                     let size = call(VcRepoSize {
-                        repo: path.get_value(),
+                        repo,
                         baseline_bytes: Some(base.total_bytes),
                     })
                     .await;
@@ -81,7 +82,7 @@ pub fn OptimizeWizard(
                             store.success(t("wizard.optimize_done"), Some(saved));
                             after.try_set(Some(s));
                             status.try_set(Status::Done);
-                            on_done.run(());
+                            on_done.try_run(());
                         }
                         Err(e) => {
                             error.try_set(Some(tf(
@@ -89,7 +90,7 @@ pub fn OptimizeWizard(
                                 &[("error", e.message)],
                             )));
                             status.try_set(Status::Done);
-                            on_done.run(());
+                            on_done.try_run(());
                         }
                     }
                 }

@@ -91,8 +91,8 @@ pub fn ConfigureLfsWizard(
             match call(msg).await {
                 Ok(()) => {
                     store.success(t("lfs.configured"), Some(t("lfs.configured_hint")));
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("lfs.configure_failed")),
             }

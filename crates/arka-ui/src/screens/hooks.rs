@@ -340,10 +340,10 @@ fn ToggleHookWizard(
                         } else {
                             t("hooks.disabled_done")
                         },
-                        Some(name.get_value()),
+                        name.try_get_value(),
                     );
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("hooks.toggle_failed")),
             }
@@ -418,7 +418,7 @@ fn RunHookWizard(
                 Ok(run) => {
                     result.try_set(Some(run));
                     step.try_set(1);
-                    on_done.run(());
+                    on_done.try_run(());
                 }
                 Err(e) => store.report(&e, &t("hooks.run_failed")),
             }
@@ -496,8 +496,8 @@ fn InstallSampleWizard(
             {
                 Ok(()) => {
                     store.success(t("hooks.installed"), None);
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("hooks.install_failed")),
             }

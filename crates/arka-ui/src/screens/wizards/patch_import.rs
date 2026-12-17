@@ -105,13 +105,13 @@ pub fn PatchImportWizard(
                         Some(out.message),
                     );
                     store.set_view(&repo, RepoView::Changes);
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Ok(out) => {
                     store.success(t("patch.import_done"), Some(out.message));
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("patch.import_failed")),
             }

@@ -393,9 +393,15 @@ impl GitIntegration {
         };
         let args = match step.action {
             RebaseActionDto::Pick | RebaseActionDto::Drop => return Ok(()),
+            // Mensaje nuevo: se ejecutan los hooks (`pre-commit`, `commit-msg`), como hace
+            // `git rebase -i` en reword/squash. Si fallan, el error se propaga y el paso se puede
+            // reintentar con «continuar».
             RebaseActionDto::Reword | RebaseActionDto::Squash => {
-                git_args!["commit", "--amend", "--no-verify", "-F", "-"]
+                git_args!["commit", "--amend", "-F", "-"]
             }
+            // Amend intermedio que conserva el mensaje ya validado: el secuenciador de git
+            // también lo hace sin hooks (`-n`), y ejecutarlos aquí bloquearía el rebase por un
+            // commit que no cambia de mensaje.
             RebaseActionDto::Fixup => {
                 git_args!["commit", "--amend", "--no-verify", "--no-edit"]
             }
@@ -778,11 +784,7 @@ impl IntegrationGateway for GitIntegration {
                 let mut commit = opts.clone();
                 commit.input = Some(m.to_string());
                 self.git
-                    .exec_with(
-                        Some(repo),
-                        &git_args!["commit", "--no-verify", "-F", "-"],
-                        &commit,
-                    )
+                    .exec_with(Some(repo), &git_args!["commit", "-F", "-"], &commit)
                     .await?;
             }
         } else {

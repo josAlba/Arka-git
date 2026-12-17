@@ -35,6 +35,10 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
     // Editar un proveedor no lo activa si ya hay otro activo (F-12.1).
     let activate = RwSignal::new(true);
     let edit = store.ai_wizard_edit.get_untracked();
+    // La clave solo vive en memoria mientras se teclea: se borra al guardarla y al cerrar.
+    on_cleanup(move || {
+        key.try_set(String::new());
+    });
 
     spawn(async move {
         match call(AiSettings).await {
@@ -86,7 +90,23 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
             .await
             {
                 Ok(()) => {
-                    let list = call(ListModels { kind: k }).await.unwrap_or_default();
+                    // Ya está en el llavero: no se guarda en la interfaz.
+                    key.try_set(String::new());
+                    settings.try_update(|s| {
+                        if let Some(p) = s
+                            .as_mut()
+                            .and_then(|s| s.providers.iter_mut().find(|p| p.kind == k))
+                        {
+                            p.configured = true;
+                        }
+                    });
+                    let list = match call(ListModels { kind: k }).await {
+                        Ok(list) => list,
+                        Err(e) => {
+                            store.report(&e, &t("wizard.ai_models_failed"));
+                            Vec::new()
+                        }
+                    };
                     let m = current_model(&i)
                         .or_else(|| list.first().map(|m| m.id.clone()))
                         .unwrap_or_default();

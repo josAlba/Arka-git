@@ -171,3 +171,18 @@ async fn f_07_2_diff3_expone_la_base_del_bloque() {
         "conflict.unknown-block"
     );
 }
+
+/// A1 (#412): marcar como resuelto `[x]` no prepara `x` (la ruta es literal, no un pathspec glob).
+#[tokio::test]
+async fn audit_a1_marcar_resuelto_trata_la_ruta_como_literal() {
+    let sb = Sandbox::new().await;
+    sb.commit_file("x", "x0\n", "x").await;
+    sb.commit_file("[x]", "c0\n", "corchetes").await;
+    std::fs::write(sb.dir.join("x"), "x1\n").expect("write");
+    std::fs::write(sb.dir.join("[x]"), "c1\n").expect("write");
+
+    sb.conflict().stage(sb.root(), "[x]").await.expect("stage");
+
+    let staged = sb.sh(&["diff", "--cached", "--name-only"]).await;
+    assert_eq!(staged.lines().collect::<Vec<_>>(), ["[x]"]);
+}

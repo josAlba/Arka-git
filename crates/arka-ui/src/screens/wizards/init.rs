@@ -181,7 +181,7 @@ pub fn InitWizard(
                 Ok(r) => {
                     store.success(t("wizard.init_created"), Some(r.path.clone()));
                     store.open_repo(&r.path);
-                    on_close.run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("wizard.init_create_failed")),
             }
@@ -219,7 +219,7 @@ pub fn InitWizard(
                         })
                         .await;
                     }
-                    on_close.run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("wizard.init_create_github_failed")),
             }

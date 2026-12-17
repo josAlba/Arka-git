@@ -87,7 +87,7 @@ pub fn RepoSparseSection(repo: String, #[prop(into)] on_changed: Callback<()>) -
                 Ok(()) => {
                     new_paths.try_set(String::new());
                     store.success(t("sparse.added"), Some(paths.join(", ")));
-                    done.run(());
+                    done.try_run(());
                 }
                 Err(e) => store.report(&e, &t("sparse.add_failed")),
             }
@@ -324,8 +324,8 @@ fn SparseChangeWizard(
             match result {
                 Ok(()) => {
                     store.success(t("sparse.applied"), None);
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("sparse.apply_failed")),
             }

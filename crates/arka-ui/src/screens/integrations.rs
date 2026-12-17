@@ -220,8 +220,8 @@ fn ConnectForgeDialog(
                         ),
                         Some(account_label(&a)),
                     );
-                    on_connected.run(());
-                    on_close.run(());
+                    on_connected.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => {
                     busy.try_set(false);
@@ -327,9 +327,9 @@ fn DisconnectDialog(
         spawn(async move {
             match call(DisconnectForge { id }).await {
                 Ok(()) => {
-                    store.success(t("integrations.disconnected"), Some(label.get_value()));
-                    on_done.run(());
-                    on_close.run(());
+                    store.success(t("integrations.disconnected"), label.try_get_value());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => {
                     store.report(&e, &t("common.error"));

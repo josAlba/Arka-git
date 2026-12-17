@@ -83,8 +83,8 @@ pub fn AddSubmoduleWizard(
             match fut.await {
                 Ok(()) => {
                     store.success(tf("submodules.added", &[("path", p.path.clone())]), None);
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("submodules.add_failed")),
             }
@@ -206,11 +206,14 @@ pub fn RemoveSubmoduleWizard(
             match call(msg).await {
                 Ok(()) => {
                     store.success(
-                        tf("submodules.removed", &[("path", path.get_value())]),
+                        tf(
+                            "submodules.removed",
+                            &[("path", path.try_get_value().unwrap_or_default())],
+                        ),
                         None,
                     );
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("submodules.remove_failed")),
             }
@@ -329,11 +332,14 @@ pub fn SubmoduleRemoteWizard(
             match fut.await {
                 Ok(()) => {
                     store.success(
-                        tf("submodules.remote_done", &[("path", path.get_value())]),
+                        tf(
+                            "submodules.remote_done",
+                            &[("path", path.try_get_value().unwrap_or_default())],
+                        ),
                         None,
                     );
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("submodules.remote_failed")),
             }

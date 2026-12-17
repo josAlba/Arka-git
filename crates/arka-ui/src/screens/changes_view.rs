@@ -28,6 +28,7 @@ use crate::format::{file_extension, has_folder};
 use crate::i18n::{t, tf, tp};
 use crate::icons::Icon;
 use crate::ipc::call;
+use crate::shown_file::ShownFile;
 use crate::store::{Active, RepoView, Store};
 use crate::util::{spawn, use_async};
 
@@ -596,69 +597,114 @@ pub fn ChangesView(
         file_panel.set(FilePanel::Diff);
     });
 
+    // A8 (#412): un refresco del estado no vacía la selección de hunks del archivo abierto; solo
+    // si se elige otro archivo o, al recargarlo, su huella cambió.
+    let diff_shown = StoredValue::new(None::<ShownFile>);
+    let clear_diff = move || {
+        file_diff.set(None);
+        diff_error.set(None);
+        selection.set(HashSet::new());
+        diff_shown.set_value(None);
+    };
     Effect::new(move |_| {
         status.track();
         reload_diff.track();
         let Some((p, staged)) = sel.get() else {
-            file_diff.set(None);
-            diff_error.set(None);
-            selection.set(HashSet::new());
+            clear_diff();
             return;
         };
         if is_conflicted(&p) {
-            file_diff.set(None);
-            diff_error.set(None);
-            selection.set(HashSet::new());
+            clear_diff();
             return;
         }
-        file_diff.set(None);
-        diff_error.set(None);
-        selection.set(HashSet::new());
+        if !ShownFile::is_target(diff_shown.get_value().as_ref(), &p, staged) {
+            clear_diff();
+        }
         let id = diff_seq.with_value(|n| n + 1);
         diff_seq.set_value(id);
         spawn(async move {
             let r = call(VcFileDiff {
                 repo: path.get_value(),
-                path: p,
+                path: p.clone(),
                 staged,
             })
             .await;
-            if diff_seq.try_with_value(|n| *n) == Some(id) {
-                match r {
-                    Ok(d) => {
-                        file_diff.try_set(Some(d));
+            if diff_seq.try_with_value(|n| *n) != Some(id) {
+                return;
+            }
+            let Some(shown) = diff_shown.try_get_value() else {
+                return;
+            };
+            match r {
+                Ok(d) => {
+                    let reloaded = ShownFile::new(p, staged, d.fingerprint.clone());
+                    if ShownFile::keeps_state(shown.as_ref(), &reloaded) {
+                        return;
                     }
-                    Err(e) => {
-                        diff_error.try_set(Some(e.message));
-                    }
+                    selection.try_set(HashSet::new());
+                    diff_error.try_set(None);
+                    diff_shown.set_value(Some(reloaded));
+                    file_diff.try_set(Some(d));
+                }
+                Err(e) => {
+                    file_diff.try_set(None);
+                    selection.try_set(HashSet::new());
+                    diff_shown.set_value(None);
+                    diff_error.try_set(Some(e.message));
                 }
             }
         });
     });
 
     // F-07: al seleccionar un archivo en conflicto se carga su editor de bloques.
+    // A8 (#412): las resoluciones sin guardar se conservan mientras el archivo y su huella no
+    // cambien (el `ConflictFileDto` no se vuelve a escribir y el editor no se recrea).
+    let clear_conflict = move || {
+        conflict_file.set(None);
+        conflict_error.set(None);
+    };
     Effect::new(move |_| {
         status.track();
         reload_conflict.track();
         let Some((p, _)) = sel.get() else {
-            conflict_file.set(None);
-            conflict_error.set(None);
+            clear_conflict();
             return;
         };
         if !is_conflicted(&p) {
-            conflict_file.set(None);
-            conflict_error.set(None);
+            clear_conflict();
             return;
         }
-        conflict_file.set(None);
-        conflict_error.set(None);
+        let shown = conflict_file.with_untracked(|f| {
+            f.as_ref()
+                .map(|f| ShownFile::new(f.path.clone(), false, f.fingerprint.clone()))
+        });
+        if !ShownFile::is_target(shown.as_ref(), &p, false) {
+            clear_conflict();
+        }
         let repo = path.get_value();
         spawn(async move {
-            match call(VcConflictFile { repo, path: p }).await {
+            match call(VcConflictFile {
+                repo,
+                path: p.clone(),
+            })
+            .await
+            {
                 Ok(file) => {
+                    let reloaded = ShownFile::new(p, false, file.fingerprint.clone());
+                    let Some(current) = conflict_file.try_with_untracked(|f| {
+                        f.as_ref()
+                            .map(|f| ShownFile::new(f.path.clone(), false, f.fingerprint.clone()))
+                    }) else {
+                        return;
+                    };
+                    if ShownFile::keeps_state(current.as_ref(), &reloaded) {
+                        return;
+                    }
+                    conflict_error.try_set(None);
                     conflict_file.try_set(Some(file));
                 }
                 Err(e) => {
+                    conflict_file.try_set(None);
                     conflict_error.try_set(Some(e.message));
                 }
             }
@@ -687,7 +733,9 @@ pub fn ChangesView(
                 call(Unstage { repo, paths }).await
             };
             match r {
-                Ok(()) => on_changed.run(()),
+                Ok(()) => {
+                    on_changed.try_run(());
+                }
                 Err(e) => store.report(&e, &t("common.error")),
             }
         });
@@ -763,7 +811,7 @@ pub fn ChangesView(
                 Ok(()) => {
                     store.success(title, Some(detail));
                     selection.try_set(HashSet::new());
-                    on_changed.run(());
+                    on_changed.try_run(());
                 }
                 Err(e) => store.report(&e, &t("changes.apply_selection_failed")),
             }
@@ -813,7 +861,7 @@ pub fn ChangesView(
                     );
                     pending_discard.try_set(None);
                     selection.try_set(HashSet::new());
-                    on_changed.run(());
+                    on_changed.try_run(());
                 }
                 Err(e) => store.report(&e, &t("changes.discard_failed")),
             }
@@ -836,7 +884,7 @@ pub fn ChangesView(
                     store.success(t("changes.discard_done"), None);
                     discard.try_set(None);
                     sel.try_set(None);
-                    on_changed.run(());
+                    on_changed.try_run(());
                 }
                 Err(e) => store.report(&e, &t("changes.discard_failed")),
             }

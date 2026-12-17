@@ -208,8 +208,8 @@ pub fn ResetWizard(
                     }) {
                         store.undo_hint(&hint_repo);
                     }
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &crate::i18n::t("wizard.reset_failed")),
             }

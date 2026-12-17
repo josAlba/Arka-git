@@ -669,8 +669,8 @@ pub(crate) fn CreatePullRequestWizard(
                             created.url.clone()
                         }),
                     );
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("github.pr_create_failed")),
             }
@@ -1023,8 +1023,8 @@ fn CreateIssueWizard(
                         ),
                         Some(created.url.clone()),
                     );
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("github.issue_create_failed")),
             }
@@ -1256,15 +1256,15 @@ fn CreateIssueBranchWizard(
                     store.success(
                         tf(
                             "github.issue_branch_created",
-                            &[("name", branch.get_untracked())],
+                            &[("name", branch.try_get_untracked().unwrap_or_default())],
                         ),
                         Some(tf(
                             "github.issue_branch_created_hint",
                             &[("number", issue_number.to_string())],
                         )),
                     );
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("github.issue_branch_failed")),
             }

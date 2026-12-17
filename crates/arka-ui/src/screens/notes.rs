@@ -263,10 +263,13 @@ fn PublishNotesWizard(
             match call(msg).await {
                 Ok(()) => {
                     store.success(
-                        tf("notes.published", &[("remote", remote.get_untracked())]),
+                        tf(
+                            "notes.published",
+                            &[("remote", remote.try_get_untracked().unwrap_or_default())],
+                        ),
                         None,
                     );
-                    on_close.run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("notes.publish_failed")),
             }

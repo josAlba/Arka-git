@@ -12,9 +12,10 @@ use std::thread;
 use std::time::Duration;
 
 use arka_contract::{
-    ErrorDto, SshConnectionInputDto, SshConnections, TerminalExitDto, TerminalOpenedDto,
+    ErrorDto, GetSettings, SshConnectionInputDto, SshConnections, TerminalExitDto,
+    TerminalOpenedDto,
 };
-use arka_core::shared::{AppResult, Ctx};
+use arka_core::shared::{AppResult, Bus, Ctx};
 use arka_core::ssh::domain::{RemotePath, SshConnection};
 use arka_infra::SshCli;
 use arka_infra::terminal::{
@@ -158,16 +159,24 @@ impl TerminalSessions {
     }
 }
 
+/// Auditoría A5 (#413): el shell local sale de Ajustes, leídos en el lado Rust por el bus. La
+/// webview no puede elegir el programa (un XSS lanzaría cualquier binario).
+async fn configured_shell(bus: &Bus) -> Option<String> {
+    bus.dispatch(GetSettings, &Ctx::default())
+        .await
+        .ok()
+        .and_then(|s| s.terminal_shell)
+}
+
 /// Abre una pestaña de terminal en `cwd` (F-18.2).
 ///
-/// `shell` es el valor de Ajustes; si falta se usa `$SHELL` (Unix) o PowerShell (Windows).
+/// El shell es el de Ajustes; si falta se usa `$SHELL` (Unix) o PowerShell (Windows).
 /// Los datos llegan por `on_output` y el código de salida por `on_exit` aunque este comando ya
 /// haya retornado.
 #[tauri::command]
 pub async fn terminal_open(
     state: State<'_, Arc<AppState>>,
     cwd: String,
-    shell: Option<String>,
     cols: u16,
     rows: u16,
     on_output: Channel<String>,
@@ -175,7 +184,8 @@ pub async fn terminal_open(
 ) -> Result<TerminalOpenedDto, ErrorDto> {
     let platform = std::env::consts::OS;
     let env_shell = std::env::var("SHELL").ok();
-    let shell = resolve_shell(platform, shell.as_deref(), env_shell.as_deref());
+    let configured = configured_shell(&state.bus).await;
+    let shell = resolve_shell(platform, configured.as_deref(), env_shell.as_deref());
     let title = terminal_title(&cwd, &shell);
     let id = uuid::Uuid::new_v4().to_string();
     let opts = PtyOptions {
@@ -306,5 +316,34 @@ mod exit_poll_tests {
     fn issue_338_el_vigia_de_salida_no_sondea_en_bucle_corto() {
         let poll = EXIT_POLL.as_millis();
         assert!((200..=250).contains(&poll), "{poll} ms");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use arka_contract::AppSettingsDto;
+    use arka_core::shared::Handler;
+    use async_trait::async_trait;
+
+    use super::*;
+
+    struct FixedSettings(Option<String>);
+
+    #[async_trait]
+    impl Handler<GetSettings> for FixedSettings {
+        async fn handle(&self, _msg: GetSettings, _ctx: &Ctx) -> AppResult<AppSettingsDto> {
+            Ok(AppSettingsDto {
+                terminal_shell: self.0.clone(),
+                ..AppSettingsDto::default()
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn audit_a5_el_shell_local_sale_de_los_ajustes() {
+        let bus = Bus::new().register::<GetSettings, _>(FixedSettings(Some("/bin/zsh".into())));
+        assert_eq!(configured_shell(&bus).await.as_deref(), Some("/bin/zsh"));
+        // Sin ajustes legibles se usa el shell por defecto del sistema, nunca uno del IPC.
+        assert_eq!(configured_shell(&Bus::new()).await, None);
     }
 }
