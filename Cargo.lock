@@ -165,6 +165,7 @@ version = "0.21.0"
 dependencies = [
  "arka-contract",
  "console_error_panic_hook",
+ "futures",
  "js-sys",
  "leptos",
  "serde",

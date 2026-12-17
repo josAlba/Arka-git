@@ -95,7 +95,13 @@ pub fn BlobCompare(file: PreviewFile, sides: BlobSides) -> impl IntoView {
     let mode = RwSignal::new(Mode::SideBySide);
     let curtain = RwSignal::new(50u32);
     let root = NodeRef::<leptos::html::Section>::new();
-    let observer = StoredValue::new(None::<web_sys::IntersectionObserver>);
+    // Audit-P11: el observador y su callback viven lo que el visor (antes `forget()` filtraba
+    // un closure por montaje), como en las tarjetas de proyectos (#338).
+    type Watch = (
+        web_sys::IntersectionObserver,
+        Closure<dyn FnMut(js_sys::Array)>,
+    );
+    let observer = StoredValue::new_local(None::<Watch>);
     let file = StoredValue::new(file);
     let sides = StoredValue::new(sides);
 
@@ -108,8 +114,11 @@ pub fn BlobCompare(file: PreviewFile, sides: BlobSides) -> impl IntoView {
         let f = file.get_value();
         let s = sides.get_value();
         spawn(async move {
-            let old = fetch_side(s.repo.clone(), f.old_path.clone(), s.old.clone()).await;
-            let new = fetch_side(s.repo.clone(), f.new_path.clone(), s.new.clone()).await;
+            // Audit-P11: los dos lados se piden a la vez.
+            let (old, new) = futures::join!(
+                fetch_side(s.repo.clone(), f.old_path.clone(), s.old.clone()),
+                fetch_side(s.repo.clone(), f.new_path.clone(), s.new.clone()),
+            );
             let next = match (old, new) {
                 (Ok(o), Ok(n)) => Load::Ready(Box::new((o, n))),
                 (Err(e), _) | (_, Err(e)) => Load::Failed(e.message),
@@ -123,7 +132,7 @@ pub fn BlobCompare(file: PreviewFile, sides: BlobSides) -> impl IntoView {
         let Some(el) = root.get() else {
             return;
         };
-        if observer.get_value().is_some() {
+        if observer.with_value(Option::is_some) {
             return;
         }
         let callback = Closure::<dyn FnMut(js_sys::Array)>::new(move |entries: js_sys::Array| {
@@ -144,15 +153,14 @@ pub fn BlobCompare(file: PreviewFile, sides: BlobSides) -> impl IntoView {
         ) {
             Ok(obs) => {
                 obs.observe(&el);
-                callback.forget();
-                observer.set_value(Some(obs));
+                observer.set_value(Some((obs, callback)));
             }
             // WebView sin IntersectionObserver: se carga al momento.
             Err(_) => load(),
         }
     });
     on_cleanup(move || {
-        if let Some(obs) = observer.get_value() {
+        if let Some((obs, _callback)) = observer.try_update_value(Option::take).flatten() {
             obs.disconnect();
         }
     });
