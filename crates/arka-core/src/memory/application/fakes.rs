@@ -25,6 +25,8 @@ pub struct InMemoryMemoryStore {
     pub snapshots: Mutex<HashMap<String, Snapshot>>,
     pub metas: Mutex<HashMap<String, IndexMeta>>,
     pub jobs: Mutex<HashMap<String, JobProgress>>,
+    /// Veces que se cargó un snapshot completo (lo caro del índice).
+    pub snapshot_loads: AtomicUsize,
 }
 
 impl InMemoryMemoryStore {
@@ -48,6 +50,7 @@ impl InMemoryMemoryStore {
             snapshots: Mutex::new(snapshots),
             metas: Mutex::new(metas),
             jobs: Mutex::new(HashMap::new()),
+            snapshot_loads: AtomicUsize::new(0),
         }
     }
 }
@@ -75,6 +78,7 @@ impl MemoryStore for InMemoryMemoryStore {
         Ok(())
     }
     async fn load_snapshot(&self, repo: &str, rev: Option<&str>) -> AppResult<Option<Snapshot>> {
+        self.snapshot_loads.fetch_add(1, Ordering::SeqCst);
         Ok(self
             .snapshots
             .lock()
@@ -169,6 +173,8 @@ pub struct InMemorySource {
     pub dirty_checks: AtomicUsize,
     /// Rutas cambiadas que devuelve `changed_paths` (mutable entre llamadas).
     pub changed: Mutex<Vec<String>>,
+    /// Ediciones sin commitear: sustituyen el contenido de `files` al leer.
+    pub edits: Mutex<HashMap<String, String>>,
 }
 
 #[async_trait]
@@ -197,6 +203,9 @@ impl RepoSource for InMemorySource {
             .collect())
     }
     async fn read_text(&self, _repo: &str, path: &str) -> AppResult<String> {
+        if let Some(edited) = self.edits.lock().ok().and_then(|e| e.get(path).cloned()) {
+            return Ok(edited);
+        }
         self.files
             .get(path)
             .cloned()
