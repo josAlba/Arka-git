@@ -147,8 +147,7 @@ fn clip_lines(text: &str, budget: usize) -> (String, bool) {
 }
 
 /// F-41.2: aplica la política de secretos y el presupuesto al diff (por archivo, con marcador).
-pub fn budget_diff(diff: &str, max_chars: usize) -> BudgetedDiff {
-    let policy = SecretsPolicy::default();
+pub fn budget_diff(diff: &str, max_chars: usize, policy: &SecretsPolicy) -> BudgetedDiff {
     let mut out = BudgetedDiff::default();
     let mut kept = Vec::new();
     for (path, text) in split_files(diff) {
@@ -687,7 +686,7 @@ mod tests {
             file_diff("Cargo.lock", 3),
             file_diff("src/a.rs", 2)
         );
-        let b = budget_diff(&diff, 10_000);
+        let b = budget_diff(&diff, 10_000, &SecretsPolicy::default());
         assert_eq!(b.files, vec!["src/a.rs"]);
         assert_eq!(
             b.omitted,
@@ -706,7 +705,7 @@ mod tests {
             file_diff("src/a.rs", 400),
             file_diff("web/app.ts", 5)
         );
-        let b = budget_diff(&diff, 4_000);
+        let b = budget_diff(&diff, 4_000, &SecretsPolicy::default());
         assert_eq!(b.files, vec!["src/a.rs", "web/app.ts"]);
         assert_eq!(b.truncated, vec!["src/a.rs"]);
         assert!(b.text.contains("NOT analyzed (budget)"));
@@ -715,7 +714,7 @@ mod tests {
         let many: String = (0..10)
             .map(|n| file_diff(&format!("f{n}.rs"), 200))
             .collect();
-        let b = budget_diff(&many, 4_000);
+        let b = budget_diff(&many, 4_000, &SecretsPolicy::default());
         assert!(b.files.len() < 10);
         assert_eq!(
             b.files.len() + b.truncated.iter().filter(|p| !b.files.contains(p)).count(),
@@ -726,9 +725,17 @@ mod tests {
     #[test]
     fn f_41_2_redacta_secretos_dentro_del_diff() {
         let diff = "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -0,0 +1 @@\n+let key = \"AKIAABCDEFGHIJKLMNOP\";\n";
-        let b = budget_diff(diff, 10_000);
+        let b = budget_diff(diff, 10_000, &SecretsPolicy::default());
         assert!(!b.text.contains("AKIAABCDEFGHIJKLMNOP"));
         assert!(b.text.contains("[redacted aws key]"));
+    }
+
+    #[test]
+    fn audit_8_redacta_el_home_de_la_politica_inyectada() {
+        let diff = "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -0,0 +1 @@\n+let p = \"/home/ana/x\";\n";
+        let b = budget_diff(diff, 10_000, &SecretsPolicy::new("/home/ana"));
+        assert!(!b.text.contains("/home/ana"), "{}", b.text);
+        assert!(b.text.contains("$HOME/x"), "{}", b.text);
     }
 
     #[test]

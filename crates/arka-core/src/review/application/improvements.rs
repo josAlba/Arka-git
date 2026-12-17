@@ -57,6 +57,8 @@ pub struct ImprovementsService {
     memory: Option<Arc<dyn ContextFacade>>,
     /// F-41.3: mide el análisis para cortarlo si el modelo no termina (sin reloj, no hay plazo).
     clock: Option<Arc<dyn Clock>>,
+    /// Política de secretos con el home real (lo inyecta el composition root).
+    policy: SecretsPolicy,
 }
 
 impl ImprovementsService {
@@ -72,7 +74,14 @@ impl ImprovementsService {
             source: None,
             memory: None,
             clock: None,
+            policy: SecretsPolicy::default(),
         }
+    }
+
+    /// Política de secretos con el home del usuario (redacta `$HOME` en lo que va a la IA).
+    pub fn with_secrets_policy(mut self, policy: SecretsPolicy) -> Self {
+        self.policy = policy;
+        self
     }
 
     /// F-41.3: reloj para el plazo del análisis.
@@ -99,7 +108,7 @@ impl ImprovementsService {
             if let Ok(text) = source.file_content(repo, path).await
                 && !text.trim().is_empty()
             {
-                let clean = SecretsPolicy::default().scrub(&text).text;
+                let clean = self.policy.scrub(&text).text;
                 return Some(format!(
                     "### {path}\n\n{}",
                     clip_context(&clean, CONVENTIONS_MAX_CHARS)
@@ -127,7 +136,7 @@ impl ImprovementsService {
             );
             if let Some(a) = chat_memory_attachment(facade.as_ref(), None, repo, &task).await {
                 memory = true;
-                sections.push(SecretsPolicy::default().scrub(&a.content).text);
+                sections.push(self.policy.scrub(&a.content).text);
             }
         }
         (
@@ -164,7 +173,7 @@ impl ImprovementsService {
                 }
             }
         };
-        let diff = budget_diff(&raw, MAX_IMPROVEMENTS_DIFF_CHARS);
+        let diff = budget_diff(&raw, MAX_IMPROVEMENTS_DIFF_CHARS, &self.policy);
         let (context, memory) = if diff.files.is_empty() {
             (String::new(), false)
         } else {

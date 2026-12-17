@@ -690,6 +690,7 @@ fn filter_denied_diff(diff: &str, policy: &SecretsPolicy) -> (String, Vec<String
 async fn pending_changes_attachment(
     source: &dyn RepoTextSource,
     repo: &str,
+    policy: &SecretsPolicy,
 ) -> AppResult<Attachment> {
     let status = source.working_tree_status(repo).await?;
     let entries: Vec<&str> = status
@@ -708,7 +709,6 @@ async fn pending_changes_attachment(
     let staged = source.staged_diff(repo).await?;
     let unstaged = source.unstaged_diff(repo).await?;
     // Se adjuntan sin que el usuario los elija: nunca se leen rutas sensibles y se redacta el resto.
-    let policy = SecretsPolicy::default();
     let (status_text, _) = clip_text(
         status.trim(),
         PENDING_STATUS_MAX_LINES,
@@ -720,7 +720,7 @@ async fn pending_changes_attachment(
         ("Cambios preparados (git diff --cached)", staged),
         ("Cambios sin preparar (git diff)", unstaged),
     ] {
-        let (diff, excluded) = filter_denied_diff(&diff, &policy);
+        let (diff, excluded) = filter_denied_diff(&diff, policy);
         for path in excluded {
             if !denied.contains(&path) {
                 denied.push(path);
@@ -793,6 +793,7 @@ async fn auto_pending_changes(
     repo: &str,
     question: &str,
     attachments: &[ChatAttachmentDto],
+    policy: &SecretsPolicy,
 ) -> AppResult<Option<Attachment>> {
     let has_diff_chip = attachments.iter().any(|a| {
         matches!(
@@ -803,7 +804,9 @@ async fn auto_pending_changes(
     if has_diff_chip || !asks_about_pending_changes(question) {
         return Ok(None);
     }
-    pending_changes_attachment(source, repo).await.map(Some)
+    pending_changes_attachment(source, repo, policy)
+        .await
+        .map(Some)
 }
 
 /// Presupuesto acotado del contexto automático de memoria por mensaje de chat.
@@ -915,6 +918,7 @@ pub struct ChatHandler {
     context: ChatContextResolver,
     source: Arc<dyn RepoTextSource>,
     memory: Option<Arc<dyn ContextFacade>>,
+    policy: SecretsPolicy,
 }
 
 impl ChatHandler {
@@ -933,12 +937,19 @@ impl ChatHandler {
             context: ChatContextResolver::new(source.clone()),
             source,
             memory: None,
+            policy: SecretsPolicy::default(),
         }
     }
 
     /// #130: conecta el índice de memoria interno; no pasa por MCP.
     pub fn with_memory(mut self, memory: Arc<dyn ContextFacade>) -> Self {
         self.memory = Some(memory);
+        self
+    }
+
+    /// Política de secretos con el home real: redacta `$HOME` en los cambios pendientes.
+    pub fn with_secrets_policy(mut self, policy: SecretsPolicy) -> Self {
+        self.policy = policy;
         self
     }
 }
@@ -972,9 +983,14 @@ impl Handler<Chat> for ChatHandler {
             None => Vec::new(),
         };
         if let Some(repo) = p.repo.as_deref()
-            && let Some(pending) =
-                auto_pending_changes(self.context.source.as_ref(), repo, &question, &requested)
-                    .await?
+            && let Some(pending) = auto_pending_changes(
+                self.context.source.as_ref(),
+                repo,
+                &question,
+                &requested,
+                &self.policy,
+            )
+            .await?
         {
             attachments.push(pending);
         }
@@ -1182,8 +1198,8 @@ async fn run_agent_tool(
     task: &str,
     memory: &dyn ContextFacade,
     source: &dyn RepoTextSource,
+    policy: &SecretsPolicy,
 ) -> AppResult<ToolOutput> {
-    let policy = SecretsPolicy::default();
     match name {
         "repo_map" => {
             let map = memory
@@ -1289,14 +1305,16 @@ async fn run_agent_tool(
                 "branch" => (source.branch_diff(repo, "HEAD", &value).await?, 300, 18_000),
                 // `status`/`diff`/otros: estado completo, incluidos los archivos sin seguimiento.
                 _ => (
-                    pending_changes_attachment(source, repo).await?.content,
+                    pending_changes_attachment(source, repo, policy)
+                        .await?
+                        .content,
                     800,
                     40_000,
                 ),
             };
             // Los diffs no pasan rutas sensibles (el estado completo ya viene filtrado).
             let raw = if matches!(kind.as_str(), "staged" | "unstaged" | "commit" | "branch") {
-                let (kept, denied) = filter_denied_diff(&raw, &policy);
+                let (kept, denied) = filter_denied_diff(&raw, policy);
                 if denied.is_empty() {
                     kept
                 } else {
@@ -1376,6 +1394,7 @@ pub struct AgentRunHandler {
     completion: Completion,
     memory: Arc<dyn ContextFacade>,
     source: Arc<dyn RepoTextSource>,
+    policy: SecretsPolicy,
 }
 
 impl AgentRunHandler {
@@ -1388,7 +1407,14 @@ impl AgentRunHandler {
             completion,
             memory,
             source,
+            policy: SecretsPolicy::default(),
         }
+    }
+
+    /// Política de secretos con el home real para lo que leen las herramientas.
+    pub fn with_secrets_policy(mut self, policy: SecretsPolicy) -> Self {
+        self.policy = policy;
+        self
     }
 
     async fn final_without_tools(
@@ -1468,6 +1494,7 @@ impl Handler<AgentRun> for AgentRunHandler {
                         &p.task,
                         self.memory.as_ref(),
                         self.source.as_ref(),
+                        &self.policy,
                     )
                     .await
                     {
@@ -1606,6 +1633,7 @@ pub struct ChatContextPreviewHandler {
     context: ChatContextResolver,
     source: Arc<dyn RepoTextSource>,
     memory: Option<Arc<dyn ContextFacade>>,
+    policy: SecretsPolicy,
 }
 
 impl ChatContextPreviewHandler {
@@ -1614,12 +1642,19 @@ impl ChatContextPreviewHandler {
             context: ChatContextResolver::new(source.clone()),
             source,
             memory: None,
+            policy: SecretsPolicy::default(),
         }
     }
 
     /// #130: el preview incluye el mismo contexto automático de memoria que el chat.
     pub fn with_memory(mut self, memory: Arc<dyn ContextFacade>) -> Self {
         self.memory = Some(memory);
+        self
+    }
+
+    /// Misma política de secretos que el chat (el recuento coincide con lo que se envía).
+    pub fn with_secrets_policy(mut self, policy: SecretsPolicy) -> Self {
+        self.policy = policy;
         self
     }
 }
@@ -1666,9 +1701,14 @@ impl Handler<ChatContextPreview> for ChatContextPreviewHandler {
         };
         let mut auto_previews = Vec::new();
         if let Some(repo) = p.repo.as_deref()
-            && let Some(pending) =
-                auto_pending_changes(self.context.source.as_ref(), repo, &p.text, &p.attachments)
-                    .await?
+            && let Some(pending) = auto_pending_changes(
+                self.context.source.as_ref(),
+                repo,
+                &p.text,
+                &p.attachments,
+                &self.policy,
+            )
+            .await?
         {
             auto_previews.push((ChatAttachmentKind::Unstaged, pending));
         }
@@ -2422,6 +2462,7 @@ mod tests {
             "revisa los cambios pendientes",
             &FakeFacade::default(),
             &source,
+            &SecretsPolicy::default(),
         ))
         .unwrap();
         assert!(out.text.contains("?? nuevo.ts"));
@@ -3450,6 +3491,50 @@ mod tests {
     }
 
     #[test]
+    fn audit_8_el_chat_y_su_preview_redactan_el_home_inyectado() {
+        let source = FakeSource {
+            status: "## main\n M app.ts".into(),
+            staged: "diff --git a/app.ts b/app.ts\n+const p = \"/home/ana/secreto/app.ts\";\n"
+                .into(),
+            ..FakeSource::default()
+        };
+        let s = setup_with(FakeAi::new(Ok("ok".into())), source);
+        s.configure("m", Some(KEY), true).unwrap();
+        let policy = SecretsPolicy::new("/home/ana");
+        run(
+            &ChatHandler::new(
+                s.store.clone(),
+                s.secrets.clone(),
+                s.registry.clone(),
+                s.source.clone(),
+            )
+            .with_secrets_policy(policy.clone()),
+            Chat {
+                intent: None,
+                repo: Some("/r/arka".into()),
+                messages: vec![user("Revisa mis cambios")],
+                attachments: vec![],
+            },
+        )
+        .unwrap();
+        let content = s.ai.requests()[0].0.messages[0].content.clone();
+        assert!(!content.contains("/home/ana"), "{content}");
+        assert!(content.contains("$HOME/secreto/app.ts"), "{content}");
+
+        let out = block_on(run_agent_tool(
+            "git",
+            &serde_json::json!({ "kind": "staged" }),
+            "/r",
+            "revisa",
+            &crate::memory::application::fakes::FakeFacade::default(),
+            s.source.as_ref(),
+            &policy,
+        ))
+        .unwrap();
+        assert!(!out.text.contains("/home/ana"), "{}", out.text);
+    }
+
+    #[test]
     fn f_22_1_la_herramienta_git_excluye_diffs_de_rutas_sensibles() {
         use crate::memory::application::fakes::FakeFacade;
         let source = sensitive_source();
@@ -3461,6 +3546,7 @@ mod tests {
                 "revisa",
                 &FakeFacade::default(),
                 &source,
+                &SecretsPolicy::default(),
             ))
             .unwrap();
             assert!(!out.text.contains("hunter2"), "{kind}: {}", out.text);
@@ -3478,6 +3564,7 @@ mod tests {
             "revisa",
             &FakeFacade::default(),
             &source,
+            &SecretsPolicy::default(),
         ))
         .unwrap();
         assert!(out.text.contains("diff --git a/app.ts"));
@@ -3513,7 +3600,12 @@ mod tests {
             status,
             ..FakeSource::default()
         };
-        let att = block_on(pending_changes_attachment(&source, "/r")).unwrap();
+        let att = block_on(pending_changes_attachment(
+            &source,
+            "/r",
+            &SecretsPolicy::default(),
+        ))
+        .unwrap();
         assert!(att.content.len() < 30_000, "{}", att.content.len());
         assert!(att.content.contains("[truncado]"));
     }

@@ -26,6 +26,7 @@ use arka_core::memory::application::ports::{BackgroundCommitReviewer, ReviewJob}
 use arka_core::review::application as review;
 use arka_core::review::domain::ReviewBook;
 use arka_core::settings::application as settings;
+use arka_core::shared::ai::SecretsPolicy;
 use arka_core::shared::{AppResult, Bus, Ctx, DocumentStore, Handler};
 use arka_core::ssh::application as ssh;
 use arka_core::ssh::domain::{SshConnection, SshRepository};
@@ -242,6 +243,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let home = std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
         .unwrap_or_default();
+    // Auditoría #414: misma política de secretos (con el home real) para todo lo que va a la IA.
+    let secrets_policy = SecretsPolicy::new(home.clone());
     // #327: rusqlite es síncrono; cada consulta va al pool bloqueante y no a los workers async.
     // #337: un registro de memoria corrupto o inaccesible no tumba la app: la memoria queda
     // en solo lectura y el motivo se registra (sin datos sensibles).
@@ -305,7 +308,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     )
     .with_source(text_source.clone())
     .with_memory(memory_service.clone())
-    .with_clock(clock.clone());
+    .with_clock(clock.clone())
+    .with_secrets_policy(secrets_policy.clone());
     let f41_patches = review_git.clone();
 
     Bus::new()
@@ -772,17 +776,22 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
                 registry.clone(),
                 text_source.clone(),
             )
-            .with_memory(memory_service.clone()),
+            .with_memory(memory_service.clone())
+            .with_secrets_policy(secrets_policy.clone()),
         )
         .register::<ChatContextPreview, _>(
             assistant::ChatContextPreviewHandler::new(text_source.clone())
-                .with_memory(memory_service.clone()),
+                .with_memory(memory_service.clone())
+                .with_secrets_policy(secrets_policy.clone()),
         )
-        .register::<AgentRun, _>(assistant::AgentRunHandler::new(
-            assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone()),
-            memory_service.clone(),
-            text_source.clone(),
-        ))
+        .register::<AgentRun, _>(
+            assistant::AgentRunHandler::new(
+                assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone()),
+                memory_service.clone(),
+                text_source.clone(),
+            )
+            .with_secrets_policy(secrets_policy),
+        )
         .register::<RenderChatPrompt, _>(assistant::RenderChatPromptHandler::new(
             text_source.clone(),
         ))
