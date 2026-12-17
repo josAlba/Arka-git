@@ -1147,7 +1147,10 @@ struct OpenRepositoryAndMemory {
 impl Handler<OpenRepository> for OpenRepositoryAndMemory {
     async fn handle(&self, msg: OpenRepository, ctx: &Ctx) -> AppResult<RecentRepositoryDto> {
         let out = self.inner.handle(msg, ctx).await?;
-        self.memory.auto_index(&out.path).await;
+        // #415: abrir el repo no falla por la memoria, pero el motivo queda registrado.
+        if let Err(e) = self.memory.auto_index(&out.path).await {
+            eprintln!("Arka: indexación automática ({}): {}", e.code, e.message);
+        }
         Ok(out)
     }
 }

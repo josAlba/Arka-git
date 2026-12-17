@@ -54,13 +54,31 @@ pub struct CompareLog {
     pub compared_only: Vec<CompareCommitDto>,
 }
 
-/// Interpreta `git log --left-right --name-only --format=COMPARE_LOG_FORMAT base...comparada`.
+/// Interpreta `git log --left-right --name-only -z --format=COMPARE_LOG_FORMAT base...comparada`.
+///
+/// Con `-z` (#415) la cabecera termina en `NUL` y cada ruta va tal cual, terminada en `NUL`
+/// (sin comillas ni escapes, aunque tenga espacios, tildes o saltos de línea). Se acepta
+/// también la salida sin `-z` (una ruta por línea).
 pub fn parse_compare_log(stdout: &str) -> CompareLog {
     let mut log = CompareLog::default();
     for record in stdout.split('\x1e').filter(|r| !r.trim().is_empty()) {
-        let mut lines = record.lines();
-        let Some(header) = lines.next() else {
-            continue;
+        let (header, rest) = match record.find(['\0', '\n']) {
+            Some(i) => (&record[..i], &record[i + 1..]),
+            None => (record, ""),
+        };
+        let files: Vec<String> = if record.contains('\0') {
+            rest.strip_prefix('\n')
+                .unwrap_or(rest)
+                .split('\0')
+                .filter(|p| !p.is_empty())
+                .map(str::to_string)
+                .collect()
+        } else {
+            rest.lines()
+                .map(str::trim_end)
+                .filter(|l| !l.is_empty())
+                .map(str::to_string)
+                .collect()
         };
         let fields: Vec<&str> = header.split('\x1f').collect();
         if fields.len() < 7 {
@@ -74,11 +92,7 @@ pub fn parse_compare_log(stdout: &str) -> CompareLog {
             date: fields[5].to_string(),
             // El asunto puede contener 0x1f: se recompone con el resto de campos.
             summary: fields[6..].join("\x1f"),
-            files: lines
-                .map(str::trim_end)
-                .filter(|l| !l.is_empty())
-                .map(str::to_string)
-                .collect(),
+            files,
         };
         match fields[0] {
             "<" => log.base_only.push(commit),
@@ -236,6 +250,38 @@ mod tests {
         assert_eq!(first.files, vec!["src/a.rs", "README.md"]);
         assert!(log.compared_only[1].files.is_empty());
         assert_eq!(log.base_only[0].files, vec!["src/b.rs"]);
+    }
+
+    /// #415 (auditoría, hallazgo 4): con `-z` las rutas llegan sin comillas ni recortes.
+    #[test]
+    fn audit_415_el_log_con_z_conserva_rutas_raras() {
+        let raros = [
+            " lead.txt ",
+            "comillas \"x\".rs",
+            "tildes ñ.md",
+            "salto\nlinea.rs",
+        ];
+        let header = |mark: &str, hash: &str| {
+            format!(
+                "\x1e{mark}\x1f{hash}\x1f{}\x1fAna\x1fa@x\x1f2026-01-02T10:00:00+01:00\x1ffeat: z\0",
+                &hash[..7]
+            )
+        };
+        let mut out = header(">", "aaaaaaaaaa");
+        out.push('\n');
+        for f in raros {
+            out.push_str(f);
+            out.push('\0');
+        }
+        out.push_str(&header("<", "bbbbbbbbbb"));
+        out.push_str("\nsrc/b.rs\0");
+        out.push_str(&header(">", "cccccccccc"));
+        let log = parse_compare_log(&out);
+        assert_eq!(log.compared_only.len(), 2);
+        assert_eq!(log.compared_only[0].summary, "feat: z");
+        assert_eq!(log.compared_only[0].files, raros);
+        assert!(log.compared_only[1].files.is_empty());
+        assert_eq!(log.base_only[0].files, ["src/b.rs"]);
     }
 
     #[test]
