@@ -5,6 +5,7 @@
 //! restauración): toma una foto de las referencias antes y después y la guarda con el
 //! `DocumentStore`. Decidir cómo deshacer es puro ([`plan_undo`]).
 
+use crate::shared::GitRevision;
 use std::sync::Arc;
 
 use arka_contract::{
@@ -261,12 +262,8 @@ impl Handler<VcReflog> for ReflogQueryHandler {
 }
 
 fn safe_target(raw: &str) -> AppResult<&str> {
-    let t = raw.trim();
-    if t.is_empty() || t.starts_with('-') || t.chars().any(char::is_whitespace) {
-        fail("restore.invalid-target", "Destino no válido")
-    } else {
-        Ok(t)
-    }
+    GitRevision::parse(raw, "restore.invalid-target", "Destino no válido")?;
+    Ok(raw.trim())
 }
 
 /// F-25.1: restaura HEAD (`reset --keep`) o una rama que no es la actual (`branch -f`).

@@ -16,18 +16,7 @@ pub const ATTACHMENT_MAX_CHARS: usize = 20_000;
 const MIN_FILE_BUDGET: usize = 400;
 const DIFF_HEADER: &str = "diff --git ";
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PromptMessage {
-    pub role: ChatRole,
-    pub content: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Prompt {
-    pub system: String,
-    pub messages: Vec<PromptMessage>,
-    pub max_tokens: u32,
-}
+pub use crate::shared::ai::{Prompt, PromptMessage, estimate_tokens};
 
 /// Prefijo de la etiqueta del adjunto automático con la memoria indexada del repositorio (#130/#221).
 pub const MEMORY_ATTACHMENT_LABEL: &str = "Memoria del repositorio";
@@ -44,11 +33,6 @@ pub fn attachment_block(a: &Attachment) -> String {
     let condensed = condense_diff(&a.content, ATTACHMENT_MAX_CHARS);
     let omitted = omitted_note(&condensed.omitted_files);
     format!("### {}\n\n{}{omitted}", a.label, condensed.text)
-}
-
-/// Estimación estable para avisar antes de enviar: ~4 caracteres por token.
-pub fn estimate_tokens(chars: usize) -> u64 {
-    (chars as u64).div_ceil(4)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

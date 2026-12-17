@@ -6,14 +6,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use arka_contract::{ContextBundleDto, MemoryDoctorDto, SymbolEvolutionDto};
 use arka_contract::{
-    ContextEnrichmentDto, DecisionEvidenceDto, McpClientConfigDto, McpStatusDto,
-    MemoryDeletePreviewDto, MemorySearchDto, MemoryStatusDto, SymbolEvolutionStepDto,
+    McpClientConfigDto, McpStatusDto, MemoryDeletePreviewDto, MemorySearchDto, MemoryStatusDto,
 };
 use async_trait::async_trait;
 
 use super::ports::{
-    BackgroundIndexer, ContextEnricher, ContextFacade, HistorySource, McpControl, MemoryStore,
-    RepoSource, SearchPage, SourceFile,
+    BackgroundIndexer, ContextFacade, McpControl, MemoryStore, RepoSource, SearchPage, SourceFile,
 };
 use crate::memory::domain::types::{
     DeleteInfo, IndexMeta, JobProgress, Node, Snapshot, StoreDiagnostics, SymbolHit,
@@ -207,43 +205,7 @@ impl RepoSource for InMemorySource {
     }
 }
 
-#[derive(Default)]
-pub struct NullHistory;
-
-#[async_trait]
-impl HistorySource for NullHistory {
-    async fn symbol_steps(
-        &self,
-        _repo: &str,
-        _path: &str,
-        _symbol: &str,
-        _limit: u32,
-    ) -> AppResult<Vec<SymbolEvolutionStepDto>> {
-        Ok(Vec::new())
-    }
-    async fn decision_evidence(
-        &self,
-        _repo: &str,
-        _topic: &str,
-    ) -> AppResult<Vec<DecisionEvidenceDto>> {
-        Ok(Vec::new())
-    }
-}
-
-#[derive(Default)]
-pub struct NullEnricher;
-
-#[async_trait]
-impl ContextEnricher for NullEnricher {
-    async fn enrich(
-        &self,
-        _repo: &str,
-        _task: &str,
-        _limit: usize,
-    ) -> AppResult<Vec<ContextEnrichmentDto>> {
-        Ok(Vec::new())
-    }
-}
+pub use super::null::{NullEnricher, NullHistory};
 
 #[derive(Default)]
 pub struct ManualIndexer {
@@ -512,7 +474,7 @@ impl CommitInsightStore for InMemoryInsightStore {
 pub struct FakeInsightModel {
     pub configured: bool,
     pub reply: String,
-    pub prompts: Mutex<Vec<crate::assistant::domain::Prompt>>,
+    pub prompts: Mutex<Vec<crate::shared::ai::Prompt>>,
 }
 
 impl FakeInsightModel {
@@ -536,7 +498,7 @@ impl InsightModel for FakeInsightModel {
     }
     async fn complete(
         &self,
-        prompt: crate::assistant::domain::Prompt,
+        prompt: crate::shared::ai::Prompt,
         _ctx: &Ctx,
     ) -> AppResult<(String, String)> {
         self.prompts.lock().unwrap().push(prompt);

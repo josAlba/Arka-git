@@ -1,25 +1,21 @@
 //! F-25.3–F-25.5: diff de una entrada, commits perdidos y limpieza del reflog (un handler por mensaje).
 
+use crate::shared::GitRevision;
 use std::sync::Arc;
 
 use arka_contract::{ExpireReflog, LostCommitDto, RefDiffDto, VcLostCommits, VcRefDiff};
 use async_trait::async_trait;
 
 use super::ports::RefGateway;
-use crate::shared::{AppResult, Ctx, Handler, fail};
+use crate::shared::{AppResult, Ctx, Handler};
 use crate::version_control::domain::{
     REF_DIFF_MAX_BYTES, check_expire_confirmation, lost_commits, reflog_expire_arg, truncate_patch,
 };
 
 /// Hash o selector seguro para pasarlo a git como argumento.
 fn safe_target(raw: &str) -> AppResult<&str> {
-    let t = raw.trim();
-    if t.is_empty() || t.starts_with('-') || t.chars().any(char::is_whitespace) || t.contains("..")
-    {
-        fail("reflog.invalid-target", "Destino no válido")
-    } else {
-        Ok(t)
-    }
+    GitRevision::parse(raw, "reflog.invalid-target", "Destino no válido")?;
+    Ok(raw.trim())
 }
 
 /// F-25.3: diff entre HEAD y una entrada del reflog (o los cambios de un commit perdido).

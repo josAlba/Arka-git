@@ -3,6 +3,7 @@
 //! Lógica pura: rangos y nombres validados, lectura de buzones mbox de `format-patch`,
 //! recuento de archivos y líneas de cada diff e interpretación de `git apply --check`.
 
+use crate::shared::GitRevision;
 use std::path::Path;
 
 use arka_contract::{PatchCommitDto, PatchFileDto, PatchRangeDto};
@@ -23,15 +24,12 @@ pub const PATCH_LOG_FORMAT: &str = "%x1e%H%x1f%an%x1f%ae%x1f%aI%x1f%s";
 
 /// Ref escrita por el usuario: no vacía, sin espacios, sin aspecto de opción ni de rango.
 fn safe_ref(raw: &str) -> AppResult<&str> {
-    let r = raw.trim();
-    if r.is_empty()
-        || r.starts_with('-')
-        || r.contains("..")
-        || r.chars().any(|c| c.is_whitespace() || c.is_control())
-    {
-        return fail("patch.invalid-ref", format!("Referencia no válida: {raw}"));
-    }
-    Ok(r)
+    GitRevision::parse(
+        raw,
+        "patch.invalid-ref",
+        format!("Referencia no válida: {raw}"),
+    )?;
+    Ok(raw.trim())
 }
 
 /// Argumentos de revisión de `git format-patch`/`git log` para el rango pedido.

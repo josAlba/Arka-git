@@ -249,7 +249,7 @@ export async function installTauriMock(
             data.profiles.activeProfileId = profileId;
             data.profiles.globalProfileId = profileId;
             data.profiles.globalDiffers = false;
-            return { activeProfileId: profileId };
+            return null;
           }
           case 'identity.syncGlobal': {
             const profile = data.profiles.profiles[0];

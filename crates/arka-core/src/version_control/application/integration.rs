@@ -1,6 +1,7 @@
 //! Casos de uso de integración de ramas (F-06): merge, rebase, cherry-pick, revert, reset y
 //! continuación de operaciones en curso.
 
+use crate::shared::GitRevision;
 use std::sync::Arc;
 
 use arka_contract::{
@@ -20,12 +21,8 @@ use crate::version_control::domain::{
 
 /// Una referencia segura (no vacía y que no pueda interpretarse como una opción).
 pub(super) fn reference<'a>(raw: &'a str, code: &str, message: &str) -> AppResult<&'a str> {
-    let value = raw.trim();
-    if value.is_empty() || value.starts_with('-') {
-        fail(code, message)
-    } else {
-        Ok(value)
-    }
+    GitRevision::parse(raw, code, message)?;
+    Ok(raw.trim())
 }
 
 fn outcome(dto: OperationOutcome) -> OperationOutcomeDto {
@@ -400,6 +397,20 @@ impl Handler<Reset> for ResetHandler {
         let target = reference(&p.target, "reset.invalid-target", "Destino no válido")?;
         let status = self.working_tree.status(&p.repo).await?;
         no_operation(status.operation)?;
+        // Auditoría #414: «lease» sobre HEAD, como `--force-with-lease` en el force push.
+        if let Some(expected) = p
+            .expected_head
+            .as_deref()
+            .map(str::trim)
+            .filter(|e| !e.is_empty())
+            && status.head.as_deref() != Some(expected)
+        {
+            return fail(
+                "reset.head-moved",
+                "HEAD ha cambiado desde la vista previa del reset. Vuelve a abrir la vista previa \
+                 para revisar qué commits y cambios se verían afectados.",
+            );
+        }
         let kind = ResetKind::from_dto(p.kind);
         if kind.is_destructive() {
             ctx.emit("Aplicando reset --hard (se descartarán los cambios)…");
@@ -530,6 +541,32 @@ mod tests {
     }
 
     #[test]
+    fn audit_5_reset_rechaza_si_head_cambio_desde_la_vista_previa() {
+        let integration = base_integration();
+        let wt = Arc::new(FakeWorkingTree::new());
+        *wt.current.lock().unwrap() = status("main", vec![]);
+        let handler = ResetHandler::new(integration.clone(), wt.clone());
+        let reset = |expected: Option<&str>| Reset {
+            repo: "/r".into(),
+            target: "HEAD~1".into(),
+            kind: ResetKindDto::Hard,
+            expected_head: expected.map(str::to_string),
+        };
+
+        let e = run(&handler, reset(Some("otro"))).unwrap_err();
+        assert_eq!(e.code, "reset.head-moved");
+        assert!(e.message.contains("vista previa"), "{}", e.message);
+        assert!(
+            integration.resets.lock().unwrap().is_empty(),
+            "no se toca la rama si HEAD cambió"
+        );
+
+        run(&handler, reset(Some("abc"))).unwrap();
+        run(&handler, reset(None)).unwrap();
+        assert_eq!(integration.resets.lock().unwrap().len(), 2);
+    }
+
+    #[test]
     fn f_06_rechaza_opciones_con_espacios_en_todas_las_operaciones() {
         let git = base_integration();
         let wt = Arc::new(FakeWorkingTree::new());
@@ -584,6 +621,7 @@ mod tests {
                 repo: "/r".into(),
                 target: option.into(),
                 kind: ResetKindDto::Soft,
+                expected_head: None,
             };
             assert_eq!(
                 run(&ResetHandler::new(git.clone(), wt.clone()), reset)
@@ -844,6 +882,7 @@ mod tests {
                 repo: "/r".into(),
                 target: "HEAD~2".into(),
                 kind: ResetKindDto::Hard,
+                expected_head: None,
             },
         )
         .unwrap();
@@ -855,6 +894,7 @@ mod tests {
                 repo: "/r".into(),
                 target: String::new(),
                 kind: ResetKindDto::Soft,
+                expected_head: None,
             },
             &Ctx::default(),
         ))

@@ -3,7 +3,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
 
 use arka_contract::{Message, MessageKind};
 use async_trait::async_trait;
@@ -108,8 +107,9 @@ where
     }
 }
 
-/// Observa cada despacho (auditoría F-15, tiempos).
-pub type Middleware = Arc<dyn Fn(&str, &AppResult<Value>, std::time::Duration) + Send + Sync>;
+/// Observa cada despacho (auditoría F-15). El núcleo no lee el reloj del sistema: quien necesite
+/// tiempos los mide en el adaptador (IPC de `src-tauri`) alrededor de `dispatch_json`.
+pub type Middleware = Arc<dyn Fn(&str, &AppResult<Value>) + Send + Sync>;
 
 #[derive(Default)]
 pub struct Bus {
@@ -163,7 +163,6 @@ impl Bus {
         payload: Value,
         ctx: &Ctx,
     ) -> AppResult<Value> {
-        let started = Instant::now();
         let result = match self.handlers.get(message_type) {
             None => Err(DomainError::new(
                 "bus.no-handler",
@@ -176,7 +175,7 @@ impl Bus {
             Some((_, h)) => h.handle_json(payload, ctx).await,
         };
         for m in &self.middlewares {
-            m(message_type, &result, started.elapsed());
+            m(message_type, &result);
         }
         result
     }
@@ -280,7 +279,7 @@ mod tests {
         let chunks = Arc::new(Mutex::new(Vec::<String>::new()));
         let s = seen.clone();
         let bus = Bus::new()
-            .with_middleware(Arc::new(move |t, r, _| {
+            .with_middleware(Arc::new(move |t, r| {
                 s.lock().unwrap().push(format!("{t}:{}", r.is_ok()))
             }))
             .register::<ValidateBranchName, _>(Echo);

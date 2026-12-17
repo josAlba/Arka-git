@@ -872,12 +872,8 @@ pub struct SaveProjectGroup {
     pub id: Option<String>,
     pub name: String,
 }
-message!(
-    SaveProjectGroup,
-    "workspace.saveGroup",
-    Command,
-    ProjectGroupDto
-);
+// Devuelve el id del grupo (ADR-0014); la UI relee con `WorkspaceGroups`.
+message!(SaveProjectGroup, "workspace.saveGroup", Command, String);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeleteProjectGroup {
@@ -2693,10 +2689,15 @@ pub struct Revert {
 message!(Revert, "vc.revert", Command, OperationOutcomeDto);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Reset {
     pub repo: String,
     pub target: String,
     pub kind: ResetKindDto,
+    /// Auditoría #414 («lease»): HEAD que mostró la vista previa. Si HEAD cambió desde entonces,
+    /// el reset se rechaza en lugar de mover la rama a ciegas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_head: Option<String>,
 }
 message!(Reset, "vc.reset", Command, OperationOutcomeDto);
 
@@ -4286,25 +4287,13 @@ message!(
     Option<IdentityProfileDto>
 );
 
-/// F-20.1: perfil activo global tras escribir `.gitconfig`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ActiveProfileDto {
-    #[serde(default)]
-    pub active_profile_id: Option<String>,
-}
-
 /// F-20.1: escribe la identidad del perfil en `git config --global` y lo marca como activo.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SetGlobalProfile {
     pub profile_id: String,
 }
-message!(
-    SetGlobalProfile,
-    "identity.setGlobal",
-    Command,
-    ActiveProfileDto
-);
+// No devuelve nada (ADR-0014); la UI relee con `ListProfiles`.
+message!(SetGlobalProfile, "identity.setGlobal", Command, ());
 
 /// F-20.3: resultado de importar/actualizar un perfil desde la identidad global.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -4716,12 +4705,8 @@ pub struct SaveChatPrompt {
     pub name: String,
     pub body: String,
 }
-message!(
-    SaveChatPrompt,
-    "assistant.savePrompt",
-    Command,
-    ChatPromptDto
-);
+// Devuelve el id del prompt (ADR-0014); la UI relee con `ChatPrompts`.
+message!(SaveChatPrompt, "assistant.savePrompt", Command, String);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeleteChatPrompt {
@@ -4900,6 +4885,7 @@ pub struct RemoveProviderKey {
 }
 message!(RemoveProviderKey, "assistant.removeKey", Command, ());
 
+/// F-12.1: prueba la conexión con el proveedor. No cambia estado: es una Query (auditoría #414).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TestConnection {
     pub kind: AiProviderKind,
@@ -4907,7 +4893,7 @@ pub struct TestConnection {
 message!(
     TestConnection,
     "assistant.testConnection",
-    Command,
+    Query,
     LatencyDto
 );
 
@@ -10336,5 +10322,38 @@ mod tests {
         assert!(json.contains(r#""topicKey":"a/b""#));
         assert!(json.contains(r#""revisionCount":2"#));
         assert_eq!(EngramStart::KIND, MessageKind::Command);
+    }
+
+    /// Auditoría #414: probar la conexión no cambia estado, así que es una Query
+    /// (como `TestSshConnection`).
+    #[test]
+    fn audit_2_probar_la_conexion_de_ia_es_una_query() {
+        assert_eq!(TestConnection::KIND, MessageKind::Query);
+        assert_eq!(TestConnection::TYPE, "assistant.testConnection");
+    }
+
+    #[test]
+    fn audit_5_reset_lleva_el_head_esperado_opcional() {
+        let r: Reset =
+            serde_json::from_str(r#"{"repo":"/r","target":"HEAD~1","kind":"hard"}"#).unwrap();
+        assert_eq!(r.expected_head, None);
+        let json = serde_json::to_string(&Reset {
+            expected_head: Some("abc".into()),
+            ..r
+        })
+        .unwrap();
+        assert!(json.contains(r#""expectedHead":"abc""#), "{json}");
+    }
+
+    /// Auditoría #414 / ADR-0014: commands migrados que ya no devuelven read models; la UI
+    /// relee con la query existente.
+    #[test]
+    fn audit_1_commands_migrados_devuelven_id_o_nada() {
+        fn command_returns<M: Message<Output = O>, O>() {
+            assert_eq!(M::KIND, MessageKind::Command, "{}", M::TYPE);
+        }
+        command_returns::<SaveProjectGroup, String>();
+        command_returns::<SaveChatPrompt, String>();
+        command_returns::<SetGlobalProfile, ()>();
     }
 }

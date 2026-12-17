@@ -921,10 +921,12 @@ fn PromptsDialog(
             name: name.get_untracked(),
             body: body.get_untracked(),
         };
+        // ADR-0014: el command solo devuelve el id; la lista se relee con la query `ChatPrompts`.
+        let saved_name = msg.name.trim().to_string();
         spawn(async move {
             match call(msg).await {
-                Ok(saved) => {
-                    store.success(tf("assistant.prompt_saved", &[("name", saved.name)]), None);
+                Ok(_id) => {
+                    store.success(tf("assistant.prompt_saved", &[("name", saved_name)]), None);
                     form_open.try_set(false);
                     prompts.reload();
                 }
