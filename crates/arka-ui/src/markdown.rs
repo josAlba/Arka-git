@@ -283,11 +283,50 @@ fn line_break_len(rest: &str) -> Option<usize> {
     }
 }
 
+/// Busca la siguiente aparición de un delimitador recordando la última encontrada: si no hay
+/// ninguna entre `from` y `found`, sirve para cualquier búsqueda posterior que empiece antes de
+/// `found`. Así un delimitador sin cerrar no se busca hasta el final por cada carácter y el
+/// análisis inline es lineal.
+struct NextMatch {
+    needle: &'static str,
+    from: usize,
+    found: Option<Option<usize>>,
+}
+
+impl NextMatch {
+    fn new(needle: &'static str) -> Self {
+        Self {
+            needle,
+            from: 0,
+            found: None,
+        }
+    }
+
+    /// Posición absoluta de la primera aparición en `input[start..]`.
+    fn find(&mut self, input: &str, start: usize) -> Option<usize> {
+        if let Some(found) = self.found
+            && start >= self.from
+            && found.is_none_or(|at| at >= start)
+        {
+            return found;
+        }
+        let found = input[start..].find(self.needle).map(|at| start + at);
+        self.from = start;
+        self.found = Some(found);
+        found
+    }
+}
+
 /// Fragmentos inline: texto, código, negrita, énfasis y enlaces http(s).
 pub fn parse_inline(input: &str) -> Vec<Inline> {
     let mut out = Vec::new();
     let mut text = String::new();
     let mut i = 0;
+    let mut tick = NextMatch::new("`");
+    let mut strong = NextMatch::new("**");
+    let mut star = NextMatch::new("*");
+    let mut label_end = NextMatch::new("](");
+    let mut paren = NextMatch::new(")");
 
     fn flush(text: &mut String, out: &mut Vec<Inline>) {
         if !text.is_empty() {
@@ -305,47 +344,46 @@ pub fn parse_inline(input: &str) -> Vec<Inline> {
             continue;
         }
 
-        if let Some(after) = rest.strip_prefix('`')
-            && let Some(end) = after.find('`')
+        if rest.starts_with('`')
+            && let Some(end) = tick.find(input, i + 1)
         {
             flush(&mut text, &mut out);
-            out.push(Inline::Code(after[..end].to_string()));
-            i += 1 + end + 1;
+            out.push(Inline::Code(input[i + 1..end].to_string()));
+            i = end + 1;
             continue;
         }
-        if let Some(after) = rest.strip_prefix("**")
-            && let Some(end) = after.find("**")
-            && end > 0
+        if rest.starts_with("**")
+            && let Some(end) = strong.find(input, i + 2)
+            && end > i + 2
         {
             flush(&mut text, &mut out);
-            out.push(Inline::Strong(after[..end].to_string()));
-            i += 2 + end + 2;
+            out.push(Inline::Strong(input[i + 2..end].to_string()));
+            i = end + 2;
             continue;
         }
-        if let Some(after) = rest.strip_prefix('*')
-            && let Some(end) = after.find('*')
-            && end > 0
+        if rest.starts_with('*')
+            && let Some(end) = star.find(input, i + 1)
+            && end > i + 1
         {
             flush(&mut text, &mut out);
-            out.push(Inline::Emphasis(after[..end].to_string()));
-            i += 1 + end + 1;
+            out.push(Inline::Emphasis(input[i + 1..end].to_string()));
+            i = end + 1;
             continue;
         }
-        if let Some(after) = rest.strip_prefix('[')
-            && let Some(label_end) = after.find("](")
-            && let Some(url_end) = after[label_end + 2..].find(')')
+        if rest.starts_with('[')
+            && let Some(label) = label_end.find(input, i + 1)
+            && let Some(url_end) = paren.find(input, label + 2)
         {
-            let label = &after[..label_end];
-            let url = &after[label_end + 2..label_end + 2 + url_end];
+            let url = &input[label + 2..url_end];
             if (url.starts_with("https://") || url.starts_with("http://"))
                 && !url.chars().any(char::is_whitespace)
             {
                 flush(&mut text, &mut out);
                 out.push(Inline::Link {
-                    text: label.to_string(),
+                    text: input[i + 1..label].to_string(),
                     url: url.to_string(),
                 });
-                i += 1 + label_end + 2 + url_end + 1;
+                i = url_end + 1;
                 continue;
             }
         }
@@ -361,6 +399,50 @@ pub fn parse_inline(input: &str) -> Vec<Inline> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audit_p10_el_parser_inline_es_lineal_sin_cierres() {
+        let n = 40_000;
+        let inputs = [
+            "*".repeat(n),
+            format!("`{}", "a".repeat(n)),
+            "**a".repeat(n),
+            "[".repeat(n),
+            "[](".repeat(n),
+            format!("{}](https://x", "[a".repeat(n)),
+        ];
+        let started = std::time::Instant::now();
+        for input in &inputs {
+            assert!(!parse_inline(input).is_empty());
+        }
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(1000),
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn audit_p10_mismo_resultado_con_cierres_lejanos() {
+        assert_eq!(
+            parse_inline("`a` y `b` [x](https://a.b) *c* **d** [y](ftp://z) `"),
+            vec![
+                Inline::Code("a".into()),
+                Inline::Text(" y ".into()),
+                Inline::Code("b".into()),
+                Inline::Text(" ".into()),
+                Inline::Link {
+                    text: "x".into(),
+                    url: "https://a.b".into()
+                },
+                Inline::Text(" ".into()),
+                Inline::Emphasis("c".into()),
+                Inline::Text(" ".into()),
+                Inline::Strong("d".into()),
+                Inline::Text(" [y](ftp://z) `".into()),
+            ]
+        );
+    }
 
     #[test]
     fn i392_tablas_con_alineacion_y_celdas_inline() {
