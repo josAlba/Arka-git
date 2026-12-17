@@ -12,6 +12,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   al agente guardar lo que descubra; no hace falta configurar Engram aparte.
 - **Ajustes → Software de terceros** (F-43): estado y versión de `git`, `gh` y `engram`, comandos de instalación por
   sistema y botón «Instalar» (con confirmación) cuando el instalador está disponible y no necesita privilegios.
+- **Actualizaciones automáticas activadas** (F-34, #56): la compilación incluye la clave pública del updater, así que
+  las releases publican `latest.json` y sus firmas. A partir de esta versión, Arka Git avisa al arrancar si hay una
+  versión nueva y la instala desde Ajustes → General. Las versiones anteriores se actualizan a mano una última vez.
 
 ## [0.21.0] - 2026-12-15
 
