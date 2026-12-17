@@ -21,8 +21,9 @@ use async_trait::async_trait;
 
 use super::ports::{
     BranchGateway, CommitHistoryReader, FileHistoryReader, ForcePushPreview, LogEntry, LostCommit,
-    OperationOutcome, PatchApplication, PatchGateway, RemoteGateway, RepositoryMaintenance,
-    StashGateway, TagGateway, WorkingTreeGateway, WorktreeGateway, progress_of,
+    OperationOutcome, PatchApplication, PatchGateway, RemoteGateway, RepositoryMaintenanceReader,
+    RepositoryMaintenanceWriter, StashGateway, TagGateway, WorkingTreeGateway, WorktreeGateway,
+    progress_of,
 };
 use super::worktrees::WorktreeColorStore;
 use crate::shared::{AppResult, Ctx, Handler, fail};
@@ -573,11 +574,11 @@ pub(crate) fn repo_size_dto(size: &RepositorySize, baseline_bytes: Option<u64>) 
 
 /// F-17.1: tamaño actual del repositorio (y ahorro si se compara con un total anterior).
 pub struct RepoSizeQueryHandler {
-    maintenance: Arc<dyn RepositoryMaintenance>,
+    maintenance: Arc<dyn RepositoryMaintenanceReader>,
 }
 
 impl RepoSizeQueryHandler {
-    pub fn new(maintenance: Arc<dyn RepositoryMaintenance>) -> Self {
+    pub fn new(maintenance: Arc<dyn RepositoryMaintenanceReader>) -> Self {
         Self { maintenance }
     }
 }
@@ -1187,11 +1188,11 @@ impl Handler<PushTags> for PushTagsHandler {
 
 /// F-17.1: optimiza el almacén de objetos (`git gc --prune=now`) con progreso en streaming.
 pub struct OptimizeRepositoryHandler {
-    maintenance: Arc<dyn RepositoryMaintenance>,
+    maintenance: Arc<dyn RepositoryMaintenanceWriter>,
 }
 
 impl OptimizeRepositoryHandler {
-    pub fn new(maintenance: Arc<dyn RepositoryMaintenance>) -> Self {
+    pub fn new(maintenance: Arc<dyn RepositoryMaintenanceWriter>) -> Self {
         Self { maintenance }
     }
 }

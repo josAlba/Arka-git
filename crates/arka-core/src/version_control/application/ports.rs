@@ -466,11 +466,32 @@ pub trait IntegrationGateway: Send + Sync {
     async fn operation_context(&self, repo: &str) -> AppResult<OperationContext>;
 }
 
-/// F-17.1–F-17.4: almacén de objetos, salud, fsck y mantenimiento programado.
+/// F-17.1–F-17.4: lecturas del almacén de objetos, salud, fsck y mantenimiento programado.
+///
+/// Separado de [`RepositoryMaintenanceWriter`] (ISP, auditoría #417): las queries solo
+/// reciben este puerto y no pueden podar, optimizar ni cambiar la programación.
 #[async_trait]
-pub trait RepositoryMaintenance: Send + Sync {
+pub trait RepositoryMaintenanceReader: Send + Sync {
     /// Salida interpretada de `git count-objects -v`.
     async fn size(&self, repo: &str) -> AppResult<RepositorySize>;
+    /// F-17.2: remotos configurados (`git remote`).
+    async fn remotes(&self, repo: &str) -> AppResult<Vec<String>>;
+    /// F-17.2: ramas que `git remote prune` eliminaría, sin tocar ninguna referencia.
+    async fn stale_remote_branches(&self, repo: &str) -> AppResult<Vec<StaleRemoteBranch>>;
+    /// F-17.3: `git fsck` interpretado; los hallazgos no se convierten en error de dominio.
+    async fn fsck(
+        &self,
+        repo: &str,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<FsckReport>;
+    /// F-17.4: si git soporta `maintenance`, si el repo está registrado y sus tareas.
+    async fn maintenance_status(&self, repo: &str) -> AppResult<MaintenanceStatus>;
+}
+
+/// F-17.1–F-17.4: operaciones que modifican el almacén, los remotos o la programación.
+#[async_trait]
+pub trait RepositoryMaintenanceWriter: Send + Sync {
     /// `git gc --prune=now` (con `--aggressive` si se pide), reportando progreso.
     async fn optimize(
         &self,
@@ -479,11 +500,6 @@ pub trait RepositoryMaintenance: Send + Sync {
         progress: Option<Progress>,
         cancel: Option<CancelToken>,
     ) -> AppResult<()>;
-
-    /// F-17.2: remotos configurados (`git remote`).
-    async fn remotes(&self, repo: &str) -> AppResult<Vec<String>>;
-    /// F-17.2: ramas que `git remote prune` eliminaría, sin tocar ninguna referencia.
-    async fn stale_remote_branches(&self, repo: &str) -> AppResult<Vec<StaleRemoteBranch>>;
     /// F-17.2: `git remote prune <remoto>` con progreso y cancelación.
     async fn prune_remote(
         &self,
@@ -492,17 +508,6 @@ pub trait RepositoryMaintenance: Send + Sync {
         progress: Option<Progress>,
         cancel: Option<CancelToken>,
     ) -> AppResult<()>;
-
-    /// F-17.3: `git fsck` interpretado; los hallazgos no se convierten en error de dominio.
-    async fn fsck(
-        &self,
-        repo: &str,
-        progress: Option<Progress>,
-        cancel: Option<CancelToken>,
-    ) -> AppResult<FsckReport>;
-
-    /// F-17.4: si git soporta `maintenance`, si el repo está registrado y sus tareas.
-    async fn maintenance_status(&self, repo: &str) -> AppResult<MaintenanceStatus>;
     /// F-17.4: `git maintenance run` una vez, con progreso y cancelación.
     async fn maintenance_run(
         &self,

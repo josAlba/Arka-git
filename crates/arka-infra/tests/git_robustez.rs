@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 #[cfg(unix)]
 use std::time::{Duration, Instant};
 
-use arka_core::version_control::application::ports::RepositoryMaintenance;
+use arka_core::version_control::application::ports::RepositoryMaintenanceWriter;
 #[cfg(unix)]
 use arka_infra::GitTimeouts;
 use arka_infra::{GitRepositoryMaintenance, GitRunner};

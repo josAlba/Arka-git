@@ -14,7 +14,7 @@ use arka_core::identity::application::ports::{GitIdentity, IdentityConfigGateway
 use arka_core::shared::Ctx;
 use arka_core::version_control::application::ports::{
     BranchGateway, CommitHistoryReader, PatchApplication, PatchGateway, RemoteGateway,
-    RepositoryMaintenance, WorkingTreeGateway, WorktreeGateway,
+    RepositoryMaintenanceReader, RepositoryMaintenanceWriter, WorkingTreeGateway, WorktreeGateway,
 };
 use arka_core::version_control::domain::{
     HunkSelection, PatchDirection, WorktreePathState, build_selection_patch, parse_file_diff,
