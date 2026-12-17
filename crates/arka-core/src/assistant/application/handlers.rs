@@ -1798,9 +1798,15 @@ impl Handler<ResolveAllConflicts> for ResolveAllConflictsHandler {
         let files = self.source.conflicted_files(&p.repo).await?;
         let mut out = Vec::with_capacity(files.len());
         for path in files {
+            // Auditoría #414: cancelar detiene el recorrido; no se reporta como fallo por fichero.
+            if ctx.is_cancelled() {
+                return fail("ai.cancelled", "Resolución de conflictos cancelada");
+            }
             match self.file_suggestion(&p.repo, &path, ctx).await {
                 Ok(item) => out.push(item),
-                Err(e) if e.code == "ai.not-configured" => return Err(e),
+                Err(e) if matches!(e.code.as_str(), "ai.not-configured" | "ai.cancelled") => {
+                    return Err(e);
+                }
                 Err(e) => out.push(ConflictFileSuggestionDto {
                     path,
                     confidence: Some(ConflictConfidenceDto::Low),
@@ -4264,6 +4270,33 @@ mod tests {
         assert_eq!(
             *source.calls.lock().unwrap(),
             ["/r:a.txt:None", "/r:b.txt:None"]
+        );
+    }
+
+    #[test]
+    fn audit_9_resolver_todo_se_detiene_al_cancelar_y_propaga_la_cancelacion() {
+        let s = setup_with(
+            FakeAi::new(Ok("resuelto\n---EXPLANATION---\nok".into())),
+            FakeSource::default(),
+        );
+        s.configure("m", Some(KEY), true).unwrap();
+        let source = conflict_source();
+        source
+            .conflicted
+            .lock()
+            .unwrap()
+            .extend(["a.txt".into(), "b.txt".into()]);
+        let handler = ResolveAllConflictsHandler::new(
+            Completion::new(s.store.clone(), s.secrets.clone(), s.registry.clone()),
+            source.clone(),
+        );
+        let ctx = Ctx::default();
+        ctx.cancel();
+        let e = run_with(&handler, ResolveAllConflicts { repo: "/r".into() }, &ctx).unwrap_err();
+        assert_eq!(e.code, "ai.cancelled");
+        assert!(
+            source.calls.lock().unwrap().is_empty(),
+            "no debe pedir el contexto de ningún fichero tras cancelar"
         );
     }
 }
