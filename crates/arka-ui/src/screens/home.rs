@@ -516,7 +516,9 @@ fn RepoRow(repo: RecentRepositoryDto, index: usize, data: HomeData) -> impl Into
                             menu_open.set(false);
                             let path = path.get_value();
                             spawn(async move {
-                                let _ = call(RemoveRecent { path }).await;
+                                if let Err(e) = call(RemoveRecent { path }).await {
+                                    store.report(&e, &t("projects.remove_failed"));
+                                }
                                 data.recents.reload();
                             });
                         }>

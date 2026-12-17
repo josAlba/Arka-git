@@ -731,6 +731,11 @@ pub const DICT: &[Entry] = &[
         "No se pudo abrir la carpeta",
         "Could not open the folder"
     ),
+    entry!(
+        "projects.remove_failed",
+        "No se pudo quitar de recientes",
+        "Could not remove from recents"
+    ),
     entry!("projects.group_name", "Nombre del grupo", "Group name"),
     entry!(
         "projects.group_name_placeholder",
