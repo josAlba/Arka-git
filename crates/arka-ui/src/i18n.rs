@@ -8237,6 +8237,11 @@ pub const DICT: &[Entry] = &[
         "Could not save the key"
     ),
     entry!(
+        "wizard.ai_models_failed",
+        "No se pudo cargar la lista de modelos; escribe el identificador a mano",
+        "Could not load the model list; type the identifier manually"
+    ),
+    entry!(
         "wizard.ai_connection_ok",
         "Conexión correcta en {ms} ms",
         "Connection successful in {ms} ms"
