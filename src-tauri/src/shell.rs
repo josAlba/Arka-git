@@ -7,6 +7,7 @@ use arka_contract::{
 };
 use arka_core::shared::{AppResult, Ctx, DocumentStore, DomainError, Handler};
 use arka_core::version_control::application::{BlobGateway, validated_side};
+use arka_core::version_control::domain::blob::opens_as_program;
 use async_trait::async_trait;
 use std::sync::Arc;
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
@@ -171,6 +172,15 @@ impl<R: Runtime> Handler<OpenBlob> for OpenBlobHandler<R> {
     async fn handle(&self, msg: OpenBlob, _ctx: &Ctx) -> AppResult<()> {
         let (path, side) = validated_side(&msg.path, &msg.side)?;
         let file = self.blobs.materialize(&msg.repo, path, &side).await?;
+        // Auditoría #413: un ejecutable (o instalador, script, acceso directo…) no se abre: se
+        // muestra en su carpeta para que la persona decida.
+        if opens_as_program(&file) {
+            return self
+                .app
+                .opener()
+                .reveal_item_in_dir(&file)
+                .map_err(|e| DomainError::new("shell.reveal", e.to_string()));
+        }
         self.app
             .opener()
             .open_path(file, None::<&str>)

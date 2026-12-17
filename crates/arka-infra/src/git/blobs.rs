@@ -4,7 +4,8 @@
 //! devuelve tal cual); el árbol de trabajo, del disco. La clasificación (imagen, binario, LFS) y
 //! el límite de tamaño se deciden en `arka-core` (`version_control::domain::blob`).
 
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 use arka_contract::BlobSideDto;
@@ -29,7 +30,7 @@ impl GitBlobs {
     pub fn new(git: GitRunner) -> Self {
         Self {
             git,
-            temp_dir: std::env::temp_dir().join("arka-git-blobs"),
+            temp_dir: default_temp_dir(),
         }
     }
 
@@ -168,16 +169,82 @@ impl BlobGateway for GitBlobs {
             return fail("blob.missing", format!("No existe {path} en esa versión"));
         };
         let bytes = self.read(repo, path, side).await?;
-        let write_err = |e: std::io::Error| {
-            DomainError::new("blob.write", format!("No se pudo copiar {path}: {e}"))
-        };
-        tokio::fs::create_dir_all(&self.temp_dir)
+        let dir = self.temp_dir.clone();
+        let name = blob_temp_name(path, &stat.oid);
+        let written = tokio::task::spawn_blocking(move || write_private(&dir, &name, &bytes))
             .await
-            .map_err(write_err)?;
-        let target = self.temp_dir.join(blob_temp_name(path, &stat.oid));
-        tokio::fs::write(&target, bytes).await.map_err(write_err)?;
+            .map_err(std::io::Error::other)
+            .and_then(|r| r);
+        let target = written.map_err(|e| {
+            DomainError::new("blob.write", format!("No se pudo copiar {path}: {e}"))
+        })?;
         Ok(target.to_string_lossy().into_owned())
     }
+}
+
+/// Auditoría #413: carpeta de temporales por usuario. En Unix `/tmp` es compartido, así que el
+/// nombre lleva el uid; en Windows el temporal ya es del usuario.
+fn default_temp_dir() -> PathBuf {
+    #[cfg(unix)]
+    let name = format!("arka-git-blobs-{}", nix::unistd::getuid());
+    #[cfg(not(unix))]
+    let name = "arka-git-blobs".to_string();
+    std::env::temp_dir().join(name)
+}
+
+/// Crea (o valida) `dir` como carpeta privada: en Unix, 0700, del usuario y no un enlace
+/// simbólico (alguien podría haberla creado antes en `/tmp` para leer o redirigir las copias).
+pub fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)?;
+        let meta = std::fs::symlink_metadata(dir)?;
+        if !meta.is_dir() {
+            return Err(std::io::Error::other(
+                "la carpeta de temporales no es una carpeta (¿enlace simbólico?)",
+            ));
+        }
+        if meta.uid() != nix::unistd::getuid().as_raw() {
+            return Err(std::io::Error::other(
+                "la carpeta de temporales pertenece a otro usuario",
+            ));
+        }
+        if meta.mode() & 0o077 != 0 {
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+        }
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::create_dir_all(dir)
+    }
+}
+
+/// Escribe `bytes` en `dir/name` de forma atómica: temporal nuevo (`create_new`, 0600) en la
+/// misma carpeta y `rename`, así nunca se escribe a través de un archivo o enlace preexistente.
+fn write_private(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
+    ensure_private_dir(dir)?;
+    let target = dir.join(name);
+    let tmp = dir.join(format!(".{}.tmp", uuid::Uuid::new_v4()));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let result = options
+        .open(&tmp)
+        .and_then(|mut file| file.write_all(bytes))
+        .and_then(|()| std::fs::rename(&tmp, &target));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result.map(|()| target)
 }
 
 #[cfg(test)]
