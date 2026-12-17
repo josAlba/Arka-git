@@ -554,6 +554,62 @@ pub fn blob_temp_name(path: &str, oid: &str) -> String {
     format!("{}-{name}", short_hash(oid))
 }
 
+/// Extensiones que el sistema ejecuta (o instala) en lugar de mostrarlas al abrirlas.
+const PROGRAM_EXTENSIONS: &[&str] = &[
+    "exe",
+    "bat",
+    "cmd",
+    "com",
+    "msi",
+    "msp",
+    "scr",
+    "pif",
+    "cpl",
+    "ps1",
+    "psm1",
+    "vbs",
+    "vbe",
+    "js",
+    "jse",
+    "wsf",
+    "wsh",
+    "hta",
+    "reg",
+    "inf",
+    "lnk",
+    "url",
+    "py",
+    "pyw",
+    "sh",
+    "bash",
+    "zsh",
+    "csh",
+    "command",
+    "tool",
+    "app",
+    "workflow",
+    "scpt",
+    "applescript",
+    "desktop",
+    "jar",
+    "appimage",
+    "run",
+    "deb",
+    "rpm",
+    "pkg",
+    "mpkg",
+    "dmg",
+];
+
+/// Auditoría #413: ¿abrir `path` con la aplicación predeterminada lo ejecutaría? En ese caso se
+/// muestra en su carpeta en lugar de abrirlo.
+pub fn opens_as_program(path: &str) -> bool {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or("");
+    name.rsplit_once('.').is_some_and(|(stem, ext)| {
+        !stem.is_empty() && PROGRAM_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -860,5 +916,45 @@ mod tests {
         );
         assert_eq!(blob_temp_name("..", "abc"), "abc-blob");
         assert_eq!(blob_temp_name("dir/.env", "1234567"), "1234567-env");
+    }
+
+    #[test]
+    fn audit_413_los_ejecutables_no_se_abren_con_la_aplicacion_del_sistema() {
+        for exe in [
+            "setup.exe",
+            "dir/run.BAT",
+            "x.cmd",
+            "x.com",
+            "x.msi",
+            "x.ps1",
+            "x.sh",
+            "x.command",
+            "Tool.app",
+            "x.desktop",
+            "x.jar",
+            "x.scpt",
+            "x.vbs",
+            "x.AppImage",
+            "x.deb",
+            "x.rpm",
+            "x.pkg",
+            "x.dmg",
+            "x.lnk",
+            "x.url",
+            "x.js",
+            "x.hta",
+        ] {
+            assert!(opens_as_program(exe), "{exe}");
+        }
+        for doc in [
+            "logo.png",
+            "a.pdf",
+            "notes.txt",
+            "Makefile",
+            "x.sh.png",
+            "dir.exe/a.png",
+        ] {
+            assert!(!opens_as_program(doc), "{doc}");
+        }
     }
 }

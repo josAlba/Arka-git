@@ -19,7 +19,7 @@ pub struct OpenAiCompatibleProvider {
     label: &'static str,
     base_url: String,
     headers: Vec<(&'static str, &'static str)>,
-    client: reqwest::Client,
+    client: AppResult<reqwest::Client>,
 }
 
 pub(crate) fn role(r: ChatRole) -> &'static str {
@@ -69,15 +69,14 @@ impl OpenAiCompatibleProvider {
         method: reqwest::Method,
         path: &str,
         api_key: &str,
-    ) -> reqwest::RequestBuilder {
-        let mut r = self
-            .client
+    ) -> AppResult<reqwest::RequestBuilder> {
+        let mut r = crate::http::require(&self.client)?
             .request(method, format!("{}{path}", self.base_url))
             .bearer_auth(api_key);
         for (k, v) in &self.headers {
             r = r.header(*k, *v);
         }
-        r
+        Ok(r)
     }
 
     /// Cuerpo de Chat Completions con streaming. OpenRouter documenta `max_tokens`; OpenAI lo sustituyó por
@@ -287,7 +286,7 @@ impl AiCompletionPort for OpenAiCompatibleProvider {
         ctx: &Ctx,
     ) -> AppResult<Completed> {
         let http = self
-            .request(reqwest::Method::POST, "/chat/completions", api_key)
+            .request(reqwest::Method::POST, "/chat/completions", api_key)?
             .header("accept", "text/event-stream")
             .json(&self.body(&req));
         let resp = send(ctx, http, self.label).await?;
@@ -319,7 +318,7 @@ impl AiCompletionPort for OpenAiCompatibleProvider {
         let ctx = Ctx::default();
         let resp = send(
             &ctx,
-            self.request(reqwest::Method::GET, "/models", api_key),
+            self.request(reqwest::Method::GET, "/models", api_key)?,
             self.label,
         )
         .await?;

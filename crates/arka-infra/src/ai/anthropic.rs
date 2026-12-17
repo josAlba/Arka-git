@@ -29,7 +29,7 @@ pub const FALLBACK_BETA: &str = "server-side-fallback-2026-07-01";
 #[derive(Clone)]
 pub struct AnthropicProvider {
     base_url: String,
-    client: reqwest::Client,
+    client: AppResult<reqwest::Client>,
 }
 
 impl Default for AnthropicProvider {
@@ -57,11 +57,11 @@ impl AnthropicProvider {
         method: reqwest::Method,
         path: &str,
         api_key: &str,
-    ) -> reqwest::RequestBuilder {
-        self.client
+    ) -> AppResult<reqwest::RequestBuilder> {
+        Ok(crate::http::require(&self.client)?
             .request(method, format!("{}{path}", self.base_url))
             .header("x-api-key", api_key)
-            .header("anthropic-version", ANTHROPIC_VERSION)
+            .header("anthropic-version", ANTHROPIC_VERSION))
     }
 
     pub fn uses_fallback(model: &str) -> bool {
@@ -126,7 +126,7 @@ impl AiCompletionPort for AnthropicProvider {
         ctx: &Ctx,
     ) -> AppResult<Completed> {
         let mut http = self
-            .request(reqwest::Method::POST, "/v1/messages", api_key)
+            .request(reqwest::Method::POST, "/v1/messages", api_key)?
             .header("content-type", "application/json")
             .header("accept", "text/event-stream");
         if Self::uses_fallback(&req.model) {
@@ -217,7 +217,7 @@ impl AiCompletionPort for AnthropicProvider {
             };
             let resp = send(
                 &ctx,
-                self.request(reqwest::Method::GET, &path, api_key),
+                self.request(reqwest::Method::GET, &path, api_key)?,
                 LABEL,
             )
             .await?;
