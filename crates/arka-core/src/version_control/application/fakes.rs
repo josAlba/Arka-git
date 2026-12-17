@@ -1680,11 +1680,19 @@ pub struct FakeCompare {
     /// F-33.7: commits que «no existen» en local (`file_diff` falla).
     pub missing: Vec<String>,
     pub calls: Mutex<Vec<String>>,
+    /// `file_diff` en curso y el máximo simultáneo observado (para comprobar el paralelismo).
+    pub diffs_in_flight: std::sync::atomic::AtomicUsize,
+    pub max_diffs_in_flight: std::sync::atomic::AtomicUsize,
 }
 
 impl FakeCompare {
     pub fn calls(&self) -> Vec<String> {
         self.calls.lock().unwrap().clone()
+    }
+
+    pub fn max_diffs_in_flight(&self) -> usize {
+        self.max_diffs_in_flight
+            .load(std::sync::atomic::Ordering::SeqCst)
     }
 
     fn record(&self, call: String) {
@@ -1732,6 +1740,22 @@ impl super::ports::RefCompareGateway for FakeCompare {
         Ok(self.base_paths.clone())
     }
     async fn file_diff(&self, _repo: &str, from: &str, to: &str, path: &str) -> AppResult<String> {
+        use std::sync::atomic::Ordering::SeqCst;
+        let now = self.diffs_in_flight.fetch_add(1, SeqCst) + 1;
+        self.max_diffs_in_flight.fetch_max(now, SeqCst);
+        // Cede una vez el control, como haría un proceso git real.
+        let mut yielded = false;
+        std::future::poll_fn(|cx| {
+            if yielded {
+                std::task::Poll::Ready(())
+            } else {
+                yielded = true;
+                cx.waker().wake_by_ref();
+                std::task::Poll::Pending
+            }
+        })
+        .await;
+        self.diffs_in_flight.fetch_sub(1, SeqCst);
         let key = format!("{from}..{to}:{path}");
         self.record(format!("diff:{key}"));
         if self.missing.iter().any(|m| m == from || m == to) {
