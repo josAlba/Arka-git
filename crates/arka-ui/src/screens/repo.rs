@@ -50,7 +50,9 @@ use crate::components::audit_panel::AuditPanel;
 use crate::components::highlight::Highlighted;
 use crate::components::split_tool::SplitTool;
 use crate::components::terminal_panel::TerminalPanel;
-use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Splitter, Toggle, Wizard};
+use crate::components::ui::{
+    Callout, CommandPreview, ConfirmDanger, Dialog, Field, Splitter, Toggle, Wizard,
+};
 use crate::components::view_tabs::ViewTabs;
 use crate::fetch_changes::{fetch_brought_changes, refs_changed};
 use crate::format::{basename, format_bytes, volume_for_path, worktree_color};
@@ -1715,6 +1717,8 @@ fn OperationBanner(
     let store = Store::get();
     let base = StoredValue::new(request_repo);
     let busy = RwSignal::new(false);
+    // A7 (#412): «Abortar» (1) y «Saltar» (2) descartan trabajo: se confirman con un resumen.
+    let pending = RwSignal::new(None::<u8>);
 
     let run = Callback::new(move |action: u8| {
         busy.set(true);
@@ -1736,7 +1740,8 @@ fn OperationBanner(
                 Err(e) => store.report(&e, &t("repo.operation_failed")),
             }
             busy.try_set(false);
-            on_done.run(());
+            pending.try_set(None);
+            on_done.try_run(());
         });
     });
 
@@ -1745,6 +1750,7 @@ fn OperationBanner(
         let op = s.operation?;
         let name = operation_name(op);
         let conflicts = s.conflicted.clone();
+        let confirm_files: Vec<String> = conflicts.iter().map(|f| f.path.clone()).collect();
         let count = conflicts.len();
         let can_skip = matches!(op, RepoOperation::Rebase | RepoOperation::Am);
         Some(view! {
@@ -1787,7 +1793,7 @@ fn OperationBanner(
                     <button
                         class="btn danger sm"
                         disabled=move || busy.get()
-                        on:click=move |_| run.run(1)
+                        on:click=move |_| pending.set(Some(1))
                         title=move || t("repo.conflicts_abort_hint")
                     >
                         {move || t("repo.conflicts_abort")}
@@ -1796,7 +1802,7 @@ fn OperationBanner(
                         <button
                             class="btn sm"
                             disabled=move || busy.get()
-                            on:click=move |_| run.run(2)
+                            on:click=move |_| pending.set(Some(2))
                             title=move || t("repo.conflicts_skip_hint")
                         >
                             {move || t("repo.conflicts_skip")}
@@ -1818,6 +1824,36 @@ fn OperationBanner(
                         t("repo.conflicts_done")
                     }}
                 </div>
+                {move || {
+                    let action = pending.get()?;
+                    let skip = action == 2;
+                    let args = &[("name", name.to_string())];
+                    let files = confirm_files
+                        .iter()
+                        .map(|f| view! { <li>{f.clone()}</li> })
+                        .collect_view();
+                    Some(view! {
+                        <ConfirmDanger
+                            title=if skip {
+                                tf("repo.op_skip_confirm_title", args)
+                            } else {
+                                tf("repo.op_abort_confirm_title", args)
+                            }
+                            warning=if skip {
+                                tf("repo.op_skip_confirm_warning", args)
+                            } else {
+                                tf("repo.op_abort_confirm_warning", args)
+                            }
+                            confirm_label=if skip { t("repo.conflicts_skip") } else { t("repo.conflicts_abort") }
+                            command=format!("git {name} {}", if skip { "--skip" } else { "--abort" })
+                            busy=busy
+                            on_cancel=move |()| pending.set(None)
+                            on_confirm=move |()| run.run(action)
+                        >
+                            <ul class="summary-list mono text-sm">{files}</ul>
+                        </ConfirmDanger>
+                    })
+                }}
             </div>
         })
     }

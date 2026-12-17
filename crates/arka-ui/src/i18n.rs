@@ -1131,6 +1131,26 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("repo.conflicts_skip", "Saltar", "Skip"),
     entry!(
+        "repo.op_abort_confirm_title",
+        "¿Abortar el {name}?",
+        "Abort the {name}?"
+    ),
+    entry!(
+        "repo.op_abort_confirm_warning",
+        "Se descartan los cambios y las resoluciones de conflicto del {name} y la rama vuelve al estado de antes de empezar.",
+        "The {name} changes and conflict resolutions are discarded and the branch goes back to how it was before it started."
+    ),
+    entry!(
+        "repo.op_skip_confirm_title",
+        "¿Saltar el commit actual del {name}?",
+        "Skip the current {name} commit?"
+    ),
+    entry!(
+        "repo.op_skip_confirm_warning",
+        "El commit actual no se aplicará y se pierden las resoluciones de conflicto que tenga. El resto del {name} continúa.",
+        "The current commit will not be applied and its conflict resolutions are lost. The rest of the {name} continues."
+    ),
+    entry!(
         "repo.conflicts_skip_hint",
         "Saltar el commit actual del rebase",
         "Skip the current rebase commit"
