@@ -126,7 +126,11 @@ impl Handler<ConnectForge> for ConnectForgeHandler {
             })
             .await?;
         let id = domain::account_id(forge, &host, &user.login);
-        self.secrets.set(&domain::secret_key(&id), token).await?;
+        let key = domain::secret_key(&id);
+        // #415: si la cuenta no llega a guardarse, el llavero vuelve a como estaba (sin un
+        // token huérfano nuevo ni perder el de una cuenta que ya existía).
+        let previous = self.secrets.get(&key).await?;
+        self.secrets.set(&key, token).await?;
         let account = ForgeAccount {
             id: id.clone(),
             forge,
@@ -137,13 +141,21 @@ impl Handler<ConnectForge> for ConnectForgeHandler {
             auth_user,
         };
         let saved = account.clone();
-        self.store
+        let stored = self
+            .store
             .modify(|accounts| {
                 accounts.retain(|a| a.id != id);
                 accounts.push(saved);
                 Ok(())
             })
-            .await?;
+            .await;
+        if let Err(e) = stored {
+            let _ = match previous {
+                Some(old) => self.secrets.set(&key, &old).await,
+                None => self.secrets.delete(&key).await,
+            };
+            return Err(e);
+        }
         Ok(account.into())
     }
 }
@@ -318,6 +330,54 @@ mod tests {
         assert!(!serde_json::to_string(&stored).unwrap().contains("tok-123"));
         let listed = run(&ForgeAccountsHandler::new(s.store.clone()), ForgeAccounts).unwrap();
         assert_eq!(listed, vec![dto]);
+    }
+
+    /// Almacén de cuentas que no puede escribir (disco lleno, permisos…).
+    struct ReadOnlyAccounts;
+
+    #[async_trait]
+    impl DocumentStore<Vec<ForgeAccount>> for ReadOnlyAccounts {
+        async fn load(&self) -> AppResult<Vec<ForgeAccount>> {
+            Ok(Vec::new())
+        }
+        async fn save(&self, _value: &Vec<ForgeAccount>) -> AppResult<()> {
+            fail("store.write-failed", "disco lleno")
+        }
+        async fn update<'f>(
+            &self,
+            _f: Box<dyn for<'a> FnOnce(&'a mut Vec<ForgeAccount>) -> AppResult<()> + Send + 'f>,
+        ) -> AppResult<Vec<ForgeAccount>> {
+            fail("store.write-failed", "disco lleno")
+        }
+    }
+
+    /// #415 (auditoría, hallazgo 13): si la cuenta no se guarda, el token no queda huérfano en
+    /// el llavero; y si ya había uno (reconexión), se conserva.
+    #[test]
+    fn audit_415_si_no_se_guarda_la_cuenta_el_llavero_vuelve_a_como_estaba() {
+        let secrets = Arc::new(MemorySecrets::default());
+        let handler = ConnectForgeHandler::new(
+            Arc::new(ReadOnlyAccounts),
+            secrets.clone(),
+            Arc::new(FakeForgeApi::with_user("ana")),
+        );
+        let msg = || ConnectForge {
+            kind: ForgeKind::Gitlab,
+            host: None,
+            auth_user: None,
+            token: "tok-nuevo".into(),
+        };
+        let err = run(&handler, msg()).unwrap_err();
+        assert_eq!(err.code, "store.write-failed");
+        assert!(
+            secrets.data.lock().unwrap().is_empty(),
+            "sin token huérfano"
+        );
+
+        let key = "forge.gitlab:gitlab.com:ana.token";
+        block_on(secrets.set(key, "tok-viejo")).unwrap();
+        assert!(run(&handler, msg()).is_err());
+        assert_eq!(secrets.value(key).as_deref(), Some("tok-viejo"));
     }
 
     #[test]
