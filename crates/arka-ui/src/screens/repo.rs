@@ -2259,8 +2259,10 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             }
         }
     };
-    let status_signal = Signal::derive(move || status.data.get());
-    let branches_signal = Signal::derive(move || branches.data.get());
+    // A8 (#412): `Memo` para que un refresco con el mismo estado no despierte a los efectos
+    // (que vaciaban la selección de hunks y las resoluciones de conflicto) ni clone los DTO.
+    let status_signal = Memo::new(move |_| status.data.get());
+    let branches_signal = Memo::new(move |_| branches.data.get());
 
     view! {
         <div
