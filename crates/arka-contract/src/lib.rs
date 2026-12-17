@@ -4900,16 +4900,12 @@ pub struct RemoveProviderKey {
 }
 message!(RemoveProviderKey, "assistant.removeKey", Command, ());
 
+/// F-12.1: prueba la conexión con el proveedor. No cambia estado: es una Query (auditoría #414).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TestConnection {
     pub kind: AiProviderKind,
 }
-message!(
-    TestConnection,
-    "assistant.testConnection",
-    Command,
-    LatencyDto
-);
+message!(TestConnection, "assistant.testConnection", Query, LatencyDto);
 
 // ───────────────────────────── Integraciones (F-23) ─────────────────────────────
 
@@ -10336,5 +10332,13 @@ mod tests {
         assert!(json.contains(r#""topicKey":"a/b""#));
         assert!(json.contains(r#""revisionCount":2"#));
         assert_eq!(EngramStart::KIND, MessageKind::Command);
+    }
+
+    /// Auditoría #414: probar la conexión no cambia estado, así que es una Query
+    /// (como `TestSshConnection`).
+    #[test]
+    fn audit_2_probar_la_conexion_de_ia_es_una_query() {
+        assert_eq!(TestConnection::KIND, MessageKind::Query);
+        assert_eq!(TestConnection::TYPE, "assistant.testConnection");
     }
 }
