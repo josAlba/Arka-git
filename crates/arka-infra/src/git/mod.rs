@@ -6,6 +6,7 @@ pub mod blobs;
 pub mod compare;
 pub mod config_editor;
 pub mod conflict;
+pub mod credential_hosts;
 pub mod hooks;
 pub mod identity;
 pub mod ignore;

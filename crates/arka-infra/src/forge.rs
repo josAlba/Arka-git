@@ -21,19 +21,21 @@ use serde_json::Value;
 const PER_PAGE: &str = "100";
 const SEARCH_PAGE: &str = "30";
 
-fn client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(15))
-        .timeout(Duration::from_secs(45))
-        .user_agent(concat!("ArkaGit/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .unwrap_or_default()
+/// A4: sin redirecciones a otro origen (`PRIVATE-TOKEN` las sobreviviría) y siempre con límites.
+fn client() -> AppResult<reqwest::Client> {
+    crate::http::build_client(
+        |b| {
+            b.connect_timeout(Duration::from_secs(15))
+                .timeout(Duration::from_secs(45))
+        },
+        Duration::from_secs(45),
+    )
 }
 
 /// Cliente HTTP de las forjas. `with_base` permite apuntar a un servidor local en tests.
 #[derive(Clone)]
 pub struct HttpForgeApi {
-    client: reqwest::Client,
+    client: AppResult<reqwest::Client>,
     base_override: Option<String>,
 }
 
@@ -75,7 +77,7 @@ impl HttpForgeApi {
         let url = reqwest::Url::parse_with_params(&raw, params).map_err(|_| {
             DomainError::new("forge.invalid-host", format!("URL de API no válida: {raw}"))
         })?;
-        let req = self.client.get(url);
+        let req = crate::http::require(&self.client)?.get(url);
         Ok(match auth.forge {
             Forge::GitHub => req
                 .bearer_auth(auth.token)

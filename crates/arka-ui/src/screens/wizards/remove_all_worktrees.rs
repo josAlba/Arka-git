@@ -75,7 +75,7 @@ pub fn RemoveAllWorktreesWizard(
             });
             let result = fut.await;
             // Si el worktree activo se ha borrado, se vuelve al principal (como en F-16.3).
-            let active = store.repo(&repo).worktree.get_untracked();
+            let active = store.repo(&repo).worktree.try_get_untracked().flatten();
             let gone = match call(VcWorktrees { repo: repo.clone() }).await {
                 Ok(remaining) => active_was_removed(active.as_deref(), &remaining),
                 Err(_) => result.is_ok() && active.as_ref().is_some_and(|a| targets.contains(a)),
@@ -86,13 +86,13 @@ pub fn RemoveAllWorktreesWizard(
             match result {
                 Ok(()) => {
                     store.success(t("health.remove_all_done"), None);
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => {
                     error.try_set(Some(e.message.clone()));
                     store.report(&e, &t("health.remove_all_failed"));
-                    on_done.run(());
+                    on_done.try_run(());
                     finished.try_set(true);
                 }
             }

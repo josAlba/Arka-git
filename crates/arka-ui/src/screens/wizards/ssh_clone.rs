@@ -126,8 +126,8 @@ pub fn SshCloneWizard(
                     status.try_set(Status::Done);
                     percent.try_set(100);
                     store.success(t("ssh.clone_done"), Some(r.path.clone()));
-                    on_done.run((connection_id, r.path));
-                    on_close.run(());
+                    on_done.try_run((connection_id, r.path));
+                    on_close.try_run(());
                 }
                 Err(e) => {
                     status.try_set(Status::Error);

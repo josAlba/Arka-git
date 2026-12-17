@@ -223,3 +223,45 @@ async fn f_37_copia_una_revision_a_un_temporal_para_abrirla() {
             .is_err()
     );
 }
+
+/// Auditoría #413: los temporales van a una carpeta privada (0700, del usuario) y se reescriben de
+/// forma atómica; una carpeta que es un enlace simbólico (ataque en `/tmp`) se rechaza.
+#[cfg(unix)]
+#[tokio::test]
+async fn audit_413_los_temporales_van_a_una_carpeta_privada() {
+    use std::os::unix::fs::PermissionsExt;
+    let sb = Sandbox::new().await;
+    sb.commit("img/logo.png", &png(3, 2), "inicial").await;
+
+    // Una carpeta previa con permisos abiertos se cierra.
+    std::fs::create_dir(&sb.temp).unwrap();
+    std::fs::set_permissions(&sb.temp, std::fs::Permissions::from_mode(0o777)).unwrap();
+    let path = sb
+        .blobs()
+        .materialize(&sb.root(), "img/logo.png", &rev("HEAD"))
+        .await
+        .expect("materialize");
+    let mode = std::fs::metadata(&sb.temp).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700, "{mode:o}");
+    let file_mode = std::fs::metadata(&path).unwrap().permissions().mode();
+    assert_eq!(file_mode & 0o077, 0, "{file_mode:o}");
+    // Abrir otra vez la misma revisión reescribe el archivo sin fallar ni dejar restos.
+    sb.blobs()
+        .materialize(&sb.root(), "img/logo.png", &rev("HEAD"))
+        .await
+        .expect("otra vez");
+    assert_eq!(std::fs::read_dir(&sb.temp).unwrap().count(), 1);
+
+    // Un enlace simbólico en lugar de la carpeta se rechaza.
+    let elsewhere = sb.dir.join("otro");
+    std::fs::create_dir(&elsewhere).unwrap();
+    let link = sb.dir.join("enlace");
+    std::os::unix::fs::symlink(&elsewhere, &link).unwrap();
+    let err = GitBlobs::new(sb.git.clone())
+        .with_temp_dir(&link)
+        .materialize(&sb.root(), "img/logo.png", &rev("HEAD"))
+        .await
+        .expect_err("symlink");
+    assert_eq!(err.code, "blob.write");
+    assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 0);
+}

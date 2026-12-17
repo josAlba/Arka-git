@@ -54,8 +54,10 @@ fn WorktreeColorPicker(
                 Ok(()) => {
                     current.try_set(color);
                     open.try_set(false);
-                    on_picked.run(path.get_value());
-                    on_changed.run(());
+                    if let Some(path) = path.try_get_value() {
+                        on_picked.try_run(path);
+                    }
+                    on_changed.try_run(());
                 }
                 Err(e) => store.report(&e, &t("worktrees.color_failed")),
             }
@@ -222,7 +224,9 @@ pub fn WorktreeBar(
             let result = call(EnsureWorktreeColors { repo }).await;
             ensuring.set_value(false);
             match result {
-                Ok(()) => on_changed.run(()),
+                Ok(()) => {
+                    on_changed.try_run(());
+                }
                 Err(e) => store.report(&e, &t("worktrees.colors_failed")),
             }
         });
@@ -754,9 +758,11 @@ fn CreateWorktreeWizard(
             })
             .await
             {
-                if !path_touched.get_untracked()
+                if path_touched.try_get_untracked() == Some(false)
                     && !v.suggested_path.is_empty()
-                    && path.get_untracked() != v.suggested_path
+                    && path
+                        .try_get_untracked()
+                        .is_some_and(|p| p != v.suggested_path)
                 {
                     path.set(v.suggested_path.clone());
                 }
@@ -846,8 +852,8 @@ fn CreateWorktreeWizard(
                         tf("worktrees.created", &[("name", branch_name.clone())]),
                         Some(created.clone()),
                     );
-                    on_done.run(created);
-                    on_close.run(());
+                    on_done.try_run(created);
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("worktrees.create_failed")),
             }
@@ -1572,7 +1578,7 @@ fn LockWorktreeDialog(
                 call(LockWorktree {
                     repo,
                     path: path.clone(),
-                    reason: Some(reason.get_untracked()).filter(|r| !r.trim().is_empty()),
+                    reason: reason.try_get_untracked().filter(|r| !r.trim().is_empty()),
                 })
                 .await
             };
@@ -1586,8 +1592,8 @@ fn LockWorktreeDialog(
                         },
                         Some(path),
                     );
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("worktrees.lock_failed")),
             }
@@ -1692,8 +1698,8 @@ fn PruneWorktreesDialog(
             {
                 Ok(()) => {
                     store.success(t("worktrees.pruned"), None);
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("worktrees.prune_failed")),
             }

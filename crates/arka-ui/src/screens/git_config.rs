@@ -101,7 +101,7 @@ pub(crate) fn GitConfigSection() -> impl IntoView {
                 Ok(()) => {
                     store.success(t("git_config.saved"), Some(key));
                     if let Some(after) = after {
-                        after.run(());
+                        after.try_run(());
                     }
                     reload();
                 }
@@ -633,7 +633,7 @@ fn AddKeyDialog(
             match call(msg).await {
                 Ok(()) => {
                     store.success(t("git_config.added"), Some(name));
-                    on_done.run(());
+                    on_done.try_run(());
                 }
                 Err(e) => store.report(&e, &t("git_config.save_failed")),
             }
@@ -715,8 +715,8 @@ fn DeleteKeyWizard(
         spawn(async move {
             match call(msg).await {
                 Ok(()) => {
-                    store.success(t("git_config.deleted"), Some(key.get_value()));
-                    on_done.run(());
+                    store.success(t("git_config.deleted"), key.try_get_value());
+                    on_done.try_run(());
                 }
                 Err(e) => store.report(&e, &t("git_config.delete_failed")),
             }

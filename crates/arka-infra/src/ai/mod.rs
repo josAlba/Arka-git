@@ -18,14 +18,16 @@ pub use openai::{OPENAI_BASE_URL, OPENROUTER_BASE_URL, OpenAiCompatibleProvider}
 /// Cada cuánto se consulta `ctx.is_cancelled()` mientras se espera a la red.
 const CANCEL_POLL: Duration = Duration::from_millis(50);
 
-pub(crate) fn http_client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(15))
-        // entre fragmentos del stream; la respuesta completa puede tardar más
-        .read_timeout(Duration::from_secs(120))
-        .user_agent(concat!("ArkaGit/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .unwrap_or_default()
+/// A4: sin redirecciones a otro origen (`x-api-key` las sobreviviría) y siempre con límites.
+pub(crate) fn http_client() -> AppResult<reqwest::Client> {
+    crate::http::build_client(
+        |b| {
+            b.connect_timeout(Duration::from_secs(15))
+                // entre fragmentos del stream; la respuesta completa puede tardar más
+                .read_timeout(Duration::from_secs(120))
+        },
+        Duration::from_secs(600),
+    )
 }
 
 pub(crate) fn cancelled() -> DomainError {
