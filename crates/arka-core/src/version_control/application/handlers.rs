@@ -220,7 +220,7 @@ impl Handler<VcHistory> for HistoryQueryHandler {
             } else {
                 (
                     cache.take(&p.repo, filter.value()),
-                    cache.generation(&p.repo),
+                    cache.generation(&p.repo, filter.value()),
                 )
             }
         };
