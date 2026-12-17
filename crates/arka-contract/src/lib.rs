@@ -2693,10 +2693,15 @@ pub struct Revert {
 message!(Revert, "vc.revert", Command, OperationOutcomeDto);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Reset {
     pub repo: String,
     pub target: String,
     pub kind: ResetKindDto,
+    /// Auditoría #414 («lease»): HEAD que mostró la vista previa. Si HEAD cambió desde entonces,
+    /// el reset se rechaza en lugar de mover la rama a ciegas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_head: Option<String>,
 }
 message!(Reset, "vc.reset", Command, OperationOutcomeDto);
 
@@ -4905,7 +4910,12 @@ message!(RemoveProviderKey, "assistant.removeKey", Command, ());
 pub struct TestConnection {
     pub kind: AiProviderKind,
 }
-message!(TestConnection, "assistant.testConnection", Query, LatencyDto);
+message!(
+    TestConnection,
+    "assistant.testConnection",
+    Query,
+    LatencyDto
+);
 
 // ───────────────────────────── Integraciones (F-23) ─────────────────────────────
 
@@ -10340,5 +10350,18 @@ mod tests {
     fn audit_2_probar_la_conexion_de_ia_es_una_query() {
         assert_eq!(TestConnection::KIND, MessageKind::Query);
         assert_eq!(TestConnection::TYPE, "assistant.testConnection");
+    }
+
+    #[test]
+    fn audit_5_reset_lleva_el_head_esperado_opcional() {
+        let r: Reset =
+            serde_json::from_str(r#"{"repo":"/r","target":"HEAD~1","kind":"hard"}"#).unwrap();
+        assert_eq!(r.expected_head, None);
+        let json = serde_json::to_string(&Reset {
+            expected_head: Some("abc".into()),
+            ..r
+        })
+        .unwrap();
+        assert!(json.contains(r#""expectedHead":"abc""#), "{json}");
     }
 }
