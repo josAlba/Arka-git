@@ -102,7 +102,8 @@ pub async fn run(program: &str, args: &[String], opts: RunOptions) -> ProcessOut
 
     // Si este future se descarta a medias (p. ej. se cierra la ventana), el guardián mata el
     // árbol entero; `kill_on_drop` solo alcanzaría al hijo directo.
-    let mut guard = TreeGuard(child.id());
+    let pid = child.id();
+    let mut guard = TreeGuard(pid);
     let started = Instant::now();
     let activity = Arc::new(AtomicU64::new(0));
 
@@ -119,8 +120,10 @@ pub async fn run(program: &str, args: &[String], opts: RunOptions) -> ProcessOut
 
     let stdout = child.stdout.take();
     let out_activity = activity.clone();
+    // Búferes compartidos: si el drenaje vence (#415), se devuelve lo leído hasta entonces.
+    let out_buf = SharedBuf::default();
+    let out_shared = out_buf.clone();
     let out_reader = tokio::spawn(async move {
-        let mut buf = Vec::new();
         if let Some(mut s) = stdout {
             let mut chunk = [0u8; 8192];
             loop {
@@ -128,20 +131,22 @@ pub async fn run(program: &str, args: &[String], opts: RunOptions) -> ProcessOut
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
                         touch(&out_activity, started);
-                        buf.extend_from_slice(&chunk[..n]);
+                        out_shared.append(&chunk[..n]);
                     }
                 }
             }
         }
-        buf
     });
 
     let stderr = child.stderr.take();
     let on_line = opts.on_stderr_line.clone();
     let err_activity = activity.clone();
+    let err_buf = SharedBuf::default();
+    let err_shared = err_buf.clone();
     let err_reader = tokio::spawn(async move {
-        let mut all = Vec::new();
-        let mut pending = String::new();
+        // #415: se acumulan bytes y se decodifica por línea completa; decodificar cada trozo
+        // partiría un carácter multibyte que caiga entre dos lecturas.
+        let mut pending = Vec::new();
         if let Some(mut s) = stderr {
             let mut chunk = [0u8; 4096];
             loop {
@@ -149,21 +154,21 @@ pub async fn run(program: &str, args: &[String], opts: RunOptions) -> ProcessOut
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
                         touch(&err_activity, started);
-                        all.extend_from_slice(&chunk[..n]);
+                        err_shared.append(&chunk[..n]);
                         if let Some(cb) = &on_line {
-                            pending.push_str(&String::from_utf8_lossy(&chunk[..n]));
+                            pending.extend_from_slice(&chunk[..n]);
                             emit_complete_lines(&mut pending, cb);
                         }
                     }
                 }
             }
         }
-        if let Some(cb) = &on_line
-            && !pending.trim().is_empty()
-        {
-            cb(pending);
+        if let Some(cb) = &on_line {
+            let rest = String::from_utf8_lossy(&pending);
+            if !rest.trim().is_empty() {
+                cb(rest.into_owned());
+            }
         }
-        all
     });
 
     let mut interrupted = None;
@@ -185,7 +190,10 @@ pub async fn run(program: &str, args: &[String], opts: RunOptions) -> ProcessOut
                 };
                 if let Some(reason) = reason {
                     interrupted = Some(reason);
-                    guard.kill();
+                    guard.disarm();
+                    if let Some(pid) = pid {
+                        kill_tree(pid).await;
+                    }
                     let _ = child.kill().await;
                     break None;
                 }
@@ -196,28 +204,59 @@ pub async fn run(program: &str, args: &[String], opts: RunOptions) -> ProcessOut
     // Terminó (o ya se mató): el pid puede reutilizarse, el guardián ya no debe actuar.
     guard.disarm();
     let _ = writer.await;
-    let (stdout, stderr) = if interrupted.is_some() {
-        let out = tokio::time::timeout(DRAIN_GRACE, out_reader)
-            .await
-            .ok()
-            .and_then(Result::ok);
-        let err = tokio::time::timeout(DRAIN_GRACE, err_reader)
-            .await
-            .ok()
-            .and_then(Result::ok);
-        (out.unwrap_or_default(), err.unwrap_or_default())
-    } else {
-        (
-            out_reader.await.unwrap_or_default(),
-            err_reader.await.unwrap_or_default(),
-        )
+    // #415: el hijo ya terminó, pero un nieto que heredó stdout/stderr (un `cmd &` de un hook,
+    // un agente de credenciales…) puede mantener las tuberías abiertas indefinidamente. El
+    // drenaje tiene un margen: si vence, se mata el grupo (lo que cierra las tuberías) y se
+    // devuelve lo leído hasta entonces.
+    // Matar el grupo tras la salida es seguro: mientras quede un miembro vivo (el nieto que
+    // retiene la tubería), su id de grupo no puede reutilizarse.
+    let aborts = [out_reader.abort_handle(), err_reader.abort_handle()];
+    let readers = async {
+        let _ = out_reader.await;
+        let _ = err_reader.await;
     };
+    let mut readers = std::pin::pin!(readers);
+    if tokio::time::timeout(DRAIN_GRACE, &mut readers)
+        .await
+        .is_err()
+    {
+        if interrupted.is_none()
+            && let Some(pid) = pid
+        {
+            kill_tree(pid).await;
+        }
+        if tokio::time::timeout(DRAIN_GRACE, &mut readers)
+            .await
+            .is_err()
+        {
+            // Alguien fuera del grupo retiene la tubería: se deja de leer.
+            aborts.iter().for_each(tokio::task::AbortHandle::abort);
+        }
+    }
+    let (stdout, stderr) = (out_buf.take(), err_buf.take());
 
     ProcessOutput {
         code: status.and_then(|s| s.code()).unwrap_or(-1),
         stdout: String::from_utf8_lossy(&stdout).into_owned(),
         stderr: String::from_utf8_lossy(&stderr).into_owned(),
         interrupted,
+    }
+}
+
+/// Bytes leídos de una tubería, compartidos con la tarea lectora.
+#[derive(Clone, Default)]
+struct SharedBuf(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl SharedBuf {
+    fn append(&self, bytes: &[u8]) {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .extend_from_slice(bytes);
+    }
+
+    fn take(&self) -> Vec<u8> {
+        std::mem::take(&mut *self.0.lock().unwrap_or_else(|e| e.into_inner()))
     }
 }
 
@@ -231,12 +270,6 @@ fn touch(activity: &AtomicU64, started: Instant) {
 struct TreeGuard(Option<u32>);
 
 impl TreeGuard {
-    fn kill(&mut self) {
-        if let Some(pid) = self.0.take() {
-            kill_tree(pid);
-        }
-    }
-
     fn disarm(&mut self) {
         self.0 = None;
     }
@@ -244,13 +277,15 @@ impl TreeGuard {
 
 impl Drop for TreeGuard {
     fn drop(&mut self) {
-        self.kill();
+        if let Some(pid) = self.0.take() {
+            kill_tree_detached(pid);
+        }
     }
 }
 
-/// Mata el grupo de procesos (Unix) o el árbol (Windows) de `pid`. Sin shell: `kill`/`taskkill`
-/// con argumentos en array (el crate prohíbe `unsafe`, así que no se llama a `libc::kill`).
-fn kill_tree(pid: u32) {
+/// `kill`/`taskkill` que mata el grupo (Unix) o el árbol (Windows) de `pid`. Sin shell y con
+/// argumentos en array (el crate prohíbe `unsafe`, así que no se llama a `libc::kill`).
+fn kill_command(pid: u32) -> std::process::Command {
     #[cfg(unix)]
     let mut cmd = {
         let mut c = std::process::Command::new("kill");
@@ -266,11 +301,28 @@ fn kill_tree(pid: u32) {
             .creation_flags(CREATE_NO_WINDOW);
         c
     };
-    let _ = cmd
-        .stdin(Stdio::null())
+    cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+        .stderr(Stdio::null());
+    cmd
+}
+
+/// Mata el árbol de `pid` y espera a `kill` **sin bloquear** el worker de tokio (#415).
+async fn kill_tree(pid: u32) {
+    let _ = Command::from(kill_command(pid)).status().await;
+}
+
+/// Variante para `Drop` (no puede esperar): dentro de un runtime se lanza en segundo plano;
+/// fuera de él (apagado) se espera de forma síncrona, que ya no bloquea a nadie.
+fn kill_tree_detached(pid: u32) {
+    match tokio::runtime::Handle::try_current() {
+        Ok(runtime) => {
+            runtime.spawn(kill_tree(pid));
+        }
+        Err(_) => {
+            let _ = kill_command(pid).status();
+        }
+    }
 }
 
 fn interrupted_output(reason: Interrupted) -> ProcessOutput {
@@ -283,12 +335,15 @@ fn interrupted_output(reason: Interrupted) -> ProcessOutput {
 }
 
 /// Emite las líneas completas de `pending` (separadas por `\r` o `\n`) y deja el resto.
-fn emit_complete_lines(pending: &mut String, cb: &Progress) {
-    while let Some(pos) = pending.find(['\r', '\n']) {
-        let line: String = pending.drain(..=pos).collect();
-        let line = line.trim_end_matches(['\r', '\n']);
+///
+/// Trabaja con bytes: cada línea se decodifica entera, así un carácter multibyte partido entre
+/// dos lecturas no se convierte en `�` (#415).
+fn emit_complete_lines(pending: &mut Vec<u8>, cb: &Progress) {
+    while let Some(pos) = pending.iter().position(|b| matches!(b, b'\r' | b'\n')) {
+        let line: Vec<u8> = pending.drain(..=pos).collect();
+        let line = String::from_utf8_lossy(&line[..line.len() - 1]);
         if !line.trim().is_empty() {
-            cb(line.to_string());
+            cb(line.into_owned());
         }
     }
 }
@@ -303,13 +358,34 @@ mod tests {
         let seen = Arc::new(Mutex::new(Vec::<String>::new()));
         let s = seen.clone();
         let cb: Progress = Arc::new(move |l| s.lock().unwrap().push(l));
-        let mut pending = String::from("Receiving 10%\rReceiving 20%\r\nDone\n\npar");
+        let mut pending = b"Receiving 10%\rReceiving 20%\r\nDone\n\npar".to_vec();
         emit_complete_lines(&mut pending, &cb);
         assert_eq!(
             *seen.lock().unwrap(),
             vec!["Receiving 10%", "Receiving 20%", "Done"]
         );
-        assert_eq!(pending, "par");
+        assert_eq!(pending, b"par");
+    }
+
+    /// #415 (auditoría, hallazgo 3): un carácter multibyte partido entre dos lecturas de
+    /// stderr llega entero en la línea de progreso.
+    #[test]
+    fn audit_415_un_multibyte_partido_entre_trozos_no_se_corrompe() {
+        let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+        let s = seen.clone();
+        let cb: Progress = Arc::new(move |l| s.lock().unwrap().push(l));
+        let text = "Resolviendo deltas: 100% (3/3), compresión ñ\n".as_bytes();
+        let cut = text.iter().position(|b| *b == 0xC3).unwrap() + 1;
+        let mut pending = text[..cut].to_vec();
+        emit_complete_lines(&mut pending, &cb);
+        assert!(seen.lock().unwrap().is_empty());
+        pending.extend_from_slice(&text[cut..]);
+        emit_complete_lines(&mut pending, &cb);
+        assert_eq!(
+            *seen.lock().unwrap(),
+            vec!["Resolviendo deltas: 100% (3/3), compresión ñ"]
+        );
+        assert!(pending.is_empty());
     }
 
     #[tokio::test]
@@ -473,6 +549,43 @@ mod tests {
         )
         .await;
         assert_eq!(out.interrupted, Some(Interrupted::Cancelled));
+        let pid = std::fs::read_to_string(&pidfile).unwrap();
+        let pid = pid.trim();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while alive(pid) && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(!alive(pid), "el nieto {pid} sigue vivo");
+    }
+
+    /// #415 (auditoría, hallazgo 1): un nieto en segundo plano que hereda stdout no deja
+    /// `run` colgado tras terminar el hijo: se drena con margen, se mata el grupo y se
+    /// devuelve lo leído.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn audit_415_un_nieto_con_stdout_heredado_no_cuelga_el_drenaje() {
+        let dir = tempfile::tempdir().unwrap();
+        let pidfile = dir.path().join("nieto.pid");
+        let program = script(
+            dir.path(),
+            "padre",
+            "echo hola\nsleep 30 &\necho $! > \"$1\"\nexit 0\n",
+        );
+        let started = Instant::now();
+        let out = run(
+            &program,
+            &[pidfile.to_string_lossy().into_owned()],
+            RunOptions::default(),
+        )
+        .await;
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "el drenaje esperó al nieto: {:?}",
+            started.elapsed()
+        );
+        assert_eq!(out.code, 0, "{}", out.stderr);
+        assert_eq!(out.interrupted, None);
+        assert_eq!(out.stdout.trim(), "hola");
         let pid = std::fs::read_to_string(&pidfile).unwrap();
         let pid = pid.trim();
         let deadline = Instant::now() + Duration::from_secs(3);
