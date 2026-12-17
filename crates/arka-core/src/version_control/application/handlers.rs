@@ -214,7 +214,8 @@ impl Handler<VcHistory> for HistoryQueryHandler {
         // #332: cada recarga abre una generación; una página antigua que termine después no
         // repuebla la caché con la sesión obsoleta.
         let (mut session, generation) = {
-            let mut cache = self.cache.lock().unwrap();
+            // #415: un pánico previo con el lock tomado no debe tumbar el historial para siempre.
+            let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
             if p.skip == 0 {
                 (None, cache.restart(&p.repo, filter.value()))
             } else {
@@ -299,7 +300,10 @@ impl Handler<VcHistory> for HistoryQueryHandler {
             },
         };
         if let Some(s) = session {
-            self.cache.lock().unwrap().store(s);
+            self.cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .store(s);
         }
         Ok(page)
     }
@@ -1823,6 +1827,35 @@ mod tests {
         assert_eq!(h.log_calls.lock().unwrap().clone(), calls);
         assert_eq!(page.rows[0].hash, "c50");
         assert_eq!(page.rows.len(), 50);
+    }
+
+    /// #415 (auditoría, hallazgo 10): la caché del historial tolera un mutex envenenado.
+    #[test]
+    fn audit_415_el_historial_sobrevive_a_una_cache_envenenada() {
+        let h = Arc::new(FakeHistory {
+            entries: linear_entries(200),
+            ..FakeHistory::new()
+        });
+        let handler = Arc::new(HistoryQueryHandler::new(h.clone()));
+        let poisoner = handler.clone();
+        let _ = std::thread::spawn(move || {
+            let _guard = poisoner.cache.lock().unwrap();
+            panic!("pánico con la caché tomada");
+        })
+        .join();
+        assert!(handler.cache.is_poisoned());
+        let page = run(
+            handler.as_ref(),
+            vc_history(HistoryFilterDto::default(), 0, 50),
+        )
+        .unwrap();
+        assert_eq!(page.rows.len(), 50);
+        let page = run(
+            handler.as_ref(),
+            vc_history(HistoryFilterDto::default(), 50, 50),
+        )
+        .unwrap();
+        assert_eq!(page.rows[0].hash, "c50");
     }
 
     #[test]
