@@ -7,8 +7,8 @@ use arka_contract::{
     AiModelDto, AiProviderInfoDto, AiProviderKind, AiSettings, AiSettingsDto, Chat,
     ChatAttachmentDto, ChatAttachmentKind, ChatAttachmentPreviewDto, ChatContextPreview,
     ChatConversationDto, ChatConversationSummaryDto, ChatHistoryDelete, ChatHistoryGet,
-    ChatHistoryList, ChatHistorySave, ChatIntentDto, ChatPreviewDto, ChatPromptDto, ChatPrompts,
-    ChatPromptsDto, ChatReplyDto, ChatRole, CommitSuggestionDto, ConfidenceDto, ConfigureProvider,
+    ChatHistoryList, ChatHistorySave, ChatIntentDto, ChatPreviewDto, ChatPrompts, ChatPromptsDto,
+    ChatReplyDto, ChatRole, CommitSuggestionDto, ConfidenceDto, ConfigureProvider,
     ConflictConfidenceDto, ConflictFileSuggestionDto, ConflictSuggestionDto, ContextIntentDto,
     ContextScopeDto, DeleteChatPrompt, ExplainCommit, GenerateCommitMessage, GeneratePullRequest,
     LatencyDto, ListModels, MemoryRepoMap, PullRequestSuggestionDto, RemoveProviderKey,
@@ -26,7 +26,7 @@ use crate::assistant::domain::{
     AgentAction, AiProviderConfig, AiSettingsState, Attachment, ChatHistoryState, CommitPrompt,
     ConflictPrompt, MEMORY_ATTACHMENT_LABEL, Prompt, PromptBuilder, PromptLibrary, PromptMessage,
     SavedConversation, SavedPrompt, agent_final_text, attachment_block, estimate_tokens,
-    extract_findings, is_builtin, normalize_title, parse_agent_action, parse_commit_suggestion,
+    extract_findings, normalize_title, parse_agent_action, parse_commit_suggestion,
     parse_conflict_suggestion, parse_pull_request, provider_info, providers, render_template,
     validate_prompt,
 };
@@ -1912,7 +1912,7 @@ impl SaveChatPromptHandler {
 
 #[async_trait]
 impl Handler<SaveChatPrompt> for SaveChatPromptHandler {
-    async fn handle(&self, p: SaveChatPrompt, _ctx: &Ctx) -> AppResult<ChatPromptDto> {
+    async fn handle(&self, p: SaveChatPrompt, _ctx: &Ctx) -> AppResult<String> {
         if let Err((code, message)) = validate_prompt(&p.name, &p.body) {
             return fail(code, message);
         }
@@ -1935,13 +1935,7 @@ impl Handler<SaveChatPrompt> for SaveChatPromptHandler {
                 }))
             })
             .await?;
-        let id = saved.id.clone();
-        Ok(ChatPromptDto {
-            id: saved.id,
-            name: saved.name,
-            body: saved.body,
-            builtin: is_builtin(&id),
-        })
+        Ok(saved.id)
     }
 }
 
@@ -2747,7 +2741,7 @@ mod tests {
             )
             .unwrap()
         }
-        fn save_prompt(&self, msg: SaveChatPrompt) -> AppResult<ChatPromptDto> {
+        fn save_prompt(&self, msg: SaveChatPrompt) -> AppResult<String> {
             run(
                 &SaveChatPromptHandler::new(self.prompts.clone(), self.ids.clone()),
                 msg,
@@ -3855,11 +3849,16 @@ mod tests {
                 body: "Mira {{diff}}".into(),
             })
             .unwrap();
-        assert_eq!(
-            (created.id.as_str(), created.name.as_str()),
-            ("id-1", "Mi prompt")
-        );
-        assert!(!created.builtin);
+        assert_eq!(created, "id-1");
+        let find = |id: &str| {
+            s.prompts()
+                .prompts
+                .into_iter()
+                .find(|p| p.id == id)
+                .unwrap()
+        };
+        assert_eq!(find("id-1").name, "Mi prompt");
+        assert!(!find("id-1").builtin);
         assert_eq!(s.prompts().prompts.len(), 4);
         let edited = s
             .save_prompt(SaveChatPrompt {
@@ -3868,7 +3867,8 @@ mod tests {
                 body: "Nuevo".into(),
             })
             .unwrap();
-        assert_eq!(edited.name, "Editado");
+        assert_eq!(edited, "id-1");
+        assert_eq!(find("id-1").name, "Editado");
         assert_eq!(s.prompts().prompts.len(), 4);
         assert_eq!(
             s.save_prompt(SaveChatPrompt {

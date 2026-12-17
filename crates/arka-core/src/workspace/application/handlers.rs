@@ -471,7 +471,7 @@ impl SaveProjectGroupHandler {
 
 #[async_trait]
 impl Handler<SaveProjectGroup> for SaveProjectGroupHandler {
-    async fn handle(&self, p: SaveProjectGroup, _ctx: &Ctx) -> AppResult<ProjectGroupDto> {
+    async fn handle(&self, p: SaveProjectGroup, _ctx: &Ctx) -> AppResult<String> {
         let existing = p.id.as_deref().filter(|id| !id.trim().is_empty());
         let new_id = existing.is_none().then(|| self.ids.next_id());
         let group = self
@@ -498,7 +498,7 @@ impl Handler<SaveProjectGroup> for SaveProjectGroupHandler {
                 Ok(group)
             })
             .await?;
-        Ok(group.into())
+        Ok(group.id)
     }
 }
 
@@ -1031,12 +1031,14 @@ mod tests {
             },
         )
         .unwrap();
+        assert_eq!(created, "g1");
+        let groups = || run(&GroupsQueryHandler::new(s.clone()), WorkspaceGroups).unwrap();
         assert_eq!(
-            created,
-            ProjectGroupDto {
+            groups().groups,
+            vec![ProjectGroupDto {
                 id: "g1".into(),
                 name: "Trabajo".into()
-            }
+            }]
         );
         let renamed = run(
             &save,
@@ -1046,7 +1048,8 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(renamed.name, "Cliente X");
+        assert_eq!(renamed, "g1");
+        assert_eq!(groups().groups[0].name, "Cliente X");
         assert_eq!(
             run(
                 &save,
