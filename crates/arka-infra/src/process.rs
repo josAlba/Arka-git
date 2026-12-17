@@ -192,7 +192,7 @@ pub async fn run(program: &str, args: &[String], opts: RunOptions) -> ProcessOut
                     interrupted = Some(reason);
                     guard.disarm();
                     if let Some(pid) = pid {
-                        kill_tree(pid).await;
+                        kill_tree(pid);
                     }
                     let _ = child.kill().await;
                     break None;
@@ -223,7 +223,7 @@ pub async fn run(program: &str, args: &[String], opts: RunOptions) -> ProcessOut
         if interrupted.is_none()
             && let Some(pid) = pid
         {
-            kill_tree(pid).await;
+            kill_tree(pid);
         }
         if tokio::time::timeout(DRAIN_GRACE, &mut readers)
             .await
@@ -278,49 +278,44 @@ impl TreeGuard {
 impl Drop for TreeGuard {
     fn drop(&mut self) {
         if let Some(pid) = self.0.take() {
-            kill_tree_detached(pid);
+            kill_tree(pid);
         }
     }
 }
 
-/// `kill`/`taskkill` que mata el grupo (Unix) o el árbol (Windows) de `pid`. Sin shell y con
-/// argumentos en array (el crate prohíbe `unsafe`, así que no se llama a `libc::kill`).
-fn kill_command(pid: u32) -> std::process::Command {
-    #[cfg(unix)]
-    let mut cmd = {
-        let mut c = std::process::Command::new("kill");
-        c.args(["-s", "KILL", "--", &format!("-{pid}")]);
-        c
-    };
-    #[cfg(windows)]
-    let mut cmd = {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let mut c = std::process::Command::new("taskkill");
-        c.args(["/T", "/F", "/PID", &pid.to_string()])
-            .creation_flags(CREATE_NO_WINDOW);
-        c
-    };
-    cmd.stdin(Stdio::null())
+/// Mata el grupo de procesos de `pid` con `killpg` (sin `unsafe` ni procesos auxiliares):
+/// no bloquea el worker de tokio (#415).
+#[cfg(unix)]
+fn kill_tree(pid: u32) {
+    use nix::sys::signal::{Signal, killpg};
+    use nix::unistd::Pid;
+    if let Ok(pid) = i32::try_from(pid) {
+        let _ = killpg(Pid::from_raw(pid), Signal::SIGKILL);
+    }
+}
+
+/// Mata el árbol de `pid` con `taskkill` (args en array, sin shell). Dentro de un runtime se
+/// espera en segundo plano para no bloquear el worker de tokio (#415); fuera de él (apagado)
+/// se espera de forma síncrona, que ya no bloquea a nadie.
+#[cfg(windows)]
+fn kill_tree(pid: u32) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let mut cmd = std::process::Command::new("taskkill");
+    cmd.args(["/T", "/F", "/PID", &pid.to_string()])
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    cmd
-}
-
-/// Mata el árbol de `pid` y espera a `kill` **sin bloquear** el worker de tokio (#415).
-async fn kill_tree(pid: u32) {
-    let _ = Command::from(kill_command(pid)).status().await;
-}
-
-/// Variante para `Drop` (no puede esperar): dentro de un runtime se lanza en segundo plano;
-/// fuera de él (apagado) se espera de forma síncrona, que ya no bloquea a nadie.
-fn kill_tree_detached(pid: u32) {
     match tokio::runtime::Handle::try_current() {
         Ok(runtime) => {
-            runtime.spawn(kill_tree(pid));
+            let mut cmd = Command::from(cmd);
+            runtime.spawn(async move {
+                let _ = cmd.status().await;
+            });
         }
         Err(_) => {
-            let _ = kill_command(pid).status();
+            let _ = cmd.status();
         }
     }
 }
