@@ -447,7 +447,10 @@ mod tests {
         std::fs::write(kept.join(KEEP_MARKER), "").unwrap();
         let claim = TrashClaim::new(claimed.clone());
 
-        assert_eq!(stale_trash(parent.path(), now), [abandoned.clone()]);
+        assert_eq!(
+            stale_trash(parent.path(), now),
+            std::slice::from_ref(&abandoned)
+        );
         drop(claim);
         let mut after = stale_trash(parent.path(), now);
         after.sort();
