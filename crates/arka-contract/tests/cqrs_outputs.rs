@@ -3,7 +3,7 @@
 //! cualquier salida nueva que no sea trivial se clasifique en el ADR (y en estas listas).
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Salidas que identifican lo creado o no devuelven nada.
 const IDENTIFIERS: [&str; 7] = [
@@ -66,9 +66,30 @@ fn messages(source: &str) -> BTreeMap<String, (String, String)> {
     out
 }
 
+/// Concatena todos los `.rs` bajo `src/` (el contrato está partido en un módulo por contexto).
 fn contract_source() -> String {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs");
-    std::fs::read_to_string(path).expect("src/lib.rs legible")
+    let mut files = Vec::new();
+    collect_rust_files(
+        &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut files,
+    );
+    files.sort();
+    files
+        .iter()
+        .map(|f| std::fs::read_to_string(f).expect("fuente del contrato legible"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn collect_rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).expect("directorio del contrato legible") {
+        let path = entry.expect("entrada legible").path();
+        if path.is_dir() {
+            collect_rust_files(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
 }
 
 #[test]
@@ -103,6 +124,15 @@ fn adr_0014_la_deuda_listada_sigue_existiendo() {
             Some(output),
             "{name} ya no devuelve {output}: actualiza KNOWN_DEBT y el ADR-0014"
         );
+    }
+}
+
+#[test]
+fn el_contrato_se_lee_de_todos_sus_modulos() {
+    // #417: lib.rs es solo un índice; los mensajes viven en los módulos por contexto.
+    let all = messages(&contract_source());
+    for name in ["GetSettings", "VcStatus", "VcBlob", "Chat", "MemoryStatus"] {
+        assert!(all.contains_key(name), "falta {name}");
     }
 }
 
