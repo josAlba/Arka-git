@@ -224,7 +224,14 @@ hyper = { version = "1" }
 "#;
     assert_eq!(
         forbidden_dependencies(manifest),
-        ["rusqlite", "notify", "portable-pty", "sysinfo", "ureq", "hyper"]
+        [
+            "rusqlite",
+            "notify",
+            "portable-pty",
+            "sysinfo",
+            "ureq",
+            "hyper"
+        ]
     );
 }
 

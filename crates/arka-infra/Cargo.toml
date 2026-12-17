@@ -33,6 +33,8 @@ socket2.workspace = true
 nix = { version = "0.32", default-features = false, features = ["signal"] }
 
 [dev-dependencies]
+# Dobles de prueba de arka-core (`memory::application::fakes`) solo para los tests.
+arka-core = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util", "net"] }
 # F-38: leer los tar.gz que genera `git archive` en los tests de integración.
