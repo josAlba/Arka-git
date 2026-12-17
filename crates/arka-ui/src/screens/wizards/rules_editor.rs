@@ -147,7 +147,7 @@ pub fn RulesEditor(
                     saved.try_set(Some(text));
                     exists.try_set(true);
                     tracked.reload();
-                    on_changed.run(());
+                    on_changed.try_run(());
                 }
                 Err(e) => store.report(&e, &t("rules.save_failed")),
             }
@@ -396,8 +396,8 @@ pub fn UntrackWizard(
                         tp("rules.untracked_one", "rules.untracked_many", count),
                         None,
                     );
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("rules.untrack_failed")),
             }

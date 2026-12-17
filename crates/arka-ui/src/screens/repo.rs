@@ -151,9 +151,11 @@ pub(crate) fn NewBranchDialog(
         };
         spawn(async move {
             if let Ok(v) = call(msg).await {
-                if !path_touched.get_untracked()
+                if path_touched.try_get_untracked() == Some(false)
                     && !v.suggested_path.is_empty()
-                    && wt_path.get_untracked() != v.suggested_path
+                    && wt_path
+                        .try_get_untracked()
+                        .is_some_and(|p| p != v.suggested_path)
                 {
                     wt_path.set(v.suggested_path.clone());
                 }
@@ -203,7 +205,7 @@ pub(crate) fn NewBranchDialog(
                 path: path.clone(),
                 create_branch: true,
             };
-            let open = open_after.get_untracked();
+            let open = open_after.get_untracked().then(|| tab.get_value());
             spawn(async move {
                 match call(msg).await {
                     Ok(()) => {
@@ -211,11 +213,11 @@ pub(crate) fn NewBranchDialog(
                             tf("repo.branch_wt_created", &[("name", n)]),
                             Some(path.clone()),
                         );
-                        if open {
-                            store.set_worktree(&tab.get_value(), Some(path));
+                        if let Some(tab) = open {
+                            store.set_worktree(&tab, Some(path));
                         }
-                        on_done.run(());
-                        on_close.run(());
+                        on_done.try_run(());
+                        on_close.try_run(());
                     }
                     Err(e) => store.report(&e, &t("repo.branch_wt_failed")),
                 }
@@ -233,8 +235,8 @@ pub(crate) fn NewBranchDialog(
             match call(msg).await {
                 Ok(()) => {
                     store.success(tf("repo.branch_created", &[("name", n)]), None);
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("repo.branch_create_failed")),
             }
@@ -381,8 +383,8 @@ fn DeleteBranchWizard(
             match call(msg).await {
                 Ok(()) => {
                     store.success(tf("repo.branch_deleted", &[("name", name)]), None);
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("repo.branch_delete_failed")),
             }
@@ -529,12 +531,14 @@ fn Sidebar(
             {
                 Ok(()) => {
                     store.success(tf("repo.switched", &[("ref", reference.clone())]), None);
-                    on_changed.run(());
+                    on_changed.try_run(());
                 }
                 Err(e) => {
-                    let retry = retry_checkout.get_value().map(|cb| {
+                    let retry = retry_checkout.try_get_value().flatten().map(|cb| {
                         let reference = reference.clone();
-                        Callback::new(move |()| cb.run(reference.clone()))
+                        Callback::new(move |()| {
+                            cb.try_run(reference.clone());
+                        })
                     });
                     store.report_retry(&e, &tf("repo.switch_failed", &[("ref", reference)]), retry);
                 }
@@ -2004,9 +2008,11 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 }
                 Ok(false) => store.success(t("repo.fetch_up_to_date"), None),
                 Err(e) => {
-                    let retry = retry_remote
-                        .get_value()
-                        .map(|cb| Callback::new(move |()| cb.run(op)));
+                    let retry = retry_remote.try_get_value().flatten().map(|cb| {
+                        Callback::new(move |()| {
+                            cb.try_run(op);
+                        })
+                    });
                     store.report_retry(
                         &e,
                         &tf("notify.remote_failed", &[("op", op.label().to_string())]),
@@ -2032,7 +2038,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             busy.try_set(None);
             // Un fetch sin novedades no recarga estado, ramas ni grafo.
             if changed {
-                reload.run(());
+                reload.try_run(());
             }
         });
     };
@@ -2054,7 +2060,8 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             let at = js_sys::Date::now();
             now.try_set(at);
             let notify_failure = result.is_err()
-                && fetch_state.with_untracked(autofetch::FetchState::should_notify_failure);
+                && fetch_state.try_with_untracked(autofetch::FetchState::should_notify_failure)
+                    == Some(true);
             fetch_state.try_update(|s| match &result {
                 Ok(_) => s.succeeded(at),
                 // Sin toasts: el error queda en el tooltip del indicador.
@@ -2071,7 +2078,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             // Ahead/behind, ramas remotas e Historial se recargan con el mismo tick de siempre,
             // pero solo si el fetch trajo (o podó) referencias.
             if matches!(result, Ok(true)) {
-                reload.run(());
+                reload.try_run(());
             }
         });
     };

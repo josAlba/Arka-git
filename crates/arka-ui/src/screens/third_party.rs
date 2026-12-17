@@ -249,7 +249,7 @@ fn InstallDialog(
                         None,
                     );
                     // Al cerrar se desmonta el diálogo: sus señales dejan de existir.
-                    on_done.run(());
+                    on_done.try_run(());
                 }
                 Err(e) => {
                     error.try_set(Some(e.message));

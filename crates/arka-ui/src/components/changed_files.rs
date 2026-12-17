@@ -603,7 +603,7 @@ pub fn WipPanel(
             match call(Stage { repo, paths }).await {
                 Ok(()) => {
                     store.success(t("changed_files.staged_ok"), None);
-                    on_changed.run(());
+                    on_changed.try_run(());
                 }
                 Err(error) => store.report(&error, &t("changed_files.stage_failed")),
             }
@@ -620,7 +620,7 @@ pub fn WipPanel(
             match call(Unstage { repo, paths }).await {
                 Ok(()) => {
                     store.success(t("changed_files.unstaged_ok"), None);
-                    on_changed.run(());
+                    on_changed.try_run(());
                 }
                 Err(error) => store.report(&error, &t("changed_files.unstage_failed")),
             }
@@ -647,7 +647,7 @@ pub fn WipPanel(
                 Ok(()) => {
                     store.success(t("changes.discard_done"), None);
                     selected.try_set(None);
-                    on_changed.run(());
+                    on_changed.try_run(());
                 }
                 Err(error) => store.report(&error, &t("changed_files.discard_failed")),
             }

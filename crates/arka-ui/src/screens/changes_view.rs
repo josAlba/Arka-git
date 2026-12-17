@@ -687,7 +687,9 @@ pub fn ChangesView(
                 call(Unstage { repo, paths }).await
             };
             match r {
-                Ok(()) => on_changed.run(()),
+                Ok(()) => {
+                    on_changed.try_run(());
+                }
                 Err(e) => store.report(&e, &t("common.error")),
             }
         });
@@ -763,7 +765,7 @@ pub fn ChangesView(
                 Ok(()) => {
                     store.success(title, Some(detail));
                     selection.try_set(HashSet::new());
-                    on_changed.run(());
+                    on_changed.try_run(());
                 }
                 Err(e) => store.report(&e, &t("changes.apply_selection_failed")),
             }
@@ -813,7 +815,7 @@ pub fn ChangesView(
                     );
                     pending_discard.try_set(None);
                     selection.try_set(HashSet::new());
-                    on_changed.run(());
+                    on_changed.try_run(());
                 }
                 Err(e) => store.report(&e, &t("changes.discard_failed")),
             }
@@ -836,7 +838,7 @@ pub fn ChangesView(
                     store.success(t("changes.discard_done"), None);
                     discard.try_set(None);
                     sel.try_set(None);
-                    on_changed.run(());
+                    on_changed.try_run(());
                 }
                 Err(e) => store.report(&e, &t("changes.discard_failed")),
             }

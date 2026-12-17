@@ -218,7 +218,7 @@ fn McpConfigureDialog(
                 Ok(config) => {
                     if write {
                         store.success(t("memory.mcp_written"), Some(config.path.clone()));
-                        on_done.run(());
+                        on_done.try_run(());
                     }
                     preview.try_set(Some(config));
                 }

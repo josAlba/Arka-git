@@ -145,7 +145,7 @@ pub fn RewriteWizard(
                 Err(e) => store.report(&e, &t("multi.abort_failed")),
             }
             store.refresh(&repo);
-            on_close.run(());
+            on_close.try_run(());
         });
     };
 
@@ -194,7 +194,7 @@ pub fn RewriteWizard(
                     } else {
                         end.try_set(RunEnd::Done);
                         store.undo_hint(&repo);
-                        on_done.run(after);
+                        on_done.try_run(after);
                     }
                 }
                 Err(e) => {

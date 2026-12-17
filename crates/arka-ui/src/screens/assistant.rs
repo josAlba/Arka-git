@@ -743,8 +743,8 @@ fn CommandDialog(
                 match fut.await {
                     Ok(()) => {
                         store.success(t("assistant.command_done"), None);
-                        on_changed.run(());
-                        on_close.run(());
+                        on_changed.try_run(());
+                        on_close.try_run(());
                     }
                     Err(e) => error.set(Some(e.message)),
                 }
@@ -952,8 +952,8 @@ fn PromptsDialog(
         spawn(async move {
             match call(RenderChatPrompt { repo, body: p.body }).await {
                 Ok(text) => {
-                    on_insert.run(text);
-                    on_close.run(());
+                    on_insert.try_run(text);
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("assistant.prompt_prepare_failed")),
             }
@@ -1316,7 +1316,7 @@ pub fn AssistantPanel(
                     Ok(saved) => {
                         conversation_id.try_set(Some(saved.id));
                         conversation_title.try_set(Some(saved.title));
-                        refresh_history.run(());
+                        refresh_history.try_run(());
                     }
                     Err(e) => store.report(&e, &t("assistant.save_failed")),
                 }
@@ -1478,7 +1478,7 @@ pub fn AssistantPanel(
                         steps: Vec::new(),
                     });
                     messages.set(all.clone());
-                    persist.run((all, atts));
+                    persist.try_run((all, atts));
                 }
                 Err(e) => {
                     streaming.set(None);
@@ -1610,7 +1610,7 @@ pub fn AssistantPanel(
                         steps: result.steps,
                     });
                     messages.set(all.clone());
-                    persist.run((all, atts));
+                    persist.try_run((all, atts));
                 }
                 Err(e) => {
                     if e.code == "ai.not-configured" {
@@ -1749,7 +1749,7 @@ pub fn AssistantPanel(
             let restored = call(ChatHistoryGet { repo, id }).await;
             switching.try_set(false);
             match restored {
-                Ok(Some(c)) if messages.with_untracked(Vec::is_empty) => {
+                Ok(Some(c)) if messages.try_with_untracked(Vec::is_empty) == Some(true) => {
                     messages.try_set(c.messages);
                     attachments.try_set(c.attachments);
                     conversation_id.try_set(Some(c.id));
@@ -1784,11 +1784,11 @@ pub fn AssistantPanel(
             }
             match result {
                 Ok(()) => {
-                    close_tab.run(id.clone());
+                    close_tab.try_run(id.clone());
                     drafts.update_value(|items| {
                         items.remove(&Some(id));
                     });
-                    refresh_history.run(());
+                    refresh_history.try_run(());
                 }
                 Err(e) => store.report(&e, &t("assistant.conversation_delete_failed")),
             }

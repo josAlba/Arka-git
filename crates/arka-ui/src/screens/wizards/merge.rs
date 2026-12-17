@@ -174,8 +174,8 @@ pub fn MergeWizard(
                         store.success(format!("{s} → {t}"), Some(out.message));
                     }
                     executed.try_set(true);
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &crate::i18n::t("wizard.merge_failed")),
             }

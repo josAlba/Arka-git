@@ -139,8 +139,8 @@ pub fn SshConnectionWizard(
             match call(SaveSshConnection { id, connection }).await {
                 Ok(dto) => {
                     store.success(t("ssh.saved"), Some(dto.label.clone()));
-                    on_saved.run(dto);
-                    on_close.run(());
+                    on_saved.try_run(dto);
+                    on_close.try_run(());
                 }
                 Err(e) => {
                     save_error.try_set(Some(e.message));

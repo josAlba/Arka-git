@@ -383,7 +383,7 @@ fn GenerateSshKeyWizard(
                     let key_name = key.name.clone();
                     created.try_set(Some(key));
                     step.try_set(STEP_DONE);
-                    on_generated.run(());
+                    on_generated.try_run(());
                     if let Ok(public) = call(SshPublicKey { name: key_name }).await {
                         public_key.try_set(Some(public));
                     }
@@ -804,8 +804,8 @@ fn UploadSshKeyDialog(
         spawn(async move {
             match call(msg).await {
                 Ok(()) => {
-                    store.success(t("ssh_keys.uploaded"), Some(name.get_value()));
-                    on_close.run(());
+                    store.success(t("ssh_keys.uploaded"), name.try_get_value());
+                    on_close.try_run(());
                 }
                 Err(e) => {
                     error.try_set(Some(e.message));
@@ -899,9 +899,9 @@ fn UnlockSshKeyDialog(
             passphrase.try_set(String::new());
             match result {
                 Ok(()) => {
-                    store.success(t("ssh_keys.agent_added"), Some(key_name.get_value()));
-                    on_loaded.run(());
-                    on_close.run(());
+                    store.success(t("ssh_keys.agent_added"), key_name.try_get_value());
+                    on_loaded.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) if e.code == "ssh-key.wrong-passphrase" => {
                     error.try_set(Some(t("ssh_keys.unlock_wrong")));
@@ -999,8 +999,8 @@ fn ImportSshKeyWizard(
             match call(msg).await {
                 Ok(key) => {
                     store.success(t("ssh_keys.imported"), Some(key.name));
-                    on_imported.run(());
-                    on_close.run(());
+                    on_imported.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => {
                     error.try_set(Some(e.message));
@@ -1118,8 +1118,8 @@ fn DeleteSshKeyWizard(
             match call(msg).await {
                 Ok(()) => {
                     store.success(t("ssh_keys.deleted"), Some(name()));
-                    on_deleted.run(());
-                    on_close.run(());
+                    on_deleted.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => {
                     error.try_set(Some(e.message));

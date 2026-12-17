@@ -97,8 +97,8 @@ pub fn UndoWizard(
             {
                 Ok(()) => {
                     store.success(t("undo.done"), None);
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => {
                     store.report(&e, &t("undo.failed"));
@@ -238,11 +238,14 @@ pub fn RestoreRefWizard(
             match call(msg).await {
                 Ok(()) => {
                     store.success(
-                        tf("reflog.restored", &[("hash", short(&target.get_value()))]),
+                        tf(
+                            "reflog.restored",
+                            &[("hash", short(&target.try_get_value().unwrap_or_default()))],
+                        ),
                         None,
                     );
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("reflog.restore_failed")),
             }

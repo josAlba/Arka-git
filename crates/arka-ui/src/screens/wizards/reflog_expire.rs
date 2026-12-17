@@ -36,7 +36,7 @@ pub fn ReflogExpireWizard(
             match call(msg).await {
                 Ok(()) => {
                     store.success(t("reflog.expire_done"), None);
-                    on_close.run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("reflog.expire_failed")),
             }

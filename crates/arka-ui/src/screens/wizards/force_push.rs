@@ -111,8 +111,8 @@ pub fn ForcePushWizard(
                     if crate::format::offers_reflog_hint(crate::format::HistoryRewrite::ForcePush) {
                         store.undo_hint(&hint_repo);
                     }
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => {
                     store.report(&e, &t("wizard.force_push_title"));

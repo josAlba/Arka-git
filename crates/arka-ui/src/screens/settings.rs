@@ -979,12 +979,12 @@ fn RemoveAiKeyDialog(
                     store.success(
                         tf(
                             "settings.ai_key_removed",
-                            &[("provider", label.get_value())],
+                            &[("provider", label.try_get_value().unwrap_or_default())],
                         ),
                         None,
                     );
-                    on_removed.run(());
-                    on_close.run(());
+                    on_removed.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => {
                     store.report(&e, &t("common.error"));
@@ -1052,8 +1052,8 @@ fn ProfileEditor(
         spawn(async move {
             match call(SaveProfile { profile }).await {
                 Ok(_) => {
-                    on_saved.run(());
-                    on_close.run(());
+                    on_saved.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => {
                     error.try_set(Some(e.message));
@@ -1193,8 +1193,8 @@ fn DeleteProfileDialog(
             match call(DeleteProfile { id }).await {
                 Ok(()) => {
                     store.success(t("settings.profile_deleted"), Some(label));
-                    on_deleted.run(());
-                    on_close.run(());
+                    on_deleted.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => {
                     store.report(&e, &t("settings.profile_delete_failed"));
@@ -1278,8 +1278,8 @@ fn SyncGlobalDialog(
                             result.profile.label, result.profile.email
                         )),
                     );
-                    on_synced.run(());
-                    on_close.run(());
+                    on_synced.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => {
                     store.report(&e, &t("settings.sync_failed"));
@@ -1395,7 +1395,7 @@ fn Profiles() -> impl IntoView {
                         t("settings.profile_global_updated"),
                         Some(t("settings.profile_global_updated_hint")),
                     );
-                    store.open_repos.with_untracked(|repos| {
+                    store.open_repos.try_with_untracked(|repos| {
                         for repo in repos {
                             store.touch_identity(repo);
                         }

@@ -31,6 +31,7 @@ pub mod dialog_kind;
 pub mod diff;
 pub mod engram_view;
 pub mod entity_status;
+pub mod fetch_all;
 pub mod fetch_changes;
 pub mod file_stage;
 pub mod file_tree;

@@ -200,8 +200,8 @@ pub fn RemoteAddWizard(
             {
                 Ok(()) => {
                     store.success(tf("wizard.remote_added", &[("name", n.clone())]), None);
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("wizard.remote_add_failed")),
             }
@@ -595,8 +595,8 @@ pub fn RemoteEditWizard(
                 return;
             }
             store.success(tf("wizard.remote_updated", &[("name", n.clone())]), None);
-            on_done.run(());
-            on_close.run(());
+            on_done.try_run(());
+            on_close.try_run(());
             busy.try_set(false);
         });
     };
@@ -715,8 +715,8 @@ pub fn RemoteDeleteWizard(
             {
                 Ok(()) => {
                     store.success(tf("wizard.remote_deleted", &[("name", n.clone())]), None);
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("wizard.remote_delete_failed")),
             }
