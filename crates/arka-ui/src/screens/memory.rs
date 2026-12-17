@@ -13,7 +13,7 @@ use arka_contract::{
 };
 use leptos::prelude::*;
 
-use crate::components::ui::{Callout, Dialog, Field, ViewHeader, Wizard};
+use crate::components::ui::{Callout, ConfirmDanger, Dialog, Field, ViewHeader, Wizard};
 use crate::entity_status::{
     Freshness, LastIndexed, MemoryState, Tone, freshness, last_indexed, memory_state,
 };
@@ -565,6 +565,27 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
         });
     };
 
+    // Regla 6 (#412): compactar reescribe la base (VACUUM) y la bloquea mientras dura: se confirma.
+    let gc_confirm = RwSignal::new(false);
+    let run_gc = move || {
+        gc_confirm.set(false);
+        run_command(
+            MemoryGc {
+                repo: path.get_value(),
+            },
+            "gc",
+            action_busy,
+            store,
+            t("memory.gc_done"),
+            t("memory.gc_failed"),
+            move |()| {
+                status.reload();
+                repo_map.reload();
+                module_map.reload();
+            },
+        );
+    };
+
     // ───────── Borrado guiado ─────────
     let delete_open = RwSignal::new(false);
     let delete_step = RwSignal::new(0usize);
@@ -863,21 +884,7 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                     <button
                         class="btn sm"
                         disabled=move || action_busy.get().is_some()
-                        on:click=move |_| {
-                            run_command(
-                                MemoryGc { repo: path.get_value() },
-                                "gc",
-                                action_busy,
-                                store,
-                                t("memory.gc_done"),
-                                t("memory.gc_failed"),
-                                move |()| {
-                                    status.reload();
-                                    repo_map.reload();
-                                    module_map.reload();
-                                },
-                            );
-                        }
+                        on:click=move |_| gc_confirm.set(true)
                     >
                         <Icon name="package" /> {move || t("memory.gc")}
                     </button>
@@ -1664,6 +1671,21 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                 </aside>
             </div>
 
+            {move || {
+                gc_confirm
+                    .get()
+                    .then(|| {
+                        view! {
+                            <ConfirmDanger
+                                title=t("memory.gc_confirm_title")
+                                warning=t("memory.gc_confirm_warning")
+                                confirm_label=t("memory.gc")
+                                on_cancel=move |()| gc_confirm.set(false)
+                                on_confirm=move |()| run_gc()
+                            />
+                        }
+                    })
+            }}
             {move || {
                 delete_open
                     .get()

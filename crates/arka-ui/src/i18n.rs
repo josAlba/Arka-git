@@ -2338,6 +2338,21 @@ pub const DICT: &[Entry] = &[
         "Eliminar la regla {pattern}",
         "Delete rule {pattern}"
     ),
+    entry!(
+        "settings.rules_delete_confirm_title",
+        "¿Eliminar la regla?",
+        "Delete the rule?"
+    ),
+    entry!(
+        "settings.rules_delete_confirm_warning",
+        "Los repositorios que coincidan con {pattern} dejarán de recibir su perfil de identidad automáticamente.",
+        "Repositories matching {pattern} will no longer get their identity profile automatically."
+    ),
+    entry!(
+        "settings.rules_delete_failed",
+        "No se pudo eliminar la regla",
+        "Could not delete the rule"
+    ),
     entry!("settings.rules_folder", "Carpeta", "Folder"),
     entry!("settings.rules_remote", "Remoto", "Remote"),
     entry!(
@@ -4735,6 +4750,16 @@ pub const DICT: &[Entry] = &[
         "Borrar esta conversación",
         "Delete this conversation"
     ),
+    entry!(
+        "assistant.delete_conversation_confirm_title",
+        "¿Borrar la conversación?",
+        "Delete the conversation?"
+    ),
+    entry!(
+        "assistant.delete_conversation_confirm_warning",
+        "Se borra «{name}» del historial con todos sus mensajes. No se puede deshacer.",
+        "“{name}” is deleted from the history with all its messages. This cannot be undone."
+    ),
     entry!("assistant.you", "Tú", "You"),
     entry!("assistant.arka", "Arka", "Arka"),
     // ─────────── GitHub: estado y wizards ───────────
@@ -5987,6 +6012,16 @@ pub const DICT: &[Entry] = &[
         "Could not resume memory"
     ),
     entry!("memory.gc_done", "Memoria compactada", "Memory compacted"),
+    entry!(
+        "memory.gc_confirm_title",
+        "¿Compactar la memoria?",
+        "Compact the memory?"
+    ),
+    entry!(
+        "memory.gc_confirm_warning",
+        "Se reescribe la base de la memoria de este repositorio para liberar espacio. Puede tardar y, mientras dura, la memoria no responde.",
+        "This repository's memory database is rewritten to free space. It can take a while and the memory does not respond meanwhile."
+    ),
     entry!(
         "memory.gc_failed",
         "No se pudo compactar la memoria",
@@ -10616,6 +10651,16 @@ pub const DICT: &[Entry] = &[
     entry!("review.add_draft", "Añadir borrador", "Add draft"),
     entry!("review.save_draft", "Guardar borrador", "Save draft"),
     entry!("review.delete_draft", "Eliminar", "Delete"),
+    entry!(
+        "review.delete_draft_confirm_title",
+        "¿Eliminar el borrador?",
+        "Delete the draft?"
+    ),
+    entry!(
+        "review.delete_draft_confirm_warning",
+        "El comentario en borrador se elimina y no se publicará. No se puede deshacer.",
+        "The draft comment is deleted and will not be published. This cannot be undone."
+    ),
     entry!(
         "review.draft_failed",
         "No se pudo guardar el borrador",

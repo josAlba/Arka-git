@@ -32,7 +32,7 @@ use crate::chat::{
     parse_markdown, pull_request_proposal,
 };
 use crate::components::model_switcher::ModelSwitcher;
-use crate::components::ui::{Avatar, Callout, CommandPreview, Dialog, Empty};
+use crate::components::ui::{Avatar, Callout, CommandPreview, ConfirmDanger, Dialog, Empty};
 use crate::format::basename;
 use crate::i18n::{t, tf, tp};
 use crate::icons::Icon;
@@ -1770,7 +1770,10 @@ pub fn AssistantPanel(
         }
     });
 
+    // Regla 6 (#412): borrar una conversación se confirma antes: `(id, título)`.
+    let pending_conversation_delete = RwSignal::new(None::<(String, String)>);
     let delete_conversation = Callback::new(move |id: String| {
+        pending_conversation_delete.set(None);
         let repo = repo_sv.get_value();
         switching.set(true);
         spawn(async move {
@@ -2077,7 +2080,7 @@ pub fn AssistantPanel(
         list.into_iter()
             .map(|c| {
                 let load_id = c.id.clone();
-                let delete_id = c.id.clone();
+                let delete_target = (c.id.clone(), c.title.clone());
                 view! {
                     <div class="assistant-history-item">
                         <button class="assistant-history-load" disabled=busy on:click=move |_| load_conversation.run(load_id.clone())>
@@ -2089,7 +2092,7 @@ pub fn AssistantPanel(
                             class="btn ghost sm"
                             aria-label=move || tf("assistant.delete_conversation_aria", &[("name", c.title.clone())])
                             title=move || t("assistant.delete_conversation_hint")
-                            disabled=busy on:click=move |_| delete_conversation.run(delete_id.clone())
+                            disabled=busy on:click=move |_| pending_conversation_delete.set(Some(delete_target.clone()))
                         >
                             <Icon name="trash" />
                         </button>
@@ -2693,6 +2696,21 @@ pub fn AssistantPanel(
                                         d.push_str(&text);
                                     });
                                 }
+                            />
+                        }
+                    })
+            }}
+            {move || {
+                pending_conversation_delete
+                    .get()
+                    .map(|(id, title)| {
+                        view! {
+                            <ConfirmDanger
+                                title=t("assistant.delete_conversation_confirm_title")
+                                warning=tf("assistant.delete_conversation_confirm_warning", &[("name", title)])
+                                confirm_label=t("common.remove")
+                                on_cancel=move |()| pending_conversation_delete.set(None)
+                                on_confirm=move |()| delete_conversation.run(id.clone())
                             />
                         }
                     })
