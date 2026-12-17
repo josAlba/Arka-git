@@ -1,0 +1,47 @@
+//! Version control: un submódulo por capacidad de git (`vc.*`).
+
+mod bisect;
+mod blob;
+mod branches;
+mod changes;
+mod compare;
+mod conflicts;
+mod history;
+mod hooks;
+mod ignore;
+mod integration;
+mod lfs;
+mod maintenance;
+mod notes_archive;
+mod patches;
+mod reflog_undo;
+mod remotes;
+mod signatures;
+mod sparse;
+mod stash;
+mod submodules;
+mod tags;
+mod worktrees;
+
+pub use bisect::*;
+pub use blob::*;
+pub use branches::*;
+pub use changes::*;
+pub use compare::*;
+pub use conflicts::*;
+pub use history::*;
+pub use hooks::*;
+pub use ignore::*;
+pub use integration::*;
+pub use lfs::*;
+pub use maintenance::*;
+pub use notes_archive::*;
+pub use patches::*;
+pub use reflog_undo::*;
+pub use remotes::*;
+pub use signatures::*;
+pub use sparse::*;
+pub use stash::*;
+pub use submodules::*;
+pub use tags::*;
+pub use worktrees::*;
