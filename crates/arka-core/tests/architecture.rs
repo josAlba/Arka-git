@@ -1,12 +1,28 @@
 //! Test de arquitectura (constitución III): `arka-core` no hace E/S.
 //!
 //! - El manifiesto no puede depender de runtimes, red, llavero, Tauri ni de la infraestructura.
-//! - Ningún fichero de `src/` puede usar `std::fs`, `std::process` ni `std::net`.
+//! - Ningún fichero de `src/` puede usar `std::fs`, `std::process`, `std::net`, `std::env` ni
+//!   `std::thread`, ni leer la hora del sistema (`SystemTime`, `Instant::now`): el reloj se inyecta.
+//!   El código bajo `#[cfg(test)]` queda fuera del análisis.
 
 use std::path::{Path, PathBuf};
 
-const FORBIDDEN_CRATES: [&str; 5] = ["tokio", "reqwest", "keyring", "tauri", "arka-infra"];
-const FORBIDDEN_MODULES: [&str; 3] = ["fs", "process", "net"];
+const FORBIDDEN_CRATES: [&str; 11] = [
+    "tokio",
+    "reqwest",
+    "keyring",
+    "tauri",
+    "arka-infra",
+    "rusqlite",
+    "notify",
+    "portable-pty",
+    "sysinfo",
+    "ureq",
+    "hyper",
+];
+const FORBIDDEN_MODULES: [&str; 5] = ["fs", "process", "net", "env", "thread"];
+/// Lecturas de la hora del sistema: el dominio usa `Clock`.
+const FORBIDDEN_PATTERNS: [&str; 2] = ["SystemTime", "Instant::now"];
 
 /// Dependencias (de cualquier sección `*dependencies*`) que incumplen la regla.
 fn forbidden_dependencies(manifest: &str) -> Vec<String> {
@@ -58,18 +74,55 @@ fn check_name(name: &str) -> Option<String> {
         .then(|| name.to_string())
 }
 
-/// Líneas de código (no comentarios) que usan módulos de E/S de `std`.
+/// Líneas de producción: descarta los elementos marcados con `#[cfg(test)]` (análisis simple por
+/// llaves: el elemento termina en `;` antes de abrir llave o cuando se cierra su bloque).
+fn production_lines(source: &str) -> Vec<(usize, &str)> {
+    let mut out = Vec::new();
+    let mut skipping = false;
+    let mut depth = 0i32;
+    let mut opened = false;
+    for (n, raw) in source.lines().enumerate() {
+        let code = raw.split("//").next().unwrap_or_default().trim();
+        if !skipping && code.starts_with("#[cfg(test)]") {
+            skipping = true;
+            depth = 0;
+            opened = false;
+            continue;
+        }
+        if skipping {
+            for c in code.chars() {
+                match c {
+                    '{' => {
+                        depth += 1;
+                        opened = true;
+                    }
+                    '}' => depth -= 1,
+                    _ => {}
+                }
+            }
+            if (opened && depth <= 0) || (!opened && code.ends_with(';')) {
+                skipping = false;
+            }
+            continue;
+        }
+        out.push((n, raw));
+    }
+    out
+}
+
+/// Líneas de código de producción (no comentarios ni tests) que usan E/S de `std` o el reloj.
 fn io_usages(source: &str) -> Vec<String> {
     let mut found = Vec::new();
     let mut in_std_group = false;
-    for (n, raw) in source.lines().enumerate() {
+    for (n, raw) in production_lines(source) {
         let line = raw.split("//").next().unwrap_or_default().trim();
         if line.is_empty() {
             continue;
         }
         let direct = FORBIDDEN_MODULES
             .iter()
-            .any(|m| line.contains(&format!("std::{m}")));
+            .any(|m| line.contains(&format!("std::{m}")))
+            || FORBIDDEN_PATTERNS.iter().any(|p| line.contains(p));
         if line.contains("std::{") {
             in_std_group = true;
         }
@@ -115,7 +168,7 @@ fn el_manifiesto_no_tiene_dependencias_de_e_s() {
 }
 
 #[test]
-fn ningun_fichero_de_src_usa_fs_process_ni_net() {
+fn ningun_fichero_de_src_usa_e_s_hilos_entorno_ni_reloj_del_sistema() {
     let files = rust_files(&crate_dir().join("src"));
     assert!(files.len() > 20, "se esperaban los ficheros de src/");
     let violations: Vec<String> = files
@@ -156,6 +209,33 @@ version = "0.13"
         forbidden_dependencies(manifest),
         ["tokio", "arka-infra", "tokio", "tauri-build", "reqwest"]
     );
+}
+
+#[test]
+fn audit_10_el_escaner_de_dependencias_detecta_sqlite_watchers_pty_y_http() {
+    let manifest = r#"
+[dependencies]
+rusqlite = "0.37"
+notify.workspace = true
+portable-pty = "0.9"
+sysinfo = "0.37"
+ureq = "3"
+hyper = { version = "1" }
+"#;
+    assert_eq!(
+        forbidden_dependencies(manifest),
+        ["rusqlite", "notify", "portable-pty", "sysinfo", "ureq", "hyper"]
+    );
+}
+
+#[test]
+fn audit_10_el_escaner_detecta_entorno_hilos_y_reloj_salvo_en_tests() {
+    let source = "use std::env;\nuse std::{thread, sync::Arc};\nlet t = std::time::SystemTime::now();\nlet i = Instant::now();\n#[cfg(test)]\nmod tests {\n    fn f() {\n        let i = std::time::Instant::now();\n        std::thread::sleep(d);\n    }\n}\n#[cfg(test)]\npub mod testing;\nlet j = Instant::now();\n";
+    let found = io_usages(source);
+    assert_eq!(found.len(), 5, "{found:?}");
+    assert!(found[0].starts_with("1:") && found[1].starts_with("2:"));
+    assert!(found[2].starts_with("3:") && found[3].starts_with("4:"));
+    assert!(found[4].starts_with("14:"), "{found:?}");
 }
 
 #[test]
