@@ -1,4 +1,5 @@
 pub mod commit_review;
+pub mod external_publish;
 #[cfg(any(test, feature = "testing"))]
 pub mod fakes;
 pub mod handlers;

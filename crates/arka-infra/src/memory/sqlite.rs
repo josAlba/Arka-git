@@ -13,8 +13,10 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use arka_contract::CommitInsightDto;
 use arka_core::memory::application::ports::{
-    CommitInsightStore, MemoryStore, ReviewSettings, SearchPage,
+    CommitInsightStore, MemoryStore, NoteOutbox, OutboxCounts, OutboxEntry, ReviewSettings,
+    SearchPage,
 };
+use arka_core::memory::domain::external_note::ExternalNote;
 use arka_core::memory::domain::types::{
     Confidence, DeleteInfo, Edge, EdgeKind, FileFingerprint, Gap, IndexMeta, JobProgress, Node,
     NodeKind, Snapshot, StoreDiagnostics, SymbolHit,
@@ -632,6 +634,26 @@ impl SqliteMemoryStore {
                  PRAGMA user_version=4;",
             )
             .map_err(|e| db_err("separar nodos por worktree", e))?;
+        }
+        if version < 5 {
+            // v5 (F-21.34): bandeja de salida de notas hacia destinos externos (Engram).
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS external_exports(
+                    target TEXT NOT NULL,
+                    sha TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    next_at INTEGER NOT NULL,
+                    last_error TEXT,
+                    note_json TEXT NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    PRIMARY KEY(target, sha)
+                 );
+                 CREATE INDEX IF NOT EXISTS external_exports_due
+                    ON external_exports(target, status, next_at);
+                 PRAGMA user_version=5;",
+            )
+            .map_err(|e| db_err("migrar bandeja de salida", e))?;
         }
         tx.commit().map_err(|e| db_err("confirmar migración", e))
     }
@@ -1746,6 +1768,186 @@ impl CommitInsightStore for SqliteMemoryStore {
     }
 }
 
+fn publish_key(target: &str) -> String {
+    format!("external_publish.{target}")
+}
+
+#[async_trait]
+impl NoteOutbox for SqliteMemoryStore {
+    async fn publish_enabled(&self, repo: &str, target: &str) -> AppResult<bool> {
+        let (_, _, conn) = self.open_index(repo)?;
+        let raw = conn
+            .query_row(
+                "SELECT value FROM meta WHERE key=?1",
+                params![publish_key(target)],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(|e| db_err("leer ajuste de publicación", e))?;
+        Ok(raw.as_deref() == Some("1"))
+    }
+
+    async fn set_publish_enabled(&self, repo: &str, target: &str, enabled: bool) -> AppResult<()> {
+        let (_, _, conn) = self.open_index(repo)?;
+        conn.execute(
+            "INSERT OR REPLACE INTO meta(key, value) VALUES(?1, ?2)",
+            params![publish_key(target), if enabled { "1" } else { "0" }],
+        )
+        .map_err(|e| db_err("guardar ajuste de publicación", e))?;
+        Ok(())
+    }
+
+    async fn enqueue(
+        &self,
+        repo: &str,
+        target: &str,
+        note: &ExternalNote,
+        now: i64,
+    ) -> AppResult<()> {
+        let (_, _, conn) = self.open_index(repo)?;
+        let json = serde_json::to_string(note).map_err(|e| db_err("serializar nota", e))?;
+        conn.execute(
+            "INSERT OR REPLACE INTO external_exports
+                (target, sha, status, attempts, next_at, last_error, note_json, updated_at)
+             VALUES(?1, ?2, 'pending', 0, ?3, NULL, ?4, ?3)",
+            params![target, note.sha, now, json],
+        )
+        .map_err(|e| db_err("encolar publicación", e))?;
+        Ok(())
+    }
+
+    async fn due(
+        &self,
+        repo: &str,
+        target: &str,
+        now: i64,
+        limit: u32,
+    ) -> AppResult<Vec<OutboxEntry>> {
+        let (_, _, conn) = self.open_index(repo)?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT note_json, attempts FROM external_exports
+                 WHERE target=?1 AND status='pending' AND next_at<=?2
+                 ORDER BY next_at, updated_at LIMIT ?3",
+            )
+            .map_err(|e| db_err("leer bandeja", e))?;
+        let rows = stmt
+            .query_map(params![target, now, limit], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?))
+            })
+            .map_err(|e| db_err("leer bandeja", e))?;
+        Ok(rows
+            .filter_map(Result::ok)
+            .filter_map(|(json, attempts)| {
+                serde_json::from_str::<ExternalNote>(&json)
+                    .ok()
+                    .map(|note| OutboxEntry { note, attempts })
+            })
+            .collect())
+    }
+
+    async fn mark_published(&self, repo: &str, target: &str, sha: &str, now: i64) -> AppResult<()> {
+        let (_, _, conn) = self.open_index(repo)?;
+        conn.execute(
+            "UPDATE external_exports SET status='published', last_error=NULL, updated_at=?3
+             WHERE target=?1 AND sha=?2",
+            params![target, sha, now],
+        )
+        .map_err(|e| db_err("marcar publicada", e))?;
+        Ok(())
+    }
+
+    async fn mark_failed(
+        &self,
+        repo: &str,
+        target: &str,
+        sha: &str,
+        attempts: u32,
+        next_at: Option<i64>,
+        error: &str,
+    ) -> AppResult<()> {
+        let (_, _, conn) = self.open_index(repo)?;
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let status = if next_at.is_some() {
+            "pending"
+        } else {
+            "failed"
+        };
+        let error: String = error.chars().take(300).collect();
+        conn.execute(
+            "UPDATE external_exports
+             SET status=?3, attempts=?4, next_at=COALESCE(?5, next_at), last_error=?6, updated_at=?7
+             WHERE target=?1 AND sha=?2",
+            params![target, sha, status, attempts, next_at, error, now],
+        )
+        .map_err(|e| db_err("marcar fallo de publicación", e))?;
+        Ok(())
+    }
+
+    async fn retry_failed(&self, repo: &str, target: &str, now: i64) -> AppResult<u32> {
+        let (_, _, conn) = self.open_index(repo)?;
+        let changed = conn
+            .execute(
+                "UPDATE external_exports SET status='pending', attempts=0, next_at=?2, updated_at=?2
+                 WHERE target=?1 AND status='failed'",
+                params![target, now],
+            )
+            .map_err(|e| db_err("reintentar publicaciones", e))?;
+        Ok(changed as u32)
+    }
+
+    async fn counts(&self, repo: &str, target: &str) -> AppResult<OutboxCounts> {
+        let (_, _, conn) = self.open_index(repo)?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT status, COUNT(*) FROM external_exports WHERE target=?1 GROUP BY status",
+            )
+            .map_err(|e| db_err("contar bandeja", e))?;
+        let rows = stmt
+            .query_map(params![target], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?))
+            })
+            .map_err(|e| db_err("contar bandeja", e))?;
+        let mut counts = OutboxCounts::default();
+        for (status, n) in rows.filter_map(Result::ok) {
+            match status.as_str() {
+                "pending" => counts.pending = n,
+                "published" => counts.published = n,
+                "failed" => counts.failed = n,
+                _ => {}
+            }
+        }
+        Ok(counts)
+    }
+
+    async fn known(&self, repo: &str, target: &str) -> AppResult<BTreeSet<String>> {
+        let (_, _, conn) = self.open_index(repo)?;
+        let mut stmt = conn
+            .prepare("SELECT sha FROM external_exports WHERE target=?1")
+            .map_err(|e| db_err("leer bandeja", e))?;
+        let rows = stmt
+            .query_map(params![target], |r| r.get::<_, String>(0))
+            .map_err(|e| db_err("leer bandeja", e))?;
+        Ok(rows.filter_map(Result::ok).collect())
+    }
+
+    async fn last_error(&self, repo: &str, target: &str) -> AppResult<Option<String>> {
+        let (_, _, conn) = self.open_index(repo)?;
+        conn.query_row(
+            "SELECT last_error FROM external_exports
+             WHERE target=?1 AND status<>'published' AND last_error IS NOT NULL
+             ORDER BY updated_at DESC LIMIT 1",
+            params![target],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(|e| db_err("leer último error", e))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1953,6 +2155,83 @@ mod tests {
         assert_eq!(memory.len(), 1, "el prefijo respeta los límites de carpeta");
         assert_eq!(memory[0].sha, "a");
         assert_eq!(store.reviewed_shas(&path).await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn f_21_34_bandeja_persiste_reintenta_y_se_borra_con_la_memoria() {
+        let (_data, store) = store();
+        let repo = repo();
+        let path = repo.path().to_string_lossy().to_string();
+        let note = |sha: &str| ExternalNote {
+            sha: sha.into(),
+            key: format!("arka/commit/{sha}"),
+            kind: "discovery".into(),
+            title: sha.into(),
+            content: "c".into(),
+        };
+        assert!(!store.publish_enabled(&path, "engram").await.unwrap());
+        store
+            .set_publish_enabled(&path, "engram", true)
+            .await
+            .unwrap();
+        assert!(store.publish_enabled(&path, "engram").await.unwrap());
+
+        store
+            .enqueue(&path, "engram", &note("a"), 100)
+            .await
+            .unwrap();
+        store
+            .enqueue(&path, "engram", &note("b"), 200)
+            .await
+            .unwrap();
+        // Volver a encolar sustituye, no duplica.
+        store
+            .enqueue(&path, "engram", &note("a"), 100)
+            .await
+            .unwrap();
+        let due = store.due(&path, "engram", 150, 10).await.unwrap();
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].note, note("a"));
+
+        store
+            .mark_failed(&path, "engram", "a", 1, Some(500), "HTTP 500")
+            .await
+            .unwrap();
+        // A los 300 s solo toca «b»; «a» espera a su reintento (500 s).
+        let due = store.due(&path, "engram", 300, 10).await.unwrap();
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].note.sha, "b");
+        let due = store.due(&path, "engram", 600, 10).await.unwrap();
+        assert_eq!(due.len(), 2);
+        assert_eq!(due.iter().find(|e| e.note.sha == "a").unwrap().attempts, 1);
+        assert_eq!(
+            store.last_error(&path, "engram").await.unwrap().as_deref(),
+            Some("HTTP 500")
+        );
+        store
+            .mark_failed(&path, "engram", "a", 5, None, "HTTP 500")
+            .await
+            .unwrap();
+        store
+            .mark_published(&path, "engram", "b", 700)
+            .await
+            .unwrap();
+        assert_eq!(
+            store.counts(&path, "engram").await.unwrap(),
+            OutboxCounts {
+                pending: 0,
+                published: 1,
+                failed: 1
+            }
+        );
+        assert_eq!(store.retry_failed(&path, "engram", 800).await.unwrap(), 1);
+        assert_eq!(store.known(&path, "engram").await.unwrap().len(), 2);
+        // Otro destino no ve nada.
+        assert!(store.known(&path, "otro").await.unwrap().is_empty());
+
+        store.delete(&path).await.unwrap();
+        assert!(store.known(&path, "engram").await.unwrap().is_empty());
+        assert!(!store.publish_enabled(&path, "engram").await.unwrap());
     }
 
     #[tokio::test]
@@ -2299,7 +2578,7 @@ mod tests {
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 4);
+        assert_eq!(version, SCHEMA_VERSION);
         let rows: Vec<String> = conn
             .prepare("SELECT worktree_id FROM nodes_fts WHERE nodes_fts MATCH 'foo'")
             .unwrap()

@@ -10296,6 +10296,35 @@ button.mm-chip:hover {
 .mc-auto .health-hint {
   margin: 0;
 }
+/* F-21.34: sección «Engram» (opcional) de la pestaña Commits. */
+.mc-engram {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.mc-engram .health-hint {
+  margin: 0;
+}
+.mc-engram-state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mc-engram-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+.mc-engram-dot.ok {
+  background: var(--ok);
+}
+.mc-engram-existing {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
 .mc-limit {
   display: flex;
   align-items: flex-end;
