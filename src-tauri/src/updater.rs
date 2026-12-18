@@ -183,6 +183,16 @@ mod tests {
     }
 
     #[test]
+    fn f_34_4_la_configuracion_publicada_incluye_una_clave_publica_valida() {
+        let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let pubkey = configured_pubkey(conf.pointer("/plugins/updater"));
+        assert!(
+            arka_core::updates::domain::is_configured_pubkey(&pubkey),
+            "plugins.updater.pubkey debe ser la clave minisign del updater (docs/release/firma-y-actualizaciones.md)"
+        );
+    }
+
+    #[test]
     fn f_34_4_el_tipo_de_bundle_decide_si_se_autoactualiza() {
         assert_eq!(install_kind(Some(BundleType::App)), InstallKind::MacApp);
         assert_eq!(install_kind(Some(BundleType::Dmg)), InstallKind::MacApp);
