@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use arka_contract::ContextEnrichmentDto;
 use arka_core::memory::application::ports::ContextEnricher;
+use arka_core::memory::domain::external_note::is_arka_key;
 use arka_core::shared::AppResult;
 use async_trait::async_trait;
 use serde_json::Value;
@@ -77,14 +78,26 @@ impl EngramEnricher {
         &self,
         client: &reqwest::Client,
         url: &str,
+        repo: &str,
         task: &str,
         limit: usize,
     ) -> Option<Vec<ContextEnrichmentDto>> {
         let mut target = reqwest::Url::parse(url).ok()?;
+        let loopback = matches!(
+            target.host_str(),
+            Some("127.0.0.1" | "localhost" | "[::1]" | "::1")
+        );
         {
             let mut pairs = target.query_pairs_mut();
+            // F-21.34: Engram exige `q` (sin él responde 400); `query` se mantiene para servidores
+            // compatibles antiguos.
+            pairs.append_pair("q", task);
             pairs.append_pair("query", task);
             pairs.append_pair("limit", &limit.to_string());
+            if loopback && !repo.trim().is_empty() {
+                // Engram resuelve el proyecto del repositorio igual que para sus agentes.
+                pairs.append_pair("cwd", repo);
+            }
         }
         let mut request = client.get(target);
         if let Some(token) = &self.token {
@@ -111,7 +124,7 @@ impl EngramEnricher {
 impl ContextEnricher for EngramEnricher {
     async fn enrich(
         &self,
-        _repo: &str,
+        repo: &str,
         task: &str,
         limit: usize,
     ) -> AppResult<Vec<ContextEnrichmentDto>> {
@@ -126,18 +139,24 @@ impl ContextEnricher for EngramEnricher {
 
         if endpoint.ends_with("/search") || endpoint.ends_with("/api/search") {
             return Ok(self
-                .fetch(&client, endpoint, task, limit)
+                .fetch(&client, endpoint, repo, task, limit)
                 .await
                 .unwrap_or_default());
         }
 
         match self
-            .fetch(&client, &format!("{endpoint}/search"), task, limit)
+            .fetch(&client, &format!("{endpoint}/search"), repo, task, limit)
             .await
         {
             Some(results) => Ok(results),
             None => Ok(self
-                .fetch(&client, &format!("{endpoint}/api/search"), task, limit)
+                .fetch(
+                    &client,
+                    &format!("{endpoint}/api/search"),
+                    repo,
+                    task,
+                    limit,
+                )
                 .await
                 .unwrap_or_default()),
         }
@@ -181,6 +200,13 @@ fn parse_results(body: &str, limit: usize) -> Vec<ContextEnrichmentDto> {
     };
     items
         .iter()
+        // F-21.34: las notas que publicó Arka ya están en la memoria local.
+        .filter(|item| {
+            !item
+                .get("topic_key")
+                .and_then(Value::as_str)
+                .is_some_and(is_arka_key)
+        })
         .filter_map(|item| {
             let text = item
                 .as_str()
@@ -294,6 +320,45 @@ mod tests {
         assert_eq!(result[0].reference.as_deref(), Some("mem-1"));
         assert_eq!(result[0].date.as_deref(), Some("2026-12-01"));
         server.await.unwrap();
+    }
+
+    #[test]
+    fn f_21_34_no_relee_las_notas_que_publico_arka() {
+        let body = r#"[{"content":"nota de arka","topic_key":"arka/commit/abc"},{"content":"decisión del equipo","topic_key":"architecture/auth"}]"#;
+        let parsed = parse_results(body, 5);
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].text, "decisión del equipo");
+    }
+
+    #[tokio::test]
+    async fn f_21_25_busca_con_q_y_el_repositorio_como_cwd() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buffer = [0u8; 2048];
+            let n = socket.read(&mut buffer).await.unwrap();
+            let request = String::from_utf8_lossy(&buffer[..n]).to_string();
+            let body = r#"[{"content":"recuerdo"}]"#;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = socket.write_all(response.as_bytes()).await;
+            request
+        });
+        let enricher = EngramEnricher::new(
+            Some(format!("http://{address}")),
+            None,
+            Duration::from_secs(1),
+        );
+        let result = enricher.enrich("/srv/arka", "parser", 3).await.unwrap();
+        assert_eq!(result.len(), 1);
+        let request = server.await.unwrap();
+        let target = request.split_whitespace().nth(1).unwrap().to_string();
+        assert!(target.starts_with("/search?q=parser"), "{target}");
+        assert!(target.contains("cwd=%2Fsrv%2Farka"), "{target}");
     }
 
     #[tokio::test]

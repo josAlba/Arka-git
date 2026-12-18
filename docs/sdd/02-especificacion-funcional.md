@@ -1148,9 +1148,12 @@ criterios en esta oleada.
 - Sin Engram instalado, el bundle es idéntico y no hay error, aviso bloqueante ni configuración extra.
 - Con Engram accesible, `get_context` añade hasta N aportes relevantes con origen, fecha y referencia.
 - Timeout corto y degradación explícita a «no disponible», sin bloquear el resto del bundle.
-- Solo lectura: este conector nunca escribe en Engram (los agentes sí, vía F-44.2). No se acopla a su esquema: usa API
-  HTTP local o MCP, nunca el SQLite directamente.
-- El merge lo hace Arka: dedupe por cita, mismo presupuesto y origen marcado.
+- La búsqueda usa `GET /search?q=…` (Engram exige `q`) y, si Engram es local, `cwd` con la ruta del repositorio,
+  para que Engram elija el mismo proyecto que sus agentes.
+- Solo lectura: este conector nunca escribe en Engram (los agentes sí, vía F-44.2, y Arka solo si el usuario activa
+  F-21.34). No se acopla a su esquema: usa API HTTP local o MCP, nunca el SQLite directamente.
+- El merge lo hace Arka: dedupe por cita, mismo presupuesto y origen marcado. Los aportes que son notas publicadas
+  por Arka (`topic_key` `arka/commit/…`) se descartan, porque ya están en la memoria local.
 - Puerto `ContextEnricher` con `NullEnricher` por defecto; adaptador Engram solo en infraestructura.
 
 ### F-21.26 `arka doctor`: diagnóstico de índice y MCP — #161
@@ -1327,6 +1330,89 @@ Escenario: El banco de evaluación demuestra el ahorro
   Entonces obtengo resultados por caso y la mediana de tokens y tiempo
   Y la evidencia esperada se conserva en todas las tareas
   Y si el ahorro de mediana es menor que el 30 %, el job falla
+```
+
+### F-21.34 Publicar las notas de commits en Engram (opcional)
+
+Las notas de F-21.33 se pueden publicar también en [Engram](https://github.com/Gentleman-Programming/engram), para
+que las vean los agentes que lo usan fuera de Arka. Es opcional: **sin Engram, Arka se comporta exactamente igual que
+sin esta función**. Decisión técnica en [ADR-0015](../adr/0015-publicar-notas-de-commits-en-engram.md).
+
+- **Detección**:
+  - Endpoint, por este orden: `ENGRAM_HTTP_URL`, luego `ENGRAM_PORT` en `127.0.0.1` y, por último, el puerto por
+    defecto de Engram (`127.0.0.1:7437`).
+  - Se comprueba con `GET /health` del cliente de F-44, solo al abrir la pestaña «Commits» o si la publicación está
+    activa.
+  - Hay tres estados: **No detectado**, **No disponible** (configurado pero no responde) y **Conectado**.
+  - Esta función nunca instala ni arranca Engram: eso es Herramientas → Engram (F-44.1).
+- **Engram no instalado o parado**:
+  - No hay error, aviso bloqueante, notificación ni configuración obligatoria.
+  - La revisión de commits, la cuota y las notas locales no cambian.
+  - En «Commits» se ve una línea con el estado que remite a Herramientas → Engram. El interruptor no aparece.
+- **Opt-in por repositorio**, desactivado por defecto. El interruptor «Publicar notas en Engram» solo se activa si el
+  estado es **Conectado**. Si Engram deja de responder con la publicación activa, la opción sigue guardada y las notas
+  esperan en la bandeja.
+- **Qué se publica**:
+  - Una observación por commit con:
+    - el título `<sha corto> <asunto>`;
+    - el resumen, la intención, las decisiones, los riesgos y las rutas (como mucho 20);
+    - el modelo, la marca `INFERRED` y la cita `commit:<sha>`.
+  - `topic_key` `arka/commit/<sha>`: al volver a revisar un commit, Engram actualiza la observación en lugar de
+    duplicarla.
+  - El proyecto es el mismo que usan los agentes de Engram en ese repositorio: Arka se lo pide a Engram
+    (`/project/current`). Si no responde, o si Engram es remoto, se usa el nombre de la carpeta.
+  - **Nunca se envían el diff, la respuesta en bruto de la IA ni la ruta absoluta del repositorio.** El texto se
+    vuelve a redactar con la política de F-21.30.
+  - Las notas vacías (commits sin cambios) no se publican.
+- **Bandeja de salida**:
+  - Guardar la nota en local nunca depende de Engram. La publicación entra en una bandeja del índice del repositorio
+    y se envía en segundo plano.
+  - Si falla, se reintenta con espera creciente, como mucho 5 veces. Después queda como fallida con el motivo y se
+    puede reintentar.
+  - Un fallo de Engram no marca el commit como fallido ni consume la cuota diaria.
+- **Notas que ya existen**: la acción «Publicar notas existentes» muestra cuántas hay y pide confirmación antes de
+  enviarlas.
+- **Borrar la memoria** (F-21.16) vacía la bandeja, pero **no borra lo publicado en Engram**. El diálogo de borrado lo
+  dice.
+- **Seguridad**:
+  - El token (`ENGRAM_HTTP_TOKEN`) solo se lee del entorno y nunca aparece en logs, en la UI ni en los DTOs.
+  - El estado solo muestra el host del endpoint.
+- **Contrato**: `memory.engramPublishStatus` (Query), `memory.setEngramPublish` y `memory.publishCommitNotes`
+  (Commands, devuelven `()`). Un handler por mensaje.
+- **Arquitectura**:
+  - Puerto `KnowledgeSink` con `NullSink` por defecto, separado del `ContextEnricher` de F-21.25 y del
+    `EngramGateway` de F-44 (que es de solo lectura).
+  - La traducción de nota a observación es dominio puro.
+  - El adaptador `EngramSink` vive en `arka-infra` y reutiliza `EngramHttp` (F-44).
+- **Mensaje de commit sugerido por la IA**: no se publica, porque es un borrador anterior al commit. Cuando el commit
+  existe, la revisión de F-21.33 genera la nota y esa es la que se publica.
+
+```gherkin
+Escenario: Sin Engram instalado todo sigue igual
+  Dado un repositorio con la revisión automática activada y sin Engram en la máquina
+  Cuando hago un commit
+  Entonces se guarda la nota local como siempre
+  Y no aparece ningún error ni aviso
+  Y en «Memoria → Commits» Engram figura como «No detectado» con el interruptor desactivado
+
+Escenario: Publicar una nota en Engram
+  Dado Engram en marcha en 127.0.0.1:7437 y la publicación activada en el repositorio
+  Cuando la revisión automática crea la nota de un commit
+  Entonces Engram recibe una observación con topic_key arka/commit/<sha>, la cita commit:<sha> y la marca INFERRED
+  Y la observación no contiene el diff ni la ruta absoluta del repositorio
+
+Escenario: Engram se cae mientras está activo
+  Dado la publicación activada y Engram parado
+  Cuando se revisan 3 commits
+  Entonces las 3 notas se guardan en local y quedan 3 pendientes en la bandeja
+  Y la revisión no falla ni consume cuota por culpa de Engram
+  Cuando Engram vuelve a responder
+  Entonces las 3 notas se publican sin duplicados
+
+Escenario: Revisar otra vez no duplica
+  Dado un commit ya publicado en Engram
+  Cuando se vuelve a revisar
+  Entonces Engram actualiza la misma observación (mismo topic_key) en lugar de crear otra
 ```
 
 ## F-22 · Agente interno de solo lectura y modo Plan — P1
@@ -3314,6 +3400,8 @@ bugs, descubrimientos…). Arka la integra en dos sitios, sin exigirla: sin Engr
 - Sin Engram, `tools/list` no cambia y llamar a una herramienta `mem_*` devuelve un error claro (no un fallo del
   servidor). Un fallo o timeout de Engram se devuelve como `isError` sin afectar al resto de herramientas.
 - Las herramientas propias de Arka siguen siendo de solo lectura; F-21.25 sigue sin escribir en Engram por su cuenta.
+  La única escritura de Arka es la publicación opcional de las notas de commits (F-21.34), que el usuario activa por
+  repositorio y que reutiliza el mismo cliente HTTP.
 
 ```gherkin
 Escenario: Un agente guarda un descubrimiento a través del MCP de Arka

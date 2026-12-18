@@ -9,6 +9,7 @@ use arka_contract::{
 };
 use async_trait::async_trait;
 
+use super::external_publish::NotePublisher;
 use super::ports::{
     BackgroundCommitReviewer, CommitInfo, CommitInsightStore, CommitLog, InsightModel, ReviewJob,
     ReviewProgress,
@@ -53,6 +54,8 @@ pub struct CommitReviewService {
     model: Arc<dyn InsightModel>,
     clock: Arc<dyn Clock>,
     home: String,
+    /// F-21.34: publicación opcional en Engram.
+    publisher: Option<Arc<NotePublisher>>,
 }
 
 impl CommitReviewService {
@@ -69,6 +72,27 @@ impl CommitReviewService {
             model,
             clock,
             home,
+            publisher: None,
+        }
+    }
+
+    /// F-21.34: encola cada nota guardada para publicarla fuera (si está activado).
+    pub fn with_publisher(mut self, publisher: Arc<NotePublisher>) -> Self {
+        self.publisher = Some(publisher);
+        self
+    }
+
+    /// F-21.34: envía las notas pendientes. Un fallo de Engram nunca se propaga.
+    pub async fn publish_pending(&self, repo: &str, ctx: &Ctx) -> u32 {
+        match &self.publisher {
+            Some(publisher) => publisher.drain(repo, ctx).await.unwrap_or(0),
+            None => 0,
+        }
+    }
+
+    async fn saved(&self, repo: &str, note: &CommitInsightDto) {
+        if let Some(publisher) = &self.publisher {
+            publisher.note_saved(repo, note).await;
         }
     }
 
@@ -187,6 +211,7 @@ impl CommitReviewService {
                 Ok(self.backfill(repo, &branch, *limit).await?.0)
             }
             ReviewJob::Shas(shas) => self.log.commits(repo, shas).await,
+            ReviewJob::Publish => Ok(Vec::new()),
         }
     }
 
@@ -204,6 +229,7 @@ impl CommitReviewService {
         if mode == ReviewMode::Skip {
             let note = empty_insight(commit, &reviewed_at);
             self.store.save_insight(repo, &note).await?;
+            self.saved(repo, &note).await;
             return Ok(note);
         }
         let mut settings = self.store.review_settings(repo).await?;
@@ -245,6 +271,7 @@ impl CommitReviewService {
             },
         );
         self.store.save_insight(repo, &note).await?;
+        self.saved(repo, &note).await;
         if auto {
             settings.consume(&day, 1);
             self.store.save_review_settings(repo, &settings).await?;
@@ -543,6 +570,62 @@ mod tests {
             assert!(!prompt.contains("SECRET=1"), "el .env no sale del equipo");
             assert!(prompt.contains("fn a()"));
             assert_eq!(f.store.reviewed_shas(REPO).await.unwrap().len(), 1);
+        });
+    }
+
+    #[test]
+    fn f_21_34_engram_caido_no_hace_fallar_la_revision_ni_gasta_cuota() {
+        use crate::memory::application::external_publish::NotePublisher;
+        use crate::memory::application::fakes::{FakeSink, InMemoryOutbox};
+        use crate::memory::application::ports::SinkStatus;
+        use crate::memory::domain::external_note::ENGRAM_TARGET;
+        futures::executor::block_on(async {
+            let f = fixture(true, OK_JSON);
+            let outbox = Arc::new(InMemoryOutbox::default());
+            let sink = Arc::new(FakeSink::available());
+            let publisher = Arc::new(NotePublisher::new(
+                f.store.clone(),
+                outbox.clone(),
+                sink.clone(),
+                Arc::new(FixedClock::at("2026-12-10T12:00:00Z")),
+                "/home/ana".into(),
+            ));
+            publisher.set_enabled(REPO, true).await.unwrap();
+            sink.set_status(SinkStatus::Unreachable {
+                host: None,
+                reason: "parado".into(),
+            });
+            let service = CommitReviewService::new(
+                f.log.clone(),
+                f.store.clone(),
+                f.model.clone(),
+                Arc::new(FixedClock::at("2026-12-10T12:00:00Z")),
+                "/home/ana".into(),
+            )
+            .with_publisher(publisher);
+            f.service.set_auto(REPO, true, Some(5)).await.unwrap();
+
+            let c = f.log.commits[0].clone();
+            service.review_one(REPO, &c, true, &ctx()).await.unwrap();
+            assert_eq!(service.publish_pending(REPO, &ctx()).await, 0);
+
+            // La nota está en local, la cuota solo cuenta la IA y la publicación espera.
+            assert_eq!(f.store.reviewed_shas(REPO).await.unwrap().len(), 1);
+            let settings = f.store.review_settings(REPO).await.unwrap();
+            assert_eq!(settings.used, 1);
+            let rows = outbox.rows_of(REPO, ENGRAM_TARGET);
+            assert_eq!(rows.len(), 1);
+            assert_eq!((rows[0].status.as_str(), rows[0].attempts), ("pending", 0));
+
+            sink.set_status(SinkStatus::Available { host: None });
+            assert_eq!(service.publish_pending(REPO, &ctx()).await, 1);
+            assert!(
+                service
+                    .pending(REPO, &ReviewJob::Publish)
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
         });
     }
 

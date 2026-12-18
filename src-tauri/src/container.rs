@@ -21,6 +21,9 @@ use arka_core::memory::application::commit_review::{
     CancelCommitReviewHandler, CommitNotesHandler, CommitReviewPlanHandler, CommitReviewService,
     CommitReviewStatusHandler, CommitTimelineHandler, ReviewCommitsHandler, SetCommitReviewHandler,
 };
+use arka_core::memory::application::external_publish::{
+    EngramPublishStatusHandler, NotePublisher, PublishCommitNotesHandler, SetEngramPublishHandler,
+};
 use arka_core::memory::application::handlers::MemoryService;
 use arka_core::memory::application::ports::McpControl;
 use arka_core::memory::application::ports::{BackgroundCommitReviewer, ReviewJob};
@@ -281,17 +284,28 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .with_insights(memory_store.clone()),
     );
     // F-21.33: la IA revisa los commits y deja notas en la memoria (ADR-0012).
-    let commit_review = Arc::new(CommitReviewService::new(
-        Arc::new(GitCommitLog::new(git.clone())),
+    // F-21.34: publicación opcional de las notas en Engram (ADR-0015). Reutiliza el cliente de F-44.
+    let note_publisher = Arc::new(NotePublisher::new(
         memory_store.clone(),
-        Arc::new(assistant::Completion::new(
-            ai_store.clone(),
-            secrets.clone(),
-            registry.clone(),
-        )),
+        memory_store.clone(),
+        Arc::new(arka_infra::EngramSink::new((*engram).clone())),
         clock.clone(),
         home.clone(),
     ));
+    let commit_review = Arc::new(
+        CommitReviewService::new(
+            Arc::new(GitCommitLog::new(git.clone())),
+            memory_store.clone(),
+            Arc::new(assistant::Completion::new(
+                ai_store.clone(),
+                secrets.clone(),
+                registry.clone(),
+            )),
+            clock.clone(),
+            home.clone(),
+        )
+        .with_publisher(note_publisher.clone()),
+    );
     let commit_worker = Arc::new(CommitReviewWorker::new(commit_review.clone()));
     {
         // Cada indexación correcta (también tras un commit o un merge) mira si hay commits nuevos.
@@ -990,6 +1004,15 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         ))
         .register::<MemoryReviewCommits, _>(ReviewCommitsHandler::new(
             commit_review.clone(),
+            commit_worker.clone(),
+        ))
+        .register::<MemoryEngramPublishStatus, _>(EngramPublishStatusHandler::new(
+            note_publisher.clone(),
+            commit_worker.clone(),
+        ))
+        .register::<MemorySetEngramPublish, _>(SetEngramPublishHandler::new(note_publisher.clone()))
+        .register::<MemoryPublishCommitNotes, _>(PublishCommitNotesHandler::new(
+            note_publisher.clone(),
             commit_worker.clone(),
         ))
         .register::<MemoryCancelCommitReview, _>(CancelCommitReviewHandler::new(

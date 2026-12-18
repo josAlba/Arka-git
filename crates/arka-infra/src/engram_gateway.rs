@@ -119,16 +119,37 @@ fn parse_observations(body: &str) -> AppResult<Vec<EngramObservationDto>> {
 }
 
 /// Adaptador HTTP del puerto [`EngramGateway`].
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct EngramHttp {
     endpoint: String,
     binary: String,
     env: Vec<(String, String)>,
+    /// `ENGRAM_HTTP_TOKEN`, si lo hay. Nunca se muestra ni se registra.
+    token: Option<String>,
+    /// El endpoint viene de `ENGRAM_HTTP_URL`/`ENGRAM_PORT` (y no del puerto por defecto).
+    configured: bool,
+}
+
+/// Sin el token: nunca debe acabar en un log.
+impl std::fmt::Debug for EngramHttp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EngramHttp")
+            .field("endpoint", &self.endpoint)
+            .field("binary", &self.binary)
+            .field("token", &self.token.as_ref().map(|_| "***"))
+            .field("configured", &self.configured)
+            .finish()
+    }
 }
 
 impl EngramHttp {
     pub fn from_env() -> Self {
-        Self::new(endpoint_from_env())
+        let configured = non_empty(std::env::var("ENGRAM_HTTP_URL").ok()).is_some()
+            || non_empty(std::env::var("ENGRAM_PORT").ok()).is_some();
+        let mut http = Self::new(endpoint_from_env());
+        http.token = non_empty(std::env::var("ENGRAM_HTTP_TOKEN").ok());
+        http.configured = configured;
+        http
     }
 
     pub fn new(endpoint: impl Into<String>) -> Self {
@@ -136,7 +157,86 @@ impl EngramHttp {
             endpoint: endpoint.into().trim_end_matches('/').to_string(),
             binary: "engram".into(),
             env: Vec::new(),
+            token: None,
+            configured: false,
         }
+    }
+
+    /// F-21.34: token y si el endpoint es configuración explícita (pruebas).
+    pub fn with_auth(mut self, token: Option<String>, configured: bool) -> Self {
+        self.token = non_empty(token);
+        self.configured = configured;
+        self
+    }
+
+    /// ¿El endpoint lo fijó el usuario? Si no responde, es «no disponible» y no «no detectado».
+    pub fn configured(&self) -> bool {
+        self.configured
+    }
+
+    /// Host y puerto, sin credenciales ni ruta.
+    pub fn host(&self) -> Option<String> {
+        let url = reqwest::Url::parse(&self.endpoint).ok()?;
+        let host = url.host_str()?;
+        Some(match url.port() {
+            Some(port) => format!("{host}:{port}"),
+            None => host.to_string(),
+        })
+    }
+
+    /// Solo en local se envía la ruta de un repositorio a Engram.
+    pub fn is_loopback(&self) -> bool {
+        reqwest::Url::parse(&self.endpoint)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_string))
+            .is_some_and(|h| matches!(h.as_str(), "127.0.0.1" | "localhost" | "[::1]" | "::1"))
+    }
+
+    fn authorize(&self, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+        match &self.token {
+            Some(token) => request.bearer_auth(token),
+            None => request,
+        }
+    }
+
+    /// F-21.34: POST JSON. Devuelve el cuerpo de la respuesta; el error es legible y sin token.
+    pub async fn post(&self, path: &str, body: &Value) -> AppResult<Value> {
+        let response = self
+            .authorize(Self::client(HTTP_TIMEOUT)?.post(format!("{}{path}", self.endpoint)))
+            .json(body)
+            .send()
+            .await
+            .map_err(|e| {
+                let reason = if e.is_timeout() {
+                    "no responde a tiempo"
+                } else {
+                    "no responde"
+                };
+                DomainError::new("engram.not-running", format!("Engram {reason}"))
+            })?;
+        let status = response.status();
+        let reply: Value = response.json().await.unwrap_or(Value::Null);
+        if status.is_success() {
+            return Ok(reply);
+        }
+        let detail: String = reply
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .chars()
+            .take(160)
+            .collect();
+        let message = if detail.is_empty() {
+            format!("Engram respondió HTTP {}", status.as_u16())
+        } else {
+            format!("Engram respondió HTTP {}: {detail}", status.as_u16())
+        };
+        let code = if status == reqwest::StatusCode::NOT_FOUND {
+            "engram.not-found"
+        } else {
+            "engram.http"
+        };
+        Err(DomainError::new(code, message))
     }
 
     /// Binario y entorno propios (pruebas con un almacén aislado).
@@ -160,8 +260,8 @@ impl EngramHttp {
             .map_err(|e| DomainError::new("engram.http", e.to_string()))?;
         url.query_pairs_mut()
             .extend_pairs(query.iter().map(|(k, v)| (*k, v.as_str())));
-        let response = Self::client(HTTP_TIMEOUT)?
-            .get(url)
+        let response = self
+            .authorize(Self::client(HTTP_TIMEOUT)?.get(url))
             .send()
             .await
             .map_err(|e| {
@@ -225,9 +325,12 @@ impl EngramGateway for EngramHttp {
     }
 
     async fn health(&self) -> Option<String> {
-        let response = Self::client(HEALTH_TIMEOUT)
-            .ok()?
-            .get(format!("{}/health", self.endpoint))
+        let response = self
+            .authorize(
+                Self::client(HEALTH_TIMEOUT)
+                    .ok()?
+                    .get(format!("{}/health", self.endpoint)),
+            )
             .send()
             .await
             .ok()?;

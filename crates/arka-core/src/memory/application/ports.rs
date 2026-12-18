@@ -234,6 +234,8 @@ pub enum ReviewJob {
     Backfill { limit: u32 },
     /// Commits concretos (reintento).
     Shas(Vec<String>),
+    /// F-21.34: solo vaciar la bandeja de publicación (sin revisar commits).
+    Publish,
 }
 
 /// Cola en segundo plano, cancelable (adaptador en `arka-infra`).
@@ -241,4 +243,116 @@ pub trait BackgroundCommitReviewer: Send + Sync {
     fn enqueue(&self, repo: &str, job: ReviewJob) -> AppResult<()>;
     fn cancel(&self, repo: &str) -> AppResult<()>;
     fn progress(&self, repo: &str) -> Option<ReviewProgress>;
+}
+
+/// F-21.34: estado de un destino externo de notas (Engram).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SinkStatus {
+    /// No hay endpoint configurado y el puerto por defecto no responde.
+    NotDetected,
+    /// Hay endpoint, pero no responde o no es el servicio esperado.
+    Unreachable {
+        host: Option<String>,
+        reason: String,
+    },
+    Available {
+        host: Option<String>,
+    },
+}
+
+impl SinkStatus {
+    pub fn is_available(&self) -> bool {
+        matches!(self, SinkStatus::Available { .. })
+    }
+}
+
+/// F-21.34: destino externo de las notas de commits. Solo escribe; leer es `ContextEnricher`.
+#[async_trait]
+pub trait KnowledgeSink: Send + Sync {
+    /// Estado actual (el adaptador lo guarda en caché).
+    async fn status(&self) -> SinkStatus;
+    /// Publica una nota ya preparada por el dominio. Idempotente por `note.key`.
+    async fn publish(
+        &self,
+        repo: &str,
+        note: &crate::memory::domain::external_note::ExternalNote,
+    ) -> AppResult<()>;
+}
+
+/// Destino nulo: valor por defecto cuando no hay Engram.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NullSink;
+
+#[async_trait]
+impl KnowledgeSink for NullSink {
+    async fn status(&self) -> SinkStatus {
+        SinkStatus::NotDetected
+    }
+    async fn publish(
+        &self,
+        _repo: &str,
+        _note: &crate::memory::domain::external_note::ExternalNote,
+    ) -> AppResult<()> {
+        Ok(())
+    }
+}
+
+/// F-21.34: fila de la bandeja de salida.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutboxEntry {
+    pub note: crate::memory::domain::external_note::ExternalNote,
+    pub attempts: u32,
+}
+
+/// F-21.34: recuento de la bandeja.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OutboxCounts {
+    pub pending: u32,
+    pub published: u32,
+    pub failed: u32,
+}
+
+/// F-21.34: bandeja de salida y ajuste de publicación, en el índice del repositorio.
+#[async_trait]
+pub trait NoteOutbox: Send + Sync {
+    async fn publish_enabled(&self, repo: &str, target: &str) -> AppResult<bool>;
+    async fn set_publish_enabled(&self, repo: &str, target: &str, enabled: bool) -> AppResult<()>;
+    /// Añade o sustituye la nota como pendiente (intentos a cero, lista ya).
+    async fn enqueue(
+        &self,
+        repo: &str,
+        target: &str,
+        note: &crate::memory::domain::external_note::ExternalNote,
+        now: i64,
+    ) -> AppResult<()>;
+    /// Pendientes cuyo momento de reintento ya llegó, las más antiguas primero.
+    async fn due(
+        &self,
+        repo: &str,
+        target: &str,
+        now: i64,
+        limit: u32,
+    ) -> AppResult<Vec<OutboxEntry>>;
+    async fn mark_published(&self, repo: &str, target: &str, sha: &str, now: i64) -> AppResult<()>;
+    /// Registra un fallo; `next_at = None` deja la fila como fallida.
+    async fn mark_failed(
+        &self,
+        repo: &str,
+        target: &str,
+        sha: &str,
+        attempts: u32,
+        next_at: Option<i64>,
+        error: &str,
+    ) -> AppResult<()>;
+    /// Vuelve a poner las fallidas como pendientes.
+    async fn retry_failed(&self, repo: &str, target: &str, now: i64) -> AppResult<u32>;
+    async fn counts(&self, repo: &str, target: &str) -> AppResult<OutboxCounts>;
+    /// SHAs con fila en la bandeja (en cualquier estado).
+    async fn known(
+        &self,
+        repo: &str,
+        target: &str,
+    ) -> AppResult<std::collections::BTreeSet<String>>;
+    /// Último error registrado, si lo hay.
+    async fn last_error(&self, repo: &str, target: &str) -> AppResult<Option<String>>;
 }

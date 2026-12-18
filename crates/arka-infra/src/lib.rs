@@ -10,6 +10,7 @@ pub mod audit;
 pub mod binary;
 pub mod engram;
 pub mod engram_gateway;
+pub mod engram_sink;
 pub mod env;
 pub mod forge;
 pub mod git;
@@ -31,6 +32,7 @@ pub use assistant_context::{ChatRepoTextSource, format_pull_request};
 pub use audit::{AuditLog, DEFAULT_AUDIT_CAPACITY, redact};
 pub use binary::{locate_program, resolve_program};
 pub use engram_gateway::{EngramHttp, EngramMcpBridge};
+pub use engram_sink::EngramSink;
 pub use env::{EnvironmentProbe, ToolVersions};
 pub use git::GitBisect;
 pub use git::{
