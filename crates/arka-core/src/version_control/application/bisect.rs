@@ -9,7 +9,7 @@ use arka_contract::{
 };
 use async_trait::async_trait;
 
-use super::ports::{BisectGateway, WorkingTreeGateway};
+use super::ports::{BisectGateway, WorkingTreeReader};
 use crate::shared::{AppResult, Ctx, Handler, fail};
 use crate::version_control::domain::{BisectParts, build_bisect_state, estimate_steps};
 
@@ -114,11 +114,11 @@ impl Handler<VcBisectCheck> for BisectCheckQueryHandler {
 /// F-35: empieza el bisect (árbol limpio, sin otra operación ni otro bisect en curso).
 pub struct StartBisectHandler {
     git: Arc<dyn BisectGateway>,
-    wt: Arc<dyn WorkingTreeGateway>,
+    wt: Arc<dyn WorkingTreeReader>,
 }
 
 impl StartBisectHandler {
-    pub fn new(git: Arc<dyn BisectGateway>, wt: Arc<dyn WorkingTreeGateway>) -> Self {
+    pub fn new(git: Arc<dyn BisectGateway>, wt: Arc<dyn WorkingTreeReader>) -> Self {
         Self { git, wt }
     }
 }

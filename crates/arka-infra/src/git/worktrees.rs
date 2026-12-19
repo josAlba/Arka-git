@@ -1,7 +1,7 @@
 //! Adaptador de worktrees sobre `git worktree` (F-16).
 
 use arka_core::shared::{AppResult, DomainError, GitRevision};
-use arka_core::version_control::application::ports::WorktreeGateway;
+use arka_core::version_control::application::ports::{WorktreeReader, WorktreeWriter};
 use arka_core::version_control::domain::{Worktree, WorktreePathState, validate_worktree_path};
 use async_trait::async_trait;
 use std::path::{Path, PathBuf};
@@ -281,7 +281,7 @@ impl GitWorktrees {
 }
 
 #[async_trait]
-impl WorktreeGateway for GitWorktrees {
+impl WorktreeReader for GitWorktrees {
     async fn list(&self, repo: &str) -> AppResult<Vec<Worktree>> {
         let out = self
             .git
@@ -290,6 +290,52 @@ impl WorktreeGateway for GitWorktrees {
         Ok(parse_worktree_list(&out))
     }
 
+    async fn path_state(&self, path: &str) -> AppResult<WorktreePathState> {
+        let path = validate_worktree_path(path)?;
+        match tokio::fs::metadata(path).await {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(WorktreePathState::Missing),
+            Err(_) => Ok(WorktreePathState::Occupied),
+            Ok(meta) if !meta.is_dir() => Ok(WorktreePathState::Occupied),
+            Ok(_) => {
+                let mut entries = tokio::fs::read_dir(path).await.map_err(|e| {
+                    DomainError::new(
+                        "worktree.invalid-path",
+                        format!("No se puede leer la carpeta {path}: {e}"),
+                    )
+                })?;
+                match entries.next_entry().await {
+                    Ok(Some(_)) => Ok(WorktreePathState::Occupied),
+                    Ok(None) => Ok(WorktreePathState::Empty),
+                    Err(e) => Err(DomainError::new(
+                        "worktree.invalid-path",
+                        format!("No se puede leer la carpeta {path}: {e}"),
+                    )),
+                }
+            }
+        }
+    }
+
+    async fn is_branch_merged(&self, repo: &str, branch: &str) -> AppResult<bool> {
+        let branch = GitRevision::parse(
+            branch,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {branch}"),
+        )?;
+        let out = self
+            .git
+            .exec(repo, &git_args!["branch", "--merged"])
+            .await?;
+        Ok(out.lines().any(|line| {
+            line.trim()
+                .trim_start_matches(['*', '+'])
+                .trim()
+                .eq(branch.value())
+        }))
+    }
+}
+
+#[async_trait]
+impl WorktreeWriter for GitWorktrees {
     async fn add(
         &self,
         repo: &str,
@@ -366,49 +412,6 @@ impl WorktreeGateway for GitWorktrees {
             .exec(repo, &git_args!["worktree", "prune", "-v"])
             .await
             .map(drop)
-    }
-
-    async fn path_state(&self, path: &str) -> AppResult<WorktreePathState> {
-        let path = validate_worktree_path(path)?;
-        match tokio::fs::metadata(path).await {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(WorktreePathState::Missing),
-            Err(_) => Ok(WorktreePathState::Occupied),
-            Ok(meta) if !meta.is_dir() => Ok(WorktreePathState::Occupied),
-            Ok(_) => {
-                let mut entries = tokio::fs::read_dir(path).await.map_err(|e| {
-                    DomainError::new(
-                        "worktree.invalid-path",
-                        format!("No se puede leer la carpeta {path}: {e}"),
-                    )
-                })?;
-                match entries.next_entry().await {
-                    Ok(Some(_)) => Ok(WorktreePathState::Occupied),
-                    Ok(None) => Ok(WorktreePathState::Empty),
-                    Err(e) => Err(DomainError::new(
-                        "worktree.invalid-path",
-                        format!("No se puede leer la carpeta {path}: {e}"),
-                    )),
-                }
-            }
-        }
-    }
-
-    async fn is_branch_merged(&self, repo: &str, branch: &str) -> AppResult<bool> {
-        let branch = GitRevision::parse(
-            branch,
-            "vc.invalid-ref",
-            format!("Referencia no válida: {branch}"),
-        )?;
-        let out = self
-            .git
-            .exec(repo, &git_args!["branch", "--merged"])
-            .await?;
-        Ok(out.lines().any(|line| {
-            line.trim()
-                .trim_start_matches(['*', '+'])
-                .trim()
-                .eq(branch.value())
-        }))
     }
 }
 

@@ -11,7 +11,7 @@ use arka_contract::{
 };
 use async_trait::async_trait;
 
-use super::ports::{BranchGateway, WorkingTreeGateway, WorktreeGateway};
+use super::ports::{BranchWriter, WorkingTreeReader, WorktreeReader, WorktreeWriter};
 use crate::settings::application::SettingsStore;
 use crate::shared::{AppResult, Ctx, DocumentStore, DocumentStoreExt, DomainError, Handler, fail};
 use crate::version_control::domain::{
@@ -76,15 +76,15 @@ async fn resolve_base(
 /// F-16.1: worktrees del repositorio con el indicador de cambios sin commit.
 /// F-16.6: incluye el color estable; si falta, lo resuelve sin persistir (CQRS).
 pub struct WorktreesQueryHandler {
-    worktrees: Arc<dyn WorktreeGateway>,
-    tree: Arc<dyn WorkingTreeGateway>,
+    worktrees: Arc<dyn WorktreeReader>,
+    tree: Arc<dyn WorkingTreeReader>,
     colors: Arc<WorktreeColorStore>,
 }
 
 impl WorktreesQueryHandler {
     pub fn new(
-        worktrees: Arc<dyn WorktreeGateway>,
-        tree: Arc<dyn WorkingTreeGateway>,
+        worktrees: Arc<dyn WorktreeReader>,
+        tree: Arc<dyn WorkingTreeReader>,
         colors: Arc<WorktreeColorStore>,
     ) -> Self {
         Self {
@@ -142,12 +142,12 @@ impl Handler<VcWorktrees> for WorktreesQueryHandler {
 
 /// F-16.6: persiste el primer color libre para los worktrees que aún no tienen uno.
 pub struct EnsureWorktreeColorsHandler {
-    worktrees: Arc<dyn WorktreeGateway>,
+    worktrees: Arc<dyn WorktreeReader>,
     colors: Arc<WorktreeColorStore>,
 }
 
 impl EnsureWorktreeColorsHandler {
-    pub fn new(worktrees: Arc<dyn WorktreeGateway>, colors: Arc<WorktreeColorStore>) -> Self {
+    pub fn new(worktrees: Arc<dyn WorktreeReader>, colors: Arc<WorktreeColorStore>) -> Self {
         Self { worktrees, colors }
     }
 }
@@ -170,12 +170,12 @@ impl Handler<EnsureWorktreeColors> for EnsureWorktreeColorsHandler {
 
 /// F-16.6: cambia el color de un worktree existente (validado en dominio).
 pub struct SetWorktreeColorHandler {
-    worktrees: Arc<dyn WorktreeGateway>,
+    worktrees: Arc<dyn WorktreeReader>,
     colors: Arc<WorktreeColorStore>,
 }
 
 impl SetWorktreeColorHandler {
-    pub fn new(worktrees: Arc<dyn WorktreeGateway>, colors: Arc<WorktreeColorStore>) -> Self {
+    pub fn new(worktrees: Arc<dyn WorktreeReader>, colors: Arc<WorktreeColorStore>) -> Self {
         Self { worktrees, colors }
     }
 }
@@ -307,14 +307,14 @@ fn validate_branch_input(p: &VcValidateWorktreeCreate) -> AppResult<String> {
 
 /// F-16.5: validación en vivo de rama y carpeta destino.
 pub struct ValidateWorktreeCreateHandler {
-    worktrees: Arc<dyn WorktreeGateway>,
+    worktrees: Arc<dyn WorktreeReader>,
     settings: Arc<SettingsStore>,
     locations: Arc<WorktreeLocationStore>,
 }
 
 impl ValidateWorktreeCreateHandler {
     pub fn new(
-        worktrees: Arc<dyn WorktreeGateway>,
+        worktrees: Arc<dyn WorktreeReader>,
         settings: Arc<SettingsStore>,
         locations: Arc<WorktreeLocationStore>,
     ) -> Self {
@@ -381,12 +381,18 @@ impl Handler<VcValidateWorktreeCreate> for ValidateWorktreeCreateHandler {
 
 /// F-16.2: crea el worktree (rama existente o nueva desde otra).
 pub struct CreateWorktreeHandler {
-    worktrees: Arc<dyn WorktreeGateway>,
+    worktrees: Arc<dyn WorktreeReader>,
+    writer: Arc<dyn WorktreeWriter>,
 }
 
 impl CreateWorktreeHandler {
-    pub fn new(worktrees: Arc<dyn WorktreeGateway>) -> Self {
-        Self { worktrees }
+    pub fn new<T: WorktreeReader + WorktreeWriter + 'static>(worktrees: Arc<T>) -> Self {
+        let reader: Arc<dyn WorktreeReader> = worktrees.clone();
+        let writer: Arc<dyn WorktreeWriter> = worktrees;
+        Self {
+            worktrees: reader,
+            writer,
+        }
     }
 }
 
@@ -414,7 +420,7 @@ impl Handler<CreateWorktree> for CreateWorktreeHandler {
         ensure_destination(state, &path)?;
 
         let reference = from.as_deref().unwrap_or(&branch);
-        self.worktrees
+        self.writer
             .add(
                 &p.repo,
                 &path,
@@ -427,12 +433,12 @@ impl Handler<CreateWorktree> for CreateWorktreeHandler {
 
 /// F-16.3: cambios que se perderían y si la rama se puede borrar con seguridad.
 pub struct WorktreeDeletePreviewHandler {
-    worktrees: Arc<dyn WorktreeGateway>,
-    tree: Arc<dyn WorkingTreeGateway>,
+    worktrees: Arc<dyn WorktreeReader>,
+    tree: Arc<dyn WorkingTreeReader>,
 }
 
 impl WorktreeDeletePreviewHandler {
-    pub fn new(worktrees: Arc<dyn WorktreeGateway>, tree: Arc<dyn WorkingTreeGateway>) -> Self {
+    pub fn new(worktrees: Arc<dyn WorktreeReader>, tree: Arc<dyn WorkingTreeReader>) -> Self {
         Self { worktrees, tree }
     }
 }
@@ -469,19 +475,23 @@ impl Handler<VcWorktreeDeletePreview> for WorktreeDeletePreviewHandler {
 
 /// F-16.3: elimina un worktree; solo borra su rama si está mergeada.
 pub struct RemoveWorktreeHandler {
-    worktrees: Arc<dyn WorktreeGateway>,
-    tree: Arc<dyn WorkingTreeGateway>,
-    branches: Arc<dyn BranchGateway>,
+    worktrees: Arc<dyn WorktreeReader>,
+    writer: Arc<dyn WorktreeWriter>,
+    tree: Arc<dyn WorkingTreeReader>,
+    branches: Arc<dyn BranchWriter>,
 }
 
 impl RemoveWorktreeHandler {
-    pub fn new(
-        worktrees: Arc<dyn WorktreeGateway>,
-        tree: Arc<dyn WorkingTreeGateway>,
-        branches: Arc<dyn BranchGateway>,
+    pub fn new<T: WorktreeReader + WorktreeWriter + 'static>(
+        worktrees: Arc<T>,
+        tree: Arc<dyn WorkingTreeReader>,
+        branches: Arc<dyn BranchWriter>,
     ) -> Self {
+        let reader: Arc<dyn WorktreeReader> = worktrees.clone();
+        let writer: Arc<dyn WorktreeWriter> = worktrees;
         Self {
-            worktrees,
+            worktrees: reader,
+            writer,
             tree,
             branches,
         }
@@ -514,7 +524,7 @@ impl Handler<RemoveWorktree> for RemoveWorktreeHandler {
         }
 
         ctx.emit(phase::REMOVE);
-        self.worktrees.remove(&p.repo, &path, p.force).await?;
+        self.writer.remove(&p.repo, &path, p.force).await?;
         if p.delete_branch
             && let Some(branch) = branch
         {
@@ -529,8 +539,8 @@ impl Handler<RemoveWorktree> for RemoveWorktreeHandler {
 /// bloqueado, si su carpeta no está disponible o, sin `force`, si tiene cambios sin commit o no
 /// se puede leer su estado (nunca se da por limpio un worktree que no se ha podido comprobar).
 async fn ensure_safe_to_remove(
-    worktrees: &dyn WorktreeGateway,
-    tree: &dyn WorkingTreeGateway,
+    worktrees: &dyn WorktreeReader,
+    tree: &dyn WorkingTreeReader,
     target: &Worktree,
     force: bool,
 ) -> AppResult<()> {
@@ -586,13 +596,23 @@ fn same_path(a: &str, b: &str) -> bool {
 /// pueden borrar con seguridad y sigue con el resto; si alguna se omite o falla, termina con un
 /// error que las enumera. Nunca toca ramas, el principal ni el worktree desde el que se invoca.
 pub struct RemoveAllWorktreesHandler {
-    worktrees: Arc<dyn WorktreeGateway>,
-    tree: Arc<dyn WorkingTreeGateway>,
+    worktrees: Arc<dyn WorktreeReader>,
+    writer: Arc<dyn WorktreeWriter>,
+    tree: Arc<dyn WorkingTreeReader>,
 }
 
 impl RemoveAllWorktreesHandler {
-    pub fn new(worktrees: Arc<dyn WorktreeGateway>, tree: Arc<dyn WorkingTreeGateway>) -> Self {
-        Self { worktrees, tree }
+    pub fn new<T: WorktreeReader + WorktreeWriter + 'static>(
+        worktrees: Arc<T>,
+        tree: Arc<dyn WorkingTreeReader>,
+    ) -> Self {
+        let reader: Arc<dyn WorktreeReader> = worktrees.clone();
+        let writer: Arc<dyn WorktreeWriter> = worktrees;
+        Self {
+            worktrees: reader,
+            writer,
+            tree,
+        }
     }
 
     /// El worktree confirmado que se puede borrar, o el motivo por el que se omite.
@@ -634,7 +654,7 @@ impl Handler<RemoveAllWorktrees> for RemoveAllWorktreesHandler {
                 }
             };
             ctx.emit(format!("Eliminando {}…", target.path));
-            match self.worktrees.remove(&p.repo, &target.path, p.force).await {
+            match self.writer.remove(&p.repo, &target.path, p.force).await {
                 Ok(()) => removed += 1,
                 Err(e) => {
                     ctx.emit(format!("Error en {}: {}", target.path, e.message));
@@ -658,12 +678,18 @@ impl Handler<RemoveAllWorktrees> for RemoveAllWorktreesHandler {
 
 /// F-16.4: bloquear un worktree con un motivo opcional.
 pub struct LockWorktreeHandler {
-    worktrees: Arc<dyn WorktreeGateway>,
+    worktrees: Arc<dyn WorktreeReader>,
+    writer: Arc<dyn WorktreeWriter>,
 }
 
 impl LockWorktreeHandler {
-    pub fn new(worktrees: Arc<dyn WorktreeGateway>) -> Self {
-        Self { worktrees }
+    pub fn new<T: WorktreeReader + WorktreeWriter + 'static>(worktrees: Arc<T>) -> Self {
+        let reader: Arc<dyn WorktreeReader> = worktrees.clone();
+        let writer: Arc<dyn WorktreeWriter> = worktrees;
+        Self {
+            worktrees: reader,
+            writer,
+        }
     }
 }
 
@@ -674,18 +700,24 @@ impl Handler<LockWorktree> for LockWorktreeHandler {
         let set = WorktreeSet::new(self.worktrees.list(&p.repo).await?);
         set.require(&path)?;
         let reason = p.reason.as_deref().map(str::trim).filter(|r| !r.is_empty());
-        self.worktrees.lock(&p.repo, &path, reason).await
+        self.writer.lock(&p.repo, &path, reason).await
     }
 }
 
 /// F-16.4: desbloquear un worktree.
 pub struct UnlockWorktreeHandler {
-    worktrees: Arc<dyn WorktreeGateway>,
+    worktrees: Arc<dyn WorktreeReader>,
+    writer: Arc<dyn WorktreeWriter>,
 }
 
 impl UnlockWorktreeHandler {
-    pub fn new(worktrees: Arc<dyn WorktreeGateway>) -> Self {
-        Self { worktrees }
+    pub fn new<T: WorktreeReader + WorktreeWriter + 'static>(worktrees: Arc<T>) -> Self {
+        let reader: Arc<dyn WorktreeReader> = worktrees.clone();
+        let writer: Arc<dyn WorktreeWriter> = worktrees;
+        Self {
+            worktrees: reader,
+            writer,
+        }
     }
 }
 
@@ -695,17 +727,17 @@ impl Handler<UnlockWorktree> for UnlockWorktreeHandler {
         let path = validate_worktree_path(&p.path)?.to_string();
         let set = WorktreeSet::new(self.worktrees.list(&p.repo).await?);
         set.require(&path)?;
-        self.worktrees.unlock(&p.repo, &path).await
+        self.writer.unlock(&p.repo, &path).await
     }
 }
 
 /// F-16.4: qué eliminaría `git worktree prune`.
 pub struct WorktreePrunePreviewHandler {
-    worktrees: Arc<dyn WorktreeGateway>,
+    worktrees: Arc<dyn WorktreeReader>,
 }
 
 impl WorktreePrunePreviewHandler {
-    pub fn new(worktrees: Arc<dyn WorktreeGateway>) -> Self {
+    pub fn new(worktrees: Arc<dyn WorktreeReader>) -> Self {
         Self { worktrees }
     }
 }
@@ -731,11 +763,11 @@ impl Handler<VcWorktreePrunePreview> for WorktreePrunePreviewHandler {
 
 /// F-16.4: `git worktree prune`.
 pub struct PruneWorktreesHandler {
-    worktrees: Arc<dyn WorktreeGateway>,
+    worktrees: Arc<dyn WorktreeWriter>,
 }
 
 impl PruneWorktreesHandler {
-    pub fn new(worktrees: Arc<dyn WorktreeGateway>) -> Self {
+    pub fn new(worktrees: Arc<dyn WorktreeWriter>) -> Self {
         Self { worktrees }
     }
 }
@@ -857,7 +889,7 @@ mod tests {
     fn f_16_1_si_no_se_puede_leer_el_estado_lo_marca_como_desconocido() {
         struct FailingTree;
         #[async_trait]
-        impl WorkingTreeGateway for FailingTree {
+        impl WorkingTreeReader for FailingTree {
             async fn status(&self, _repo: &str) -> AppResult<super::super::ports::RepoStatus> {
                 fail("git.not-a-repository", "no existe")
             }
@@ -869,26 +901,6 @@ mod tests {
             }
             async fn unstaged_diff(&self, _: &str) -> AppResult<String> {
                 Ok(String::new())
-            }
-            async fn stage(&self, _: &str, _: &[String]) -> AppResult<()> {
-                Ok(())
-            }
-            async fn unstage(&self, _: &str, _: &[String]) -> AppResult<()> {
-                Ok(())
-            }
-            async fn discard(&self, _: &str, _: &[String]) -> AppResult<()> {
-                Ok(())
-            }
-            async fn commit(&self, _: &str, _: &str, _: bool, _: bool) -> AppResult<HashDto> {
-                Ok(HashDto {
-                    hash: String::new(),
-                })
-            }
-            async fn stash(&self, _: &str, _: Option<&str>, _: bool) -> AppResult<()> {
-                Ok(())
-            }
-            async fn stash_pop(&self, _: &str) -> AppResult<()> {
-                Ok(())
             }
         }
         let list = run(

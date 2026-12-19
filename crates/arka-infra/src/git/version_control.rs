@@ -11,9 +11,10 @@ use arka_contract::{
 use arka_core::assistant::application::ports::{CommitContext, RepoTextSource};
 use arka_core::shared::{AppResult, DomainError, GitRevision, Progress};
 use arka_core::version_control::application::ports::{
-    BranchGateway, CancelToken, CommitDate, CommitHistoryReader, FileHistoryReader,
+    BranchReader, BranchWriter, CancelToken, CommitDate, CommitHistoryReader, FileHistoryReader,
     ForcePushPreview, LogEntry, LostCommit, OperationOutcome, PatchApplication, PatchGateway,
-    RemoteGateway, RepoStatus, StashGateway, TagGateway, TagPushResult, WorkingTreeGateway,
+    RemoteReader, RemoteWriter, RepoStatus, StashReader, StashWriter, TagPushResult, TagReader,
+    TagWriter, WorkingTreeReader, WorkingTreeWriter,
 };
 use arka_core::version_control::domain::{
     BlameReport, FileHistoryEntry, StashEntry, TagEntry, parse_blame_porcelain, parse_file_history,
@@ -542,7 +543,7 @@ pub(crate) async fn detect_operation(git: &GitRunner, repo: &str) -> Option<Repo
 }
 
 #[async_trait]
-impl WorkingTreeGateway for GitWorkingTree {
+impl WorkingTreeReader for GitWorkingTree {
     async fn status(&self, repo: &str) -> AppResult<RepoStatus> {
         let out = self
             .git
@@ -604,7 +605,10 @@ impl WorkingTreeGateway for GitWorkingTree {
     async fn unstaged_diff(&self, repo: &str) -> AppResult<String> {
         self.git.exec(repo, &git_args!["diff", "-M"]).await
     }
+}
 
+#[async_trait]
+impl WorkingTreeWriter for GitWorkingTree {
     // A1 (#412): las rutas del usuario son literales (`--literal-pathspecs`); `--` no desactiva
     // la magia de pathspec y `*.log` o `t*` afectarían a otros archivos.
     async fn stage(&self, repo: &str, paths: &[String]) -> AppResult<()> {
@@ -827,7 +831,7 @@ impl GitStashes {
 }
 
 #[async_trait]
-impl StashGateway for GitStashes {
+impl StashReader for GitStashes {
     async fn list(&self, repo: &str) -> AppResult<Vec<StashEntry>> {
         let out = self
             .git
@@ -854,7 +858,10 @@ impl StashGateway for GitStashes {
             )
             .await
     }
+}
 
+#[async_trait]
+impl StashWriter for GitStashes {
     async fn apply(&self, repo: &str, index: u32) -> AppResult<OperationOutcome> {
         self.apply_or_pop(repo, "apply", index).await
     }
@@ -906,7 +913,7 @@ impl GitTags {
 }
 
 #[async_trait]
-impl TagGateway for GitTags {
+impl TagReader for GitTags {
     async fn published_names(&self, repo: &str) -> AppResult<Vec<String>> {
         let remote = self.remote(repo).await?;
         let opts = GitOptions {
@@ -943,7 +950,10 @@ impl TagGateway for GitTags {
             .await?;
         Ok(parse_tag_list(&out))
     }
+}
 
+#[async_trait]
+impl TagWriter for GitTags {
     async fn create(
         &self,
         repo: &str,
@@ -1073,7 +1083,7 @@ pub(crate) fn parse_remotes(out: &str) -> Vec<RemoteDto> {
 }
 
 #[async_trait]
-impl BranchGateway for GitBranches {
+impl BranchReader for GitBranches {
     async fn list(&self, repo: &str) -> AppResult<BranchesDto> {
         let remotes = parse_remotes(
             &self
@@ -1104,7 +1114,10 @@ impl BranchGateway for GitBranches {
             remotes,
         })
     }
+}
 
+#[async_trait]
+impl BranchWriter for GitBranches {
     async fn checkout(&self, repo: &str, reference: &str) -> AppResult<()> {
         let r = GitRevision::parse(
             reference,
@@ -1336,12 +1349,71 @@ fn force_push_args(remote: &str, branch: &str, expected: Option<&str>) -> Vec<St
 }
 
 #[async_trait]
-impl RemoteGateway for GitRemotes {
+impl RemoteReader for GitRemotes {
     async fn list(&self, repo: &str) -> AppResult<Vec<RemoteDto>> {
         let out = self.git.exec(repo, &git_args!["remote", "-v"]).await?;
         Ok(parse_remotes(&out))
     }
 
+    async fn force_push_preview(
+        &self,
+        repo: &str,
+        remote: Option<&str>,
+        branch: Option<&str>,
+    ) -> AppResult<ForcePushPreview> {
+        if let Some(r) = remote {
+            GitRevision::parse(r, "vc.invalid-ref", format!("Referencia no válida: {r}"))?;
+        }
+        if let Some(b) = branch {
+            GitRevision::parse(b, "vc.invalid-ref", format!("Referencia no válida: {b}"))?;
+        }
+        let branch = match branch {
+            Some(b) => b.to_string(),
+            None => self.current_branch(repo).await?,
+        };
+        let remote = self.resolve_remote(repo, &branch, remote).await?;
+        let local_hash = self
+            .git
+            .exec(repo, &git_args!["rev-parse", "HEAD"])
+            .await?
+            .trim()
+            .to_string();
+        let remote_hash = self.remote_branch_hash(repo, &remote, &branch).await?;
+        let fast_forward = match remote_hash.as_deref() {
+            None => true,
+            Some(hash) => {
+                let out = self
+                    .git
+                    .run_raw(
+                        Some(repo),
+                        &git_args!["merge-base", "--is-ancestor", hash, &local_hash],
+                        &GitOptions::default(),
+                    )
+                    .await;
+                out.code == 0
+            }
+        };
+        let lost_commits = match remote_hash.as_deref() {
+            Some(hash) if !fast_forward => {
+                self.lost_commits(repo, &local_hash, &remote, &branch, hash)
+                    .await
+            }
+            _ => Vec::new(),
+        };
+        Ok(ForcePushPreview {
+            remote: remote.clone(),
+            branch: branch.clone(),
+            remote_ref: format!("refs/heads/{branch}"),
+            local_hash,
+            remote_hash,
+            fast_forward,
+            lost_commits,
+        })
+    }
+}
+
+#[async_trait]
+impl RemoteWriter for GitRemotes {
     async fn add(
         &self,
         repo: &str,
@@ -1427,62 +1499,6 @@ impl RemoteGateway for GitRemotes {
             .exec(repo, &git_args!["remote", "remove", name.value()])
             .await
             .map(drop)
-    }
-
-    async fn force_push_preview(
-        &self,
-        repo: &str,
-        remote: Option<&str>,
-        branch: Option<&str>,
-    ) -> AppResult<ForcePushPreview> {
-        if let Some(r) = remote {
-            GitRevision::parse(r, "vc.invalid-ref", format!("Referencia no válida: {r}"))?;
-        }
-        if let Some(b) = branch {
-            GitRevision::parse(b, "vc.invalid-ref", format!("Referencia no válida: {b}"))?;
-        }
-        let branch = match branch {
-            Some(b) => b.to_string(),
-            None => self.current_branch(repo).await?,
-        };
-        let remote = self.resolve_remote(repo, &branch, remote).await?;
-        let local_hash = self
-            .git
-            .exec(repo, &git_args!["rev-parse", "HEAD"])
-            .await?
-            .trim()
-            .to_string();
-        let remote_hash = self.remote_branch_hash(repo, &remote, &branch).await?;
-        let fast_forward = match remote_hash.as_deref() {
-            None => true,
-            Some(hash) => {
-                let out = self
-                    .git
-                    .run_raw(
-                        Some(repo),
-                        &git_args!["merge-base", "--is-ancestor", hash, &local_hash],
-                        &GitOptions::default(),
-                    )
-                    .await;
-                out.code == 0
-            }
-        };
-        let lost_commits = match remote_hash.as_deref() {
-            Some(hash) if !fast_forward => {
-                self.lost_commits(repo, &local_hash, &remote, &branch, hash)
-                    .await
-            }
-            _ => Vec::new(),
-        };
-        Ok(ForcePushPreview {
-            remote: remote.clone(),
-            branch: branch.clone(),
-            remote_ref: format!("refs/heads/{branch}"),
-            local_hash,
-            remote_hash,
-            fast_forward,
-            lost_commits,
-        })
     }
 
     async fn force_push(

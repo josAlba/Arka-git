@@ -10,7 +10,8 @@ use std::path::PathBuf;
 use arka_contract::{MergeCommitDto, RebaseActionDto, RebaseCommitDto, RepoOperation};
 use arka_core::shared::{AppResult, DomainError, GitRevision, Progress, fail};
 use arka_core::version_control::application::ports::{
-    CancelToken, IntegrationGateway, MergePreviewData, OperationContext, OperationOutcome,
+    CancelToken, IntegrationReader, IntegrationWriter, MergePreviewData, OperationContext,
+    OperationOutcome,
 };
 use arka_core::version_control::domain::{
     MergeStrategy, MergeTreePreview, OperationStep, RebasePlan, ResetKind, branch_from_head_name,
@@ -611,7 +612,7 @@ fn parse_rebase_commits(output: &str) -> Vec<RebaseCommitDto> {
 }
 
 #[async_trait]
-impl IntegrationGateway for GitIntegration {
+impl IntegrationReader for GitIntegration {
     async fn merge_preview(
         &self,
         repo: &str,
@@ -708,6 +709,35 @@ impl IntegrationGateway for GitIntegration {
         })
     }
 
+    async fn rebase_preview(&self, repo: &str, upstream: &str) -> AppResult<Vec<RebaseCommitDto>> {
+        let upstream = GitRevision::parse(
+            upstream,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {upstream}"),
+        )?;
+        let out = self
+            .git
+            .exec(
+                repo,
+                &git_args![
+                    "log",
+                    "--reverse",
+                    "--format=%H%x1f%h%x1f%an%x1f%ae%x1f%aI%x1f%s%x1f%B%x1e",
+                    format!("{}..HEAD", upstream.value()),
+                    "--"
+                ],
+            )
+            .await?;
+        Ok(parse_rebase_commits(&out))
+    }
+
+    async fn operation_context(&self, repo: &str) -> AppResult<OperationContext> {
+        self.context(repo).await
+    }
+}
+
+#[async_trait]
+impl IntegrationWriter for GitIntegration {
     async fn merge(
         &self,
         repo: &str,
@@ -747,28 +777,6 @@ impl IntegrationGateway for GitIntegration {
             _ => format!("{} integrada en {}", source.value(), _target.value()),
         };
         Ok(self.outcome(repo, done).await)
-    }
-
-    async fn rebase_preview(&self, repo: &str, upstream: &str) -> AppResult<Vec<RebaseCommitDto>> {
-        let upstream = GitRevision::parse(
-            upstream,
-            "vc.invalid-ref",
-            format!("Referencia no válida: {upstream}"),
-        )?;
-        let out = self
-            .git
-            .exec(
-                repo,
-                &git_args![
-                    "log",
-                    "--reverse",
-                    "--format=%H%x1f%h%x1f%an%x1f%ae%x1f%aI%x1f%s%x1f%B%x1e",
-                    format!("{}..HEAD", upstream.value()),
-                    "--"
-                ],
-            )
-            .await?;
-        Ok(parse_rebase_commits(&out))
     }
 
     async fn rebase(
@@ -1085,10 +1093,6 @@ impl IntegrationGateway for GitIntegration {
             return Err(e);
         }
         Ok(self.outcome(repo, "Commit actual saltado.").await)
-    }
-
-    async fn operation_context(&self, repo: &str) -> AppResult<OperationContext> {
-        self.context(repo).await
     }
 }
 

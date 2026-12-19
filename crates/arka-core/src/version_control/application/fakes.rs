@@ -9,11 +9,12 @@ use arka_contract::{
 use async_trait::async_trait;
 
 use super::ports::{
-    BranchGateway, CancelToken, CommitDate, CommitHistoryReader, ConflictGateway, ConflictVersions,
-    FileHistoryReader, ForcePushPreview, IntegrationGateway, LogEntry, MergePreviewData,
-    OperationContext, OperationOutcome, PatchApplication, PatchGateway, RemoteGateway, RepoStatus,
-    RepositoryMaintenanceReader, RepositoryMaintenanceWriter, StashGateway, TagGateway,
-    TagPushResult, WorkingTreeGateway, WorktreeGateway,
+    BranchReader, BranchWriter, CancelToken, CommitDate, CommitHistoryReader, ConflictGateway,
+    ConflictVersions, FileHistoryReader, ForcePushPreview, IntegrationReader, IntegrationWriter,
+    LogEntry, MergePreviewData, OperationContext, OperationOutcome, PatchApplication, PatchGateway,
+    RemoteReader, RemoteWriter, RepoStatus, RepositoryMaintenanceReader,
+    RepositoryMaintenanceWriter, StashReader, StashWriter, TagPushResult, TagReader, TagWriter,
+    WorkingTreeReader, WorkingTreeWriter, WorktreeReader, WorktreeWriter,
 };
 use crate::shared::{AppResult, DomainError, Progress, fail};
 use crate::version_control::domain::{
@@ -202,7 +203,7 @@ impl FakeWorkingTree {
 }
 
 #[async_trait]
-impl WorkingTreeGateway for FakeWorkingTree {
+impl WorkingTreeReader for FakeWorkingTree {
     async fn status(&self, repo: &str) -> AppResult<RepoStatus> {
         if self
             .status_failures
@@ -233,6 +234,10 @@ impl WorkingTreeGateway for FakeWorkingTree {
     async fn unstaged_diff(&self, _repo: &str) -> AppResult<String> {
         Ok(String::new())
     }
+}
+
+#[async_trait]
+impl WorkingTreeWriter for FakeWorkingTree {
     async fn stage(&self, _repo: &str, paths: &[String]) -> AppResult<()> {
         self.record("stage", paths)
     }
@@ -308,7 +313,7 @@ impl FakeStashes {
 }
 
 #[async_trait]
-impl StashGateway for FakeStashes {
+impl StashReader for FakeStashes {
     async fn list(&self, _repo: &str) -> AppResult<Vec<StashEntry>> {
         self.calls.lock().unwrap().push("list".into());
         Ok(self.entries.lock().unwrap().clone())
@@ -317,6 +322,10 @@ impl StashGateway for FakeStashes {
         self.calls.lock().unwrap().push(format!("diff:{index}"));
         Ok(self.diff.clone())
     }
+}
+
+#[async_trait]
+impl StashWriter for FakeStashes {
     async fn apply(&self, _repo: &str, index: u32) -> AppResult<OperationOutcome> {
         self.outcome("apply", index)
     }
@@ -345,7 +354,7 @@ impl FakeTags {
 }
 
 #[async_trait]
-impl TagGateway for FakeTags {
+impl TagReader for FakeTags {
     async fn published_names(&self, _repo: &str) -> AppResult<Vec<String>> {
         Ok(self
             .entries
@@ -360,6 +369,10 @@ impl TagGateway for FakeTags {
         self.calls.lock().unwrap().push("list".into());
         Ok(self.entries.lock().unwrap().clone())
     }
+}
+
+#[async_trait]
+impl TagWriter for FakeTags {
     async fn create(
         &self,
         _repo: &str,
@@ -443,10 +456,14 @@ impl FakeBranches {
 }
 
 #[async_trait]
-impl BranchGateway for FakeBranches {
+impl BranchReader for FakeBranches {
     async fn list(&self, _repo: &str) -> AppResult<BranchesDto> {
         Ok(self.data.clone())
     }
+}
+
+#[async_trait]
+impl BranchWriter for FakeBranches {
     async fn checkout(&self, _repo: &str, reference: &str) -> AppResult<()> {
         self.calls
             .lock()
@@ -500,13 +517,31 @@ impl FakeWorktrees {
 }
 
 #[async_trait]
-impl WorktreeGateway for FakeWorktrees {
+impl WorktreeReader for FakeWorktrees {
     async fn list(&self, _repo: &str) -> AppResult<Vec<Worktree>> {
         if let Some(e) = &self.list_error {
             return Err(e.clone());
         }
         Ok(self.items.clone())
     }
+    async fn path_state(&self, path: &str) -> AppResult<WorktreePathState> {
+        if self.offline_paths.iter().any(|offline| offline == path) {
+            return Ok(WorktreePathState::Missing);
+        }
+        // Las rutas de worktrees ya listados existen salvo que se marquen como desconectadas;
+        // el resto son candidatas a carpeta destino y usan el estado configurado en el test.
+        if self.items.iter().any(|item| item.path == path) {
+            return Ok(WorktreePathState::Occupied);
+        }
+        Ok(self.path_state)
+    }
+    async fn is_branch_merged(&self, _repo: &str, branch: &str) -> AppResult<bool> {
+        Ok(self.merged_branches.iter().any(|b| b == branch))
+    }
+}
+
+#[async_trait]
+impl WorktreeWriter for FakeWorktrees {
     async fn add(
         &self,
         _repo: &str,
@@ -551,20 +586,6 @@ impl WorktreeGateway for FakeWorktrees {
         self.calls.lock().unwrap().push("prune".into());
         Ok(())
     }
-    async fn path_state(&self, path: &str) -> AppResult<WorktreePathState> {
-        if self.offline_paths.iter().any(|offline| offline == path) {
-            return Ok(WorktreePathState::Missing);
-        }
-        // Las rutas de worktrees ya listados existen salvo que se marquen como desconectadas;
-        // el resto son candidatas a carpeta destino y usan el estado configurado en el test.
-        if self.items.iter().any(|item| item.path == path) {
-            return Ok(WorktreePathState::Occupied);
-        }
-        Ok(self.path_state)
-    }
-    async fn is_branch_merged(&self, _repo: &str, branch: &str) -> AppResult<bool> {
-        Ok(self.merged_branches.iter().any(|b| b == branch))
-    }
 }
 
 /// Registra las llamadas y reenvía una línea de progreso para comprobar el streaming.
@@ -607,7 +628,27 @@ impl FakeRemotes {
 }
 
 #[async_trait]
-impl RemoteGateway for FakeRemotes {
+impl RemoteReader for FakeRemotes {
+    async fn list(&self, _repo: &str) -> AppResult<Vec<RemoteDto>> {
+        self.record("list".into(), None)?;
+        Ok(self.list.lock().unwrap().clone())
+    }
+    async fn force_push_preview(
+        &self,
+        _repo: &str,
+        remote: Option<&str>,
+        branch: Option<&str>,
+    ) -> AppResult<ForcePushPreview> {
+        self.record(
+            format!("preview:{}:{}", remote.unwrap_or(""), branch.unwrap_or("")),
+            None,
+        )?;
+        Ok(self.preview.lock().unwrap().clone())
+    }
+}
+
+#[async_trait]
+impl RemoteWriter for FakeRemotes {
     async fn fetch(
         &self,
         _repo: &str,
@@ -638,10 +679,6 @@ impl RemoteGateway for FakeRemotes {
     ) -> AppResult<()> {
         self.record(format!("push:{set_upstream}"), progress)
     }
-    async fn list(&self, _repo: &str) -> AppResult<Vec<RemoteDto>> {
-        self.record("list".into(), None)?;
-        Ok(self.list.lock().unwrap().clone())
-    }
     async fn add(
         &self,
         _repo: &str,
@@ -668,18 +705,6 @@ impl RemoteGateway for FakeRemotes {
     }
     async fn remove(&self, _repo: &str, name: &str) -> AppResult<()> {
         self.record(format!("remove:{name}"), None)
-    }
-    async fn force_push_preview(
-        &self,
-        _repo: &str,
-        remote: Option<&str>,
-        branch: Option<&str>,
-    ) -> AppResult<ForcePushPreview> {
-        self.record(
-            format!("preview:{}:{}", remote.unwrap_or(""), branch.unwrap_or("")),
-            None,
-        )?;
-        Ok(self.preview.lock().unwrap().clone())
     }
     async fn force_push(
         &self,
@@ -944,7 +969,7 @@ impl FakeIntegration {
     }
 }
 #[async_trait]
-impl IntegrationGateway for FakeIntegration {
+impl IntegrationReader for FakeIntegration {
     async fn merge_preview(
         &self,
         _repo: &str,
@@ -957,6 +982,27 @@ impl IntegrationGateway for FakeIntegration {
         }
     }
 
+    async fn rebase_preview(
+        &self,
+        _repo: &str,
+        _upstream: &str,
+    ) -> AppResult<Vec<RebaseCommitDto>> {
+        match &self.error {
+            Some(e) => Err(e.clone()),
+            None => Ok(self.rebase_commits.clone()),
+        }
+    }
+
+    async fn operation_context(&self, _repo: &str) -> AppResult<OperationContext> {
+        match &self.error {
+            Some(e) => Err(e.clone()),
+            None => Ok(self.context.lock().unwrap().clone()),
+        }
+    }
+}
+
+#[async_trait]
+impl IntegrationWriter for FakeIntegration {
     async fn merge(
         &self,
         _repo: &str,
@@ -971,17 +1017,6 @@ impl IntegrationGateway for FakeIntegration {
             .unwrap()
             .push(format!("{source}:{target}:{}", strategy.flag()));
         self.result()
-    }
-
-    async fn rebase_preview(
-        &self,
-        _repo: &str,
-        _upstream: &str,
-    ) -> AppResult<Vec<RebaseCommitDto>> {
-        match &self.error {
-            Some(e) => Err(e.clone()),
-            None => Ok(self.rebase_commits.clone()),
-        }
     }
 
     async fn rebase(
@@ -1064,13 +1099,6 @@ impl IntegrationGateway for FakeIntegration {
     async fn skip_operation(&self, _repo: &str) -> AppResult<OperationOutcome> {
         self.operation_calls.lock().unwrap().push("skip".into());
         self.result()
-    }
-
-    async fn operation_context(&self, _repo: &str) -> AppResult<OperationContext> {
-        match &self.error {
-            Some(e) => Err(e.clone()),
-            None => Ok(self.context.lock().unwrap().clone()),
-        }
     }
 }
 

@@ -10,8 +10,8 @@ use arka_contract::{
 use async_trait::async_trait;
 
 use super::ports::{
-    BranchGateway, IntegrationGateway, RefCompareGateway, RefGateway, WorkingTreeGateway,
-    progress_of,
+    BranchReader, BranchWriter, IntegrationWriter, RefCompareGateway, RefGateway,
+    WorkingTreeReader, progress_of,
 };
 use super::undo::Journaled;
 use crate::shared::{AppResult, Clock, Ctx, Handler, fail};
@@ -49,16 +49,16 @@ impl Handler<VcReflogExpiry> for ReflogExpiryQueryHandler {
 /// F-25.8: qué archivos y commits cambiarían al recuperar un estado.
 pub struct RecoverPreviewQueryHandler {
     compare: Arc<dyn RefCompareGateway>,
-    working_tree: Arc<dyn WorkingTreeGateway>,
-    branches: Arc<dyn BranchGateway>,
+    working_tree: Arc<dyn WorkingTreeReader>,
+    branches: Arc<dyn BranchReader>,
     clock: Arc<dyn Clock>,
 }
 
 impl RecoverPreviewQueryHandler {
     pub fn new(
         compare: Arc<dyn RefCompareGateway>,
-        working_tree: Arc<dyn WorkingTreeGateway>,
-        branches: Arc<dyn BranchGateway>,
+        working_tree: Arc<dyn WorkingTreeReader>,
+        branches: Arc<dyn BranchReader>,
         clock: Arc<dyn Clock>,
     ) -> Self {
         Self {
@@ -122,21 +122,25 @@ impl Journaled for RecoverState {
 
 /// F-25.8: crea la rama de seguridad (si se pide) y lleva HEAD al estado elegido.
 pub struct RecoverStateHandler {
-    integration: Arc<dyn IntegrationGateway>,
-    working_tree: Arc<dyn WorkingTreeGateway>,
-    branches: Arc<dyn BranchGateway>,
+    integration: Arc<dyn IntegrationWriter>,
+    working_tree: Arc<dyn WorkingTreeReader>,
+    branches: Arc<dyn BranchReader>,
+    branches_writer: Arc<dyn BranchWriter>,
 }
 
 impl RecoverStateHandler {
-    pub fn new(
-        integration: Arc<dyn IntegrationGateway>,
-        working_tree: Arc<dyn WorkingTreeGateway>,
-        branches: Arc<dyn BranchGateway>,
+    pub fn new<T: BranchReader + BranchWriter + 'static>(
+        integration: Arc<dyn IntegrationWriter>,
+        working_tree: Arc<dyn WorkingTreeReader>,
+        branches: Arc<T>,
     ) -> Self {
+        let reader: Arc<dyn BranchReader> = branches.clone();
+        let writer: Arc<dyn BranchWriter> = branches;
         Self {
             integration,
             working_tree,
-            branches,
+            branches: reader,
+            branches_writer: writer,
         }
     }
 }
@@ -165,7 +169,7 @@ impl Handler<RecoverState> for RecoverStateHandler {
                 );
             }
             ctx.emit(format!("Creando la rama de seguridad {}…", name.value()));
-            self.branches
+            self.branches_writer
                 .create(&p.repo, name.value(), "HEAD", false)
                 .await?;
         }
