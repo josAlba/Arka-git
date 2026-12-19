@@ -21,6 +21,7 @@ pub mod branch_row;
 pub mod branch_tree;
 pub mod branch_worktree;
 pub mod chat;
+pub mod change_bar;
 pub mod commands;
 pub mod commit_form;
 pub mod compare;

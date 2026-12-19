@@ -199,6 +199,29 @@ plegado, un clic explícito en un commit o `Enter` lo reabre; las flechas solo m
 contextuales (menú y botones): ver diff, copiar ruta, checkout, crear rama aquí, crear tag aquí, cherry-pick,
 revert, reset a este commit, copiar hash, explicar con IA.
 
+- **Resumen de cambios estilo GitHub (#428):** las líneas añadidas se muestran en verde y negrita
+  (`--ok`), las eliminadas en rojo y negrita (`--danger`) y a su derecha una barra decorativa
+  (`aria-hidden`) de 5 cuadros redondeados con verde, rojo y neutro. Con
+  `total = añadidas + eliminadas`: si `total > 5`, verdes = `floor(5 × añadidas / total)`,
+  rojos = `floor(5 × eliminadas / total)` y grises = `5 − verdes − rojos`; si `total ≤ 5`, un cuadro
+  por línea cambiada y el resto grises. El recuento de archivos del panel usa i18n (`es`/`en`).
+
+```gherkin
+Escenario: Resumen de un commit con cambios
+  Dado un commit con 3296 líneas añadidas y 361 eliminadas
+  Cuando lo selecciono en el Historial
+  Entonces el panel derecho muestra "+3296" en verde y "−361" en rojo, en negrita
+  Y a su derecha 4 cuadros verdes y 1 gris
+
+Escenario: Commit pequeño
+  Dado un commit con 2 líneas añadidas y 1 eliminada
+  Entonces la barra muestra 2 cuadros verdes, 1 rojo y 2 grises
+
+Escenario: Commit sin líneas cambiadas
+  Dado un commit que solo renombra o cambia binarios
+  Entonces los 5 cuadros son grises
+```
+
 **Visor de archivo en el área central (#365)**: el diff de un archivo del commit se abre en el área central, en
 lugar del grafo y no en un modal. El grafo sigue montado debajo, con su scroll y su selección. El panel derecho
 sigue visible con el archivo resaltado. La cabecera del visor tiene «← Historial» (`Esc`), la ruta, la posición

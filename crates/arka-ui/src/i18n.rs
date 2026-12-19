@@ -1329,6 +1329,8 @@ pub const DICT: &[Entry] = &[
         "Commit list. Use Up/Down, Home and End to move; Enter opens the commit details."
     ),
     entry!("graph.detail_title", "Detalle del commit", "Commit details"),
+    entry!("graph.files_count_one", "{n} archivo", "{n} file"),
+    entry!("graph.files_count_many", "{n} archivos", "{n} files"),
     entry!(
         "graph.detail_loading",
         "Cargando detalle del commit…",
@@ -15971,6 +15973,47 @@ mod tests {
             assert_ne!(translate(Language::Es, key), key, "sin traducir: {key}");
             assert_ne!(translate(Language::En, key), key, "sin traducir: {key}");
         }
+    }
+
+    /// F-02.3 (#428): el recuento de archivos del detalle de commit ya no está fijo en español.
+    #[test]
+    fn issue_428_commit_file_counts_are_translated() {
+        assert_eq!(
+            tp_lang(
+                Language::Es,
+                "graph.files_count_one",
+                "graph.files_count_many",
+                1
+            ),
+            "1 archivo"
+        );
+        assert_eq!(
+            tp_lang(
+                Language::Es,
+                "graph.files_count_one",
+                "graph.files_count_many",
+                2
+            ),
+            "2 archivos"
+        );
+        assert_eq!(
+            tp_lang(
+                Language::En,
+                "graph.files_count_one",
+                "graph.files_count_many",
+                1
+            ),
+            "1 file"
+        );
+        assert_eq!(
+            tp_lang(
+                Language::En,
+                "graph.files_count_one",
+                "graph.files_count_many",
+                2
+            ),
+            "2 files"
+        );
     }
 
     #[test]
