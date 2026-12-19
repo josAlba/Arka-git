@@ -6,7 +6,7 @@ use std::time::Duration;
 use arka_contract::{
     AiProviderKind, ChatAttachmentDto, DEFAULT_AUTO_FETCH_MINUTES, DEFAULT_GRAVATAR_ENABLED,
     DEFAULT_NOTIFICATIONS_ENABLED, DEFAULT_SIGNATURE_BADGES, ErrorDto, HistoryFilterDto,
-    HookFailureDto, ProjectSnapshotDto, ReviewTargetDto, WorkspaceSnapshot,
+    HookFailureDto, ProjectSnapshotDto, ReviewTargetDto, SyntaxTheme, WorkspaceSnapshot,
 };
 use leptos::prelude::*;
 
@@ -446,6 +446,8 @@ pub struct Store {
     pub auto_fetch_minutes: RwSignal<u32>,
     /// F-28: notificaciones del sistema activas.
     pub notifications_enabled: RwSignal<bool>,
+    /// F-33.9 (#394): tema de resaltado de sintaxis (se aplica al instante en toda la UI).
+    pub syntax_theme: RwSignal<SyntaxTheme>,
     /// F-31: badges de firma en el Historial.
     pub signature_badges: RwSignal<bool>,
     /// Sección destino al abrir Ajustes desde un acceso directo (perfil, IA…).
@@ -602,6 +604,7 @@ impl Store {
             gravatar_enabled: RwSignal::new(DEFAULT_GRAVATAR_ENABLED),
             auto_fetch_minutes: RwSignal::new(DEFAULT_AUTO_FETCH_MINUTES),
             notifications_enabled: RwSignal::new(DEFAULT_NOTIFICATIONS_ENABLED),
+            syntax_theme: RwSignal::new(SyntaxTheme::Follow),
             signature_badges: RwSignal::new(DEFAULT_SIGNATURE_BADGES),
             settings_target: RwSignal::new(None),
             sidebar_open: RwSignal::new(load_open(&panels::SIDEBAR)),

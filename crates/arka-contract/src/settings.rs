@@ -11,6 +11,19 @@ pub enum Theme {
     System,
 }
 
+/// F-33.9 (#394): tema de resaltado de sintaxis elegido por el usuario.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SyntaxTheme {
+    /// Sigue el tema de la app: GitHub Dark con tema oscuro y GitHub Light con tema claro.
+    #[default]
+    Follow,
+    GithubLight,
+    GithubDark,
+    Monokai,
+    OneDark,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Language {
@@ -29,6 +42,9 @@ pub enum PullMode {
 #[serde(rename_all = "camelCase")]
 pub struct AppSettingsDto {
     pub theme: Theme,
+    /// F-33.9 (#394): tema del resaltado de sintaxis; por defecto sigue al de la app.
+    #[serde(default)]
+    pub syntax_theme: SyntaxTheme,
     pub language: Language,
     pub git_path: String,
     /// F-13.1: binario de `gh` (por defecto, `gh` del `PATH`).
@@ -313,6 +329,7 @@ impl Default for AppSettingsDto {
     fn default() -> Self {
         Self {
             theme: Theme::Dark,
+            syntax_theme: SyntaxTheme::Follow,
             language: Language::Es,
             git_path: "git".into(),
             gh_path: DEFAULT_GH_PATH.into(),
@@ -353,6 +370,9 @@ where
 pub struct SettingsPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<Theme>,
+    /// F-33.9 (#394): tema del resaltado de sintaxis; si falta, se conserva el guardado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub syntax_theme: Option<SyntaxTheme>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<Language>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -650,5 +670,27 @@ mod tests {
         assert_eq!(patch.auto_fetch_minutes, Some(0));
         let absent: SettingsPatch = serde_json::from_str("{}").unwrap();
         assert_eq!(absent.auto_fetch_minutes, None);
+    }
+
+    #[test]
+    fn f_33_9_el_tema_de_sintaxis_por_defecto_sigue_al_de_la_app_y_es_compatible() {
+        assert_eq!(AppSettingsDto::default().syntax_theme, SyntaxTheme::Follow);
+        let legacy: AppSettingsDto = serde_json::from_str(
+            r#"{"theme":"dark","language":"es","gitPath":"git","pullMode":"merge"}"#,
+        )
+        .unwrap();
+        assert_eq!(legacy.syntax_theme, SyntaxTheme::Follow);
+        let json = serde_json::to_value(AppSettingsDto::default()).unwrap();
+        assert_eq!(json["syntaxTheme"], serde_json::json!("follow"));
+        let patch: SettingsPatch = serde_json::from_str(r#"{"syntaxTheme":"monokai"}"#).unwrap();
+        assert_eq!(patch.syntax_theme, Some(SyntaxTheme::Monokai));
+        assert_eq!(
+            serde_json::to_string(&SyntaxTheme::GithubDark).unwrap(),
+            r#""githubDark""#
+        );
+        assert_eq!(
+            serde_json::to_string(&SyntaxTheme::OneDark).unwrap(),
+            r#""oneDark""#
+        );
     }
 }

@@ -173,6 +173,100 @@
   --tone-danger-from: #d23753;
   --tone-danger-to: #a40e26;
 }
+/* F-33.9 (#394): temas del resaltado de sintaxis (paletas propias, contraste AA sobre fondos y diffs). */
+:root,
+[data-code-theme='github-dark'] {
+  --syn-bg: #0b0e14;
+  --syn-add-bg: #12261e;
+  --syn-del-bg: #2d1419;
+  --syn-add-word-bg: #1d4a32;
+  --syn-del-word-bg: #5a2028;
+  --syn-muted: #8b949e;
+  --syn-plain: #e6edf3;
+  --syn-keyword: #ff7b72;
+  --syn-type: #ffa657;
+  --syn-function: #d2a8ff;
+  --syn-method: #79c0ff;
+  --syn-variable: #c9d1d9;
+  --syn-parameter: #ff9bce;
+  --syn-property: #7ee787;
+  --syn-constant: #ffd866;
+  --syn-string: #a5d6ff;
+  --syn-number: #f78c6c;
+  --syn-comment: #8b949e;
+  --syn-operator: #ff9e64;
+  --syn-annotation: #bc8cff;
+  --syn-macro: #f0883e;
+}
+[data-code-theme='github-light'] {
+  --syn-bg: #f6f8fa;
+  --syn-add-bg: #e6ffec;
+  --syn-del-bg: #ffebe9;
+  --syn-add-word-bg: #abf2bc;
+  --syn-del-word-bg: #ffc0c4;
+  --syn-muted: #59636e;
+  --syn-plain: #1f2328;
+  --syn-keyword: #cf222e;
+  --syn-type: #953800;
+  --syn-function: #6639ba;
+  --syn-method: #0550ae;
+  --syn-variable: #24292f;
+  --syn-parameter: #953800;
+  --syn-property: #116329;
+  --syn-constant: #6639ba;
+  --syn-string: #0a3069;
+  --syn-number: #7d4e00;
+  --syn-comment: #59636e;
+  --syn-operator: #a40e26;
+  --syn-annotation: #6639ba;
+  --syn-macro: #953800;
+}
+[data-code-theme='monokai'] {
+  --syn-bg: #272822;
+  --syn-add-bg: #2e3b2f;
+  --syn-del-bg: #3e2a2d;
+  --syn-add-word-bg: #3f5a42;
+  --syn-del-word-bg: #5a3439;
+  --syn-muted: #a09c88;
+  --syn-plain: #f8f8f2;
+  --syn-keyword: #ff7ba2;
+  --syn-type: #66d9ef;
+  --syn-function: #a6e22e;
+  --syn-method: #8be9fd;
+  --syn-variable: #f8f8f2;
+  --syn-parameter: #fd971f;
+  --syn-property: #9ccfd8;
+  --syn-constant: #b794f6;
+  --syn-string: #e6db74;
+  --syn-number: #ffd866;
+  --syn-comment: #b3af9a;
+  --syn-operator: #ff7ba2;
+  --syn-annotation: #fd971f;
+  --syn-macro: #fd971f;
+}
+[data-code-theme='one-dark'] {
+  --syn-bg: #282c34;
+  --syn-add-bg: #253228;
+  --syn-del-bg: #3a2226;
+  --syn-add-word-bg: #334637;
+  --syn-del-word-bg: #532f35;
+  --syn-muted: #8c95a6;
+  --syn-plain: #abb2bf;
+  --syn-keyword: #c678dd;
+  --syn-type: #e5c07b;
+  --syn-function: #61afef;
+  --syn-method: #56b6c2;
+  --syn-variable: #abb2bf;
+  --syn-parameter: #d19a66;
+  --syn-property: #ef8f97;
+  --syn-constant: #b48ead;
+  --syn-string: #98c379;
+  --syn-number: #d19a66;
+  --syn-comment: #99a2b4;
+  --syn-operator: #56b6c2;
+  --syn-annotation: #e5c07b;
+  --syn-macro: #ef8f97;
+}
 * {
   box-sizing: border-box;
 }
@@ -20734,3 +20828,143 @@ mark.search-hit {
   overflow: auto;
   padding: 0 var(--space-2) var(--space-3);
 }
+
+/* ───────── F-33.9 (#394): resaltado de sintaxis y temas ───────── */
+.tok {
+  background: transparent;
+}
+.tok.keyword {
+  color: var(--syn-keyword);
+}
+.tok.type {
+  color: var(--syn-type);
+}
+.tok.function {
+  color: var(--syn-function);
+}
+.tok.method {
+  color: var(--syn-method);
+}
+.tok.variable {
+  color: var(--syn-variable);
+}
+.tok.parameter {
+  color: var(--syn-parameter);
+}
+.tok.property {
+  color: var(--syn-property);
+}
+.tok.constant {
+  color: var(--syn-constant);
+}
+.tok.string {
+  color: var(--syn-string);
+}
+.tok.number {
+  color: var(--syn-number);
+}
+.tok.comment {
+  color: var(--syn-comment);
+  font-style: italic;
+}
+.tok.operator {
+  color: var(--syn-operator);
+}
+.tok.annotation {
+  color: var(--syn-annotation);
+}
+.tok.macro {
+  color: var(--syn-macro);
+}
+.diff {
+  background: var(--syn-bg);
+  color: var(--syn-plain);
+}
+.diff .ln .no {
+  color: var(--syn-muted);
+}
+.diff .ln.add,
+.diff-split .add {
+  background: var(--syn-add-bg);
+}
+.diff .ln.del,
+.diff-split .del {
+  background: var(--syn-del-bg);
+}
+.diff .ln.hunk {
+  background: var(--syn-bg);
+  color: var(--syn-muted);
+}
+.diff .ln.hunk .hunk-text {
+  color: var(--syn-muted);
+}
+.diff .ln.meta {
+  color: var(--syn-muted);
+}
+.diff .ln .diff-prefix {
+  color: var(--syn-muted);
+  user-select: none;
+}
+.diff-syntax-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: 2px var(--space-2);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-1);
+}
+.syntax-theme-select.compact {
+  width: auto;
+  max-width: 190px;
+  height: 24px;
+  padding: 0 6px;
+  font-size: var(--font-xs);
+}
+.syntax-theme-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+.syntax-theme-field .syntax-theme-select {
+  width: auto;
+  min-width: 210px;
+}
+.syntax-preview {
+  flex: 1;
+  min-width: 240px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--syn-bg);
+  color: var(--syn-plain);
+  font-family: var(--mono);
+  font-size: var(--font-xs);
+  line-height: 1.5;
+  overflow: auto;
+}
+.syntax-preview code {
+  font-family: inherit;
+  white-space: pre;
+}
+.syntax-limit-note {
+  display: block;
+  padding: 4px var(--space-3);
+  color: var(--warn);
+  font-size: var(--font-xs);
+  background: var(--bg-1);
+}
+.gh-md-pre,
+.conflict-code,
+.conflict-context {
+  background: var(--syn-bg);
+  color: var(--syn-plain);
+}
+.assistant-md-pre,
+.assistant-code pre {
+  background: var(--syn-bg);
+  color: var(--syn-plain);
+}
+
