@@ -17,9 +17,7 @@ use super::handlers::{explain_unknown, resolve_range};
 use super::ports::{ReviewGitReader, SuggestedPatchGateway};
 use crate::assistant::application::Completion;
 use crate::assistant::application::chat_memory_attachment;
-use crate::assistant::application::ports::{
-    Prompt, PromptMessage, ReasoningEffort, RepoTextSource,
-};
+use crate::assistant::application::ports::RepoTextSource;
 use crate::memory::application::ports::ContextFacade;
 use crate::review::domain::{
     BudgetedDiff, MAX_CONTEXT_CHARS, MAX_IMPROVEMENTS_DIFF_CHARS, ReviewTarget,
@@ -27,8 +25,7 @@ use crate::review::domain::{
     improvements_system_prompt, improvements_user_prompt, merge_estimates, parse_improvements,
     validate_patch,
 };
-use crate::shared::ai::SecretsPolicy;
-use crate::shared::ai::estimate_tokens;
+use crate::shared::ai::{Prompt, PromptMessage, ReasoningEffort, SecretsPolicy, estimate_tokens};
 use crate::shared::{AppResult, Clock, Ctx, DomainError, Handler, Progress, fail};
 use crate::version_control::application::ports::RefCompareGateway;
 

@@ -16,13 +16,13 @@ use super::ports::{
     ReviewStateStore, ReviewSubmission, SubmissionComment,
 };
 use crate::assistant::application::Completion;
-use crate::assistant::application::ports::{Prompt, PromptMessage};
 use crate::review::domain::{
     DraftComment, DraftInput, MAX_AI_DIFF_CHARS, ReviewTarget, annotate_diff, fix_status,
     parse_findings, parse_raw_blobs, review_system_prompt, review_user_prompt, same_commit,
     truncate_diff,
 };
 use crate::shared::ai::SecretsPolicy;
+use crate::shared::ai::{Prompt, PromptMessage};
 use crate::shared::{
     AppResult, Clock, Ctx, DocumentStoreExt, DomainError, Handler, RepoRelativePath, fail,
 };

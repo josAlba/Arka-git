@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use arka_contract::{
     CommitInsightDto, CommitReviewPlanDto, CommitReviewStatusDto, CommitTimelineDto,
-    CommitTimelineItemDto, Language,
+    CommitTimelineItemDto,
 };
 use async_trait::async_trait;
 
@@ -14,31 +14,14 @@ use super::ports::{
     BackgroundCommitReviewer, CommitInfo, CommitInsightStore, CommitLog, InsightModel, ReviewJob,
     ReviewProgress,
 };
-use crate::assistant::application::Completion;
 use crate::memory::domain::commit_review::{
     AUTO_WINDOW, DIFF_BUDGET_BYTES, InsightMeta, MAX_BACKFILL, ReviewMode, build_prompt,
     empty_insight, estimate, insight_dto, parse_insight, prepare_diff, review_mode, select_auto,
     select_backfill,
 };
 use crate::memory::domain::module_map::modules_for_paths;
-use crate::shared::ai::Prompt;
 use crate::shared::ai::SecretsPolicy;
 use crate::shared::{AppResult, Clock, Ctx, DomainError, Handler};
-
-/// El proveedor de IA activo (F-12) redacta las notas.
-#[async_trait]
-impl InsightModel for Completion {
-    async fn describe(&self) -> Option<(String, String)> {
-        Completion::describe(self).await.ok()
-    }
-    async fn language(&self) -> Language {
-        Completion::language(self).await.unwrap_or(Language::Es)
-    }
-    async fn complete(&self, prompt: Prompt, ctx: &Ctx) -> AppResult<(String, String)> {
-        let reply = self.run_reporting(prompt, &ctx.silent()).await?;
-        Ok((reply.text, reply.model))
-    }
-}
 
 fn not_configured() -> DomainError {
     DomainError::new(

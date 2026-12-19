@@ -19,22 +19,24 @@ use async_trait::async_trait;
 use chrono::SecondsFormat;
 
 use super::ports::{
-    AiCompletionPort, ChatIdGenerator, CommitContext, CompletionRequest, ConflictContext,
-    ConflictContextSource, ReasoningEffort, RepoTextSource, SecretStore, secret_key,
+    ChatIdGenerator, CommitContext, ConflictContext, ConflictContextSource, RepoTextSource,
+    SecretStore, secret_key,
 };
 use crate::assistant::domain::{
     AgentAction, AiProviderConfig, AiSettingsState, Attachment, ChatHistoryState, CommitPrompt,
-    ConflictPrompt, MEMORY_ATTACHMENT_LABEL, Prompt, PromptBuilder, PromptLibrary, PromptMessage,
+    ConflictPrompt, MEMORY_ATTACHMENT_LABEL, PromptBuilder, PromptLibrary, PromptMessage,
     PromptMessages, SavedConversation, SavedPrompt, agent_final_text, attachment_block,
     estimate_tokens, extract_findings, normalize_title, parse_agent_action,
     parse_commit_suggestion, parse_conflict_suggestion, parse_pull_request, provider_info,
     providers, render_template, validate_prompt,
 };
-use crate::memory::application::ports::ContextFacade;
+use crate::memory::application::ports::{ContextFacade, InsightModel};
 use crate::memory::application::{
     ContextRequest, render_bundle_for_chat, render_readme, render_repo_overview,
 };
-use crate::shared::ai::SecretsPolicy;
+use crate::shared::ai::{
+    AiCompletionPort, CompletionRequest, Prompt, ReasoningEffort, SecretsPolicy,
+};
 use crate::shared::{
     AppResult, Clock, Ctx, DocumentStore, DocumentStoreExt, DomainError, Handler, fail,
 };
@@ -206,6 +208,23 @@ impl Completion {
     /// F-33.6: idioma en el que deben responder los modelos.
     pub async fn language(&self) -> AppResult<arka_contract::Language> {
         Ok(self.store.load().await?.language)
+    }
+}
+
+/// El proveedor de IA activo (F-12) redacta las notas de commits de memoria (F-21.33).
+#[async_trait]
+impl InsightModel for Completion {
+    async fn describe(&self) -> Option<(String, String)> {
+        Completion::describe(self).await.ok()
+    }
+    async fn language(&self) -> arka_contract::Language {
+        Completion::language(self)
+            .await
+            .unwrap_or(arka_contract::Language::Es)
+    }
+    async fn complete(&self, prompt: Prompt, ctx: &Ctx) -> AppResult<(String, String)> {
+        let reply = self.run_reporting(prompt, &ctx.silent()).await?;
+        Ok((reply.text, reply.model))
     }
 }
 
