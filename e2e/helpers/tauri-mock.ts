@@ -124,20 +124,21 @@ export async function installTauriMock(
           authorDate: row.date,
           committerName: row.authorName,
           committerDate: row.date,
-          files: [
-            {
-              path: 'crates/arka-ui/src/a11y.rs',
-              status: 'A',
-              additions: 96,
-              deletions: 0,
-            },
-            {
-              path: 'e2e/tests/a11y.spec.ts',
-              status: 'M',
-              additions: 42,
-              deletions: 3,
-            },
-          ],
+          files:
+            (data.commitFiles as Array<Record<string, unknown>> | null) ?? [
+              {
+                path: 'crates/arka-ui/src/a11y.rs',
+                status: 'A',
+                additions: 3000,
+                deletions: 0,
+              },
+              {
+                path: 'e2e/tests/a11y.spec.ts',
+                status: 'M',
+                additions: 296,
+                deletions: 361,
+              },
+            ],
         };
       };
 

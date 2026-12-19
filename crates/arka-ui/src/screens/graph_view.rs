@@ -15,6 +15,7 @@ use crate::branch_checkout::{checkout_targets, discard_plan};
 use crate::branch_drop::{DragRef, DropOp, DropTarget, drop_options};
 use crate::branch_pair::BranchRef;
 use crate::branch_tree::local_branch_colors;
+use crate::change_bar::{ChangeCell, change_bar};
 use crate::components::archive_wizard::ArchiveWizard;
 use crate::components::changed_files::{CommitFilesPanel, WipPanel};
 use crate::components::commit_graph::{CommitGraph, WipInfo};
@@ -494,6 +495,7 @@ fn CommitDetail(
         };
         let adds: u32 = d.files.iter().map(|f| f.additions).sum();
         let dels: u32 = d.files.iter().map(|f| f.deletions).sum();
+        let bar = change_bar(adds, dels);
         let full_hash = d.hash.clone();
         let parent_nav = d
             .parents
@@ -599,10 +601,25 @@ fn CommitDetail(
                 <CommitSignature repo=repo.get_value() hash=hash />
                 <CommitNotes repo=repo.get_value() hash=hash />
                 <section class="commit-files-section">
-                    <div class="row" style="margin-bottom: 6px">
-                        <strong class="grow">{d.files.len()} " archivos"</strong>
-                        <span style="color: var(--ok)">"+" {adds}</span>
-                        <span style="color: var(--danger)">"−" {dels}</span>
+                    <div class="row commit-files-summary">
+                        <strong class="grow">
+                            {tp("graph.files_count_one", "graph.files_count_many", d.files.len())}
+                        </strong>
+                        <span class="commit-stat commit-stat-added">"+" {adds}</span>
+                        <span class="commit-stat commit-stat-removed">"−" {dels}</span>
+                        <span class="commit-change-bar" aria-hidden="true">
+                            {bar
+                                .iter()
+                                .map(|cell| {
+                                    let class = match cell {
+                                        ChangeCell::Added => "change-cell change-cell-added",
+                                        ChangeCell::Removed => "change-cell change-cell-removed",
+                                        ChangeCell::Neutral => "change-cell change-cell-neutral",
+                                    };
+                                    view! { <span class=class></span> }
+                                })
+                                .collect_view()}
+                        </span>
                     </div>
                     <CommitFilesPanel
                         files=Signal::derive(move || tree_files.get())

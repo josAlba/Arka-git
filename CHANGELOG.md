@@ -64,6 +64,9 @@ Auditoría de arquitectura y bugs de 2026-12-17 (`docs/audits/2026-12-17-auditor
 
 ### Cambiado
 
+- **Resumen de cambios del commit al estilo GitHub** (#428, F-02.3): líneas añadidas en verde y negrita,
+  eliminadas en rojo y negrita y barra decorativa de 5 cuadros verdes, rojos y grises según su proporción;
+  el recuento de archivos del panel usa i18n. Las filas del árbol no cambian.
 - **La pestaña «Dependencias» se oculta** si el repositorio no tiene submódulos ni usa Git LFS (S13).
 - **Rendimiento** (#416):
   - El Historial ya no se recarga entero tras cada operación.

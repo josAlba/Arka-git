@@ -9104,6 +9104,40 @@ h4.assistant-md-h {
 .commit-files-section {
   min-width: 0;
 }
+.commit-files-summary {
+  margin-bottom: 6px;
+}
+.commit-stat {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.commit-stat-added {
+  color: var(--ok);
+}
+.commit-stat-removed {
+  color: var(--danger);
+}
+.commit-change-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.change-cell {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex: none;
+}
+.change-cell-added {
+  background: var(--ok);
+}
+.change-cell-removed {
+  background: var(--danger);
+}
+.change-cell-neutral {
+  background: color-mix(in srgb, var(--fg-2) 40%, transparent);
+}
 .files-toolbar {
   display: flex;
   align-items: center;

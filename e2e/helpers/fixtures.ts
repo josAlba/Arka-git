@@ -233,14 +233,14 @@ export function commitDetail(hash: string) {
       {
         path: 'crates/arka-ui/src/a11y.rs',
         status: 'A',
-        additions: 96,
+        additions: 3000,
         deletions: 0,
       },
       {
         path: 'e2e/tests/a11y.spec.ts',
         status: 'M',
-        additions: 42,
-        deletions: 3,
+        additions: 296,
+        deletions: 361,
       },
     ],
   };
@@ -1988,6 +1988,13 @@ export const fixtures = {
   lostCommits: lostCommits as Array<Record<string, unknown>>,
   submodules: submodules as Array<Record<string, unknown>>,
   submoduleRemote: submoduleRemote as Record<string, unknown>,
+  /** F-02.3 (#428): sobrescribe los archivos de `vc.commit` (barra de cambios). */
+  commitFiles: null as Array<{
+    path: string;
+    status: string;
+    additions: number;
+    deletions: number;
+  }> | null,
   /** F-26.7: sobrescribe el parche de `vc.commitFileDiff` (p. ej. un puntero de submódulo). */
   commitFileDiff: null as string | null,
   /** F-26.4: rutas que ya existen (la vista previa de «Añadir» las marca). */
