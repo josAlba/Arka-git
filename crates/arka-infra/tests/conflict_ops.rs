@@ -172,6 +172,44 @@ async fn f_07_2_diff3_expone_la_base_del_bloque() {
     );
 }
 
+/// S3: las rutas con `..` interno (`v1..v2.md`) son nombres válidos, no traversal.
+#[tokio::test]
+async fn s3_result_diff_acepta_rutas_con_dos_puntos_internos() {
+    let sb = Sandbox::new().await;
+    std::fs::create_dir_all(sb.dir.join("docs")).expect("docs dir");
+    let path = "docs/v1..v2.md";
+    sb.commit_file(path, "base\n", "base").await;
+    sb.sh(&["switch", "-q", "-c", "feature"]).await;
+    sb.commit_file(path, "feature\n", "feature").await;
+    sb.sh(&["switch", "-q", "main"]).await;
+    sb.commit_file(path, "main\n", "main").await;
+    let args = vec![
+        "merge".to_string(),
+        "--no-edit".to_string(),
+        "feature".to_string(),
+    ];
+    let _ = sb.git.exec(sb.root(), &args).await;
+    let conflict = sb.conflict();
+
+    let versions = conflict.versions(sb.root(), path).await.expect("versions");
+    assert_eq!(versions.base.as_deref(), Some("base\n"));
+    assert_eq!(versions.ours, "main\n");
+    assert_eq!(versions.theirs, "feature\n");
+    let diff = conflict
+        .result_diff(sb.root(), path)
+        .await
+        .expect("result diff");
+    assert!(diff.contains(path), "{diff}");
+    assert_eq!(
+        conflict
+            .result_diff(sb.root(), "../fuera.md")
+            .await
+            .unwrap_err()
+            .code,
+        "vc.invalid-ref"
+    );
+}
+
 /// A1 (#412): marcar como resuelto `[x]` no prepara `x` (la ruta es literal, no un pathspec glob).
 #[tokio::test]
 async fn audit_a1_marcar_resuelto_trata_la_ruta_como_literal() {

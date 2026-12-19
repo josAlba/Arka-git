@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use arka_core::assistant::application::ports::{ConflictContext, ConflictContextSource};
-use arka_core::shared::{AppResult, DomainError, GitRevision, fail};
+use arka_core::shared::{AppResult, DomainError, RepoRelativePath, fail};
 use arka_core::version_control::application::ports::{ConflictGateway, ConflictVersions};
 use arka_core::version_control::domain::ConflictFile;
 use async_trait::async_trait;
@@ -118,7 +118,7 @@ impl ConflictGateway for GitConflict {
     }
 
     async fn versions(&self, repo: &str, path: &str) -> AppResult<ConflictVersions> {
-        GitRevision::parse(
+        RepoRelativePath::parse(
             path,
             "vc.invalid-ref",
             format!("Referencia no válida: {path}"),
@@ -145,7 +145,7 @@ impl ConflictGateway for GitConflict {
     }
 
     async fn result_diff(&self, repo: &str, path: &str) -> AppResult<String> {
-        GitRevision::parse(
+        RepoRelativePath::parse(
             path,
             "vc.invalid-ref",
             format!("Referencia no válida: {path}"),
