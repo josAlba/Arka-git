@@ -1,5 +1,6 @@
 //! Integración de ramas: merge, rebase, cherry-pick, revert y reset (F-06).
 
+use super::branches::BranchDeleteResultDto;
 use crate::{RecoverCommitDto, RepoOperation, ValidationDto};
 use serde::{Deserialize, Serialize};
 
@@ -97,6 +98,9 @@ pub struct OperationOutcomeDto {
     pub conflicted_files: Vec<String>,
     /// Mensaje legible para el toast (p. ej. «Merge completado» o «Conflicto en 2 archivos»).
     pub message: String,
+    /// F-05 (#407): resultado por rama de un borrado en lote.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub branch_results: Vec<BranchDeleteResultDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

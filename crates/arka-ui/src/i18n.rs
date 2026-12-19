@@ -1265,6 +1265,126 @@ pub const DICT: &[Entry] = &[
         "Si la rama no está fusionada, git rechazará el borrado y no se perderá nada.",
         "If the branch is not merged, git rejects the deletion and nothing is lost."
     ),
+    // #407: selección múltiple y borrado en lote de ramas locales.
+    entry!(
+        "repo.branch_select",
+        "Seleccionar rama {name}",
+        "Select branch {name}"
+    ),
+    entry!(
+        "repo.branch_select_folder",
+        "Seleccionar todas las ramas de {folder}",
+        "Select all branches in {folder}"
+    ),
+    entry!(
+        "repo.branch_selected_count",
+        "{n} seleccionadas",
+        "{n} selected"
+    ),
+    entry!(
+        "repo.branch_delete_selected",
+        "Eliminar seleccionadas ({n})",
+        "Delete selected ({n})"
+    ),
+    entry!(
+        "repo.branch_clear_selection",
+        "Quitar selección",
+        "Clear selection"
+    ),
+    entry!(
+        "repo.folder_delete_all",
+        "Eliminar todas las ramas de la carpeta",
+        "Delete all branches in folder"
+    ),
+    entry!(
+        "repo.folder_select_all",
+        "Seleccionar ramas de la carpeta",
+        "Select branches in folder"
+    ),
+    entry!(
+        "repo.branch_delete_many_title",
+        "Eliminar {n} ramas",
+        "Delete {n} branches"
+    ),
+    entry!(
+        "repo.branch_delete_skipped_notice",
+        "La rama actual y las ramas en un worktree no se pueden borrar: se omitirán.",
+        "The current branch and branches in a worktree cannot be deleted: they will be skipped."
+    ),
+    entry!(
+        "repo.branch_delete_none_deletable",
+        "No hay ramas que se puedan borrar en esta selección.",
+        "No branches in this selection can be deleted."
+    ),
+    entry!(
+        "repo.branch_delete_will_skip",
+        "Se omitirá",
+        "Will be skipped"
+    ),
+    entry!("repo.branch_delete_merged", "Fusionada", "Merged"),
+    entry!("repo.branch_delete_unmerged", "Sin fusionar", "Not merged"),
+    entry!("repo.branch_delete_missing", "No existe", "Does not exist"),
+    entry!(
+        "repo.branch_delete_in_worktree",
+        "En worktree: {paths}",
+        "In worktree: {paths}"
+    ),
+    entry!(
+        "repo.branch_force_batch",
+        "Forzar también las ramas sin fusionar (se pueden perder commits)",
+        "Force even unmerged branches (commits may be lost)"
+    ),
+    entry!(
+        "repo.branch_delete_many_confirm",
+        "Se intentarán borrar {n} ramas.",
+        "Will try to delete {n} branches."
+    ),
+    entry!(
+        "repo.branch_delete_results_title",
+        "Resultado por rama",
+        "Per-branch result"
+    ),
+    entry!(
+        "repo.branch_delete_confirm_button",
+        "Eliminar ramas",
+        "Delete branches"
+    ),
+    entry!("repo.branch_delete_result_deleted", "Borrada", "Deleted"),
+    entry!(
+        "repo.branch_delete_result_skipped_current",
+        "Omitida: es la rama actual",
+        "Skipped: it is the current branch"
+    ),
+    entry!(
+        "repo.branch_delete_result_skipped_worktree",
+        "Omitida: está en un worktree ({paths})",
+        "Skipped: checked out in a worktree ({paths})"
+    ),
+    entry!(
+        "repo.branch_delete_result_missing",
+        "Omitida: ya no existe",
+        "Skipped: it no longer exists"
+    ),
+    entry!(
+        "repo.branch_delete_result_not_merged",
+        "No se borró: no está fusionada (marca «forzar»)",
+        "Not deleted: it is not merged (enable force)"
+    ),
+    entry!(
+        "repo.branch_delete_result_failed",
+        "No se pudo borrar",
+        "Could not delete"
+    ),
+    entry!(
+        "repo.branch_delete_done_batch",
+        "Se borraron {n} ramas",
+        "Deleted {n} branches"
+    ),
+    entry!(
+        "repo.branch_delete_some_failed",
+        "Algunas ramas no se pudieron borrar",
+        "Some branches could not be deleted"
+    ),
     // ─────────── Historial / grafo ───────────
     entry!("graph.filters", "Filtros", "Filters"),
     entry!(
@@ -9608,6 +9728,11 @@ pub const DICT: &[Entry] = &[
         "undo.action_recreate_branch",
         "Recrear la rama en su último commit",
         "Recreate the branch at its last commit"
+    ),
+    entry!(
+        "undo.action_recreate_branches",
+        "Recrear todas las ramas borradas en su último commit",
+        "Recreate all deleted branches at their last commit"
     ),
     entry!(
         "undo.action_move_branch",

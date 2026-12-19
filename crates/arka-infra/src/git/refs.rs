@@ -176,6 +176,7 @@ impl RefGateway for GitRefs {
             branch,
             head,
             tracked,
+            tracked_branches: Vec::new(),
         })
     }
 

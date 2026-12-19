@@ -190,6 +190,7 @@ impl Handler<RecoverState> for RecoverStateHandler {
             in_progress: out.in_progress,
             conflicted_files: out.conflicted_files,
             message: out.message,
+            branch_results: Vec::new(),
         })
     }
 }

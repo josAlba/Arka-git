@@ -1,7 +1,7 @@
 //! Dobles de prueba in-memory que implementan los puertos (constitución II).
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use arka_contract::{
     AuthorDto, BranchesDto, CommitDetailDto, HashDto, HistoryFilterDto, RebaseCommitDto, RemoteDto,
@@ -447,6 +447,12 @@ impl PatchGateway for FakePatch {
 pub struct FakeBranches {
     pub data: BranchesDto,
     pub calls: Mutex<Vec<String>>,
+    /// Ramas cuyo `delete` falla con `git.branch-not-merged` (F-05, #407).
+    pub delete_failures: Vec<String>,
+    /// Ramas cuyo `create` falla al deshacer un borrado (F-05, #407).
+    pub create_failures: Vec<String>,
+    /// F-05 (#407): referencias en memoria para probar el diario de un borrado en lote.
+    pub refs: Option<Arc<FakeRefs>>,
 }
 
 impl FakeBranches {
@@ -476,6 +482,15 @@ impl BranchWriter for FakeBranches {
             .lock()
             .unwrap()
             .push(format!("create:{name}:{from}:{checkout}"));
+        if self.create_failures.iter().any(|n| n == name) {
+            return Err(crate::shared::DomainError::new(
+                "branch.create-failed",
+                format!("No se pudo crear la rama {name}"),
+            ));
+        }
+        if let Some(refs) = &self.refs {
+            refs.set_branch(name, from);
+        }
         Ok(())
     }
     async fn delete(&self, _repo: &str, name: &str, force: bool) -> AppResult<()> {
@@ -483,6 +498,15 @@ impl BranchWriter for FakeBranches {
             .lock()
             .unwrap()
             .push(format!("delete:{name}:{force}"));
+        if self.delete_failures.iter().any(|n| n == name) {
+            return Err(crate::shared::DomainError::new(
+                "git.branch-not-merged",
+                "La rama no está fusionada. Usa \"forzar\" si estás seguro.",
+            ));
+        }
+        if let Some(refs) = &self.refs {
+            refs.remove_branch(name);
+        }
         Ok(())
     }
 }
@@ -1133,6 +1157,14 @@ impl FakeRefs {
             .insert(name.into(), hash.into());
     }
 
+    pub fn remove_branch(&self, name: &str) {
+        self.branches.lock().unwrap().remove(name);
+    }
+
+    pub fn branch(&self, name: &str) -> Option<String> {
+        self.branches.lock().unwrap().get(name).cloned()
+    }
+
     /// Tras la primera foto, HEAD pasa a `branch@head` (simula la operación real).
     pub fn after_next_call(&self, branch: &str, head: &str) {
         *self.pending.lock().unwrap() = Some((branch.into(), head.into()));
@@ -1163,6 +1195,7 @@ impl super::ports::RefGateway for FakeRefs {
             branch,
             head,
             tracked: tracked.and_then(|t| self.branches.lock().unwrap().get(t).cloned()),
+            tracked_branches: Vec::new(),
         })
     }
     async fn reflog(

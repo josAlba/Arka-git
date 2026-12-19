@@ -425,6 +425,19 @@ Escenario: Push tras commit
   el color que recibirá el worktree (F-16.6) y «Abrir al terminar» (cambia a la sub-pestaña nueva). El resumen dice
   «Crea la rama `x` desde `y` y un worktree en `…`»; el worktree principal no cambia de rama. Con la carpeta ocupada
   no se puede confirmar y se explica el motivo (F-16.5).
+- **Selección múltiple y borrado en lote (#407):** en las ramas locales de la barra lateral, una casilla o
+  Ctrl/Cmd+clic alterna la selección y Mayús+clic extiende el tramo visible; la casilla de una carpeta selecciona
+  todas sus ramas (con estado intermedio si solo hay algunas). Con selección aparecen el contador y «Eliminar
+  seleccionadas (n)»; el menú contextual de la carpeta (clic derecho) ofrece «Seleccionar ramas de la carpeta» y
+  «Eliminar todas las ramas de la carpeta». El borrado abre un wizard con resumen por rama (rama actual y ramas
+  extraídas en worktrees se omiten con aviso, las no fusionadas se marcan con opción explícita de forzar y aviso de
+  pérdida, y se indican los commits sin subir), confirmación con `git branch -d|-D <ramas>` y resultado por rama:
+  si una falla, se informa sin abortar las demás. El resumen muestra el SHA completo del último commit (tip) de
+  cada rama para poder recuperarla manualmente; el borrado en lote queda en el diario de operaciones y «Deshacer»
+  intenta recrear cada rama borrada en su hash anterior (las omitidas o fallidas no se tocan); si alguna recreación
+  falla, se intenta el resto y se informa el motivo por rama, dejando la entrada pendiente para reintentar. La vista
+  previa es `vc.branchDeletePreview` y el borrado en lote `vc.deleteBranches` (devuelve `OperationOutcomeDto` con
+  `branchResults`); lógica pura en `branch_delete.rs` (dominio) y `branch_selection.rs` (UI).
 - Crear (desde HEAD / commit / rama), renombrar, borrar (wizard con aviso si no está mergeada), checkout,
   establecer upstream, comparar dos ramas (vista «Comparar», ver F-30).
 - Checkout con cambios locales → wizard: "Hacer stash y cambiar", "Llevar cambios", "Cancelar".

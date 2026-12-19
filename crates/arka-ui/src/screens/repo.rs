@@ -27,6 +27,7 @@ use super::stash_tags::{
     StashConfirmKind, StashConfirmWizard, StashCreateDialog, StashesSection, TagsSection,
 };
 use super::submodules::RepoSubmodulesView;
+use super::wizards::branch_delete::DeleteBranchesWizard;
 use super::wizards::conflicts::ConflictWizard;
 use super::wizards::force_push::ForcePushWizard;
 use super::wizards::merge::MergeWizard;
@@ -41,6 +42,7 @@ use crate::autofetch::{self, Blockers};
 use crate::branch_checkout::can_switch_to;
 use crate::branch_pair::{BranchRef, drop_hint};
 use crate::branch_row::branch_row_label;
+use crate::branch_selection;
 use crate::branch_tree::{
     TreeRow, branch_hue, branch_tree, closed_in, fold_key, remote_branch_tree,
 };
@@ -491,6 +493,11 @@ fn Sidebar(
     let store = Store::get();
     let new_from = RwSignal::new(None::<String>);
     let del = RwSignal::new(None::<BranchDto>);
+    // F-05 (#407): selección múltiple de ramas locales, acción de lote y menú de carpeta.
+    let selected = RwSignal::new(Vec::<String>::new());
+    let last_selected = RwSignal::new(None::<String>);
+    let batch_delete = RwSignal::new(None::<Vec<String>>);
+    let folder_menu = RwSignal::new(None::<(String, f64, f64)>);
     let open_local = RwSignal::new(true);
     let open_remote = RwSignal::new(false);
     // Stashes y tags consultan Git aunque sus secciones estén plegadas.
@@ -510,6 +517,31 @@ fn Sidebar(
     let searching = move || !query.with(|q| q.trim().is_empty());
     let hit = move |name: &str| query.with(|q| sidebar_search::matches(name, q));
     let query_signal = Signal::derive(move || query.get());
+    let all_local_names = Signal::derive(move || {
+        branches.with(|b| {
+            b.as_ref()
+                .map(|b| {
+                    b.local
+                        .iter()
+                        .map(|l| l.short_name.clone())
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default()
+        })
+    });
+    let visible_local_names = move || {
+        branches.with(|b| {
+            b.as_ref()
+                .map(|b| {
+                    b.local
+                        .iter()
+                        .filter(|l| hit(&l.short_name))
+                        .map(|l| l.short_name.clone())
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default()
+        })
+    };
     let add_remote = RwSignal::new(false);
     let base = StoredValue::new(repo);
     // #328: ruta activa reactiva; las secciones la reciben como señal y no se recrean.
@@ -581,6 +613,14 @@ fn Sidebar(
         event.prevent_default();
         branch_menu.set(Some((
             name,
+            f64::from(event.client_x()),
+            f64::from(event.client_y()),
+        )));
+    };
+    let open_folder_menu = move |folder: String, event: web_sys::MouseEvent| {
+        event.prevent_default();
+        folder_menu.set(Some((
+            folder,
             f64::from(event.client_x()),
             f64::from(event.client_y()),
         )));
@@ -708,7 +748,7 @@ fn Sidebar(
         }
     };
     // Clase de la fila durante el arrastre: destino válido o no (con el motivo en el título).
-    let row_class = move |base: &'static str, name: &str| {
+    let row_class = move |base: &str, name: &str| {
         let over = drag_over.with(|o| o.as_deref() == Some(name));
         if !over {
             return base.to_string();
@@ -732,8 +772,20 @@ fn Sidebar(
                 .with(|m| m.get(&short).copied())
                 .unwrap_or_else(|| branch_hue(&short));
             let current = b.is_current;
-            let (s1, s2, s3, s4) = (short.clone(), short.clone(), short.clone(), short.clone());
-            let s5 = short.clone();
+            let (s1, s2, s3, s4, s5) = (
+                short.clone(),
+                short.clone(),
+                short.clone(),
+                short.clone(),
+                short.clone(),
+            );
+            let (s6, s7, s8, s9, s10) = (
+                short.clone(),
+                short.clone(),
+                short.clone(),
+                short.clone(),
+                short.clone(),
+            );
             let (d1, d2, d3, d4, d5, d6) = (
                 short.clone(),
                 short.clone(),
@@ -765,13 +817,31 @@ fn Sidebar(
                 // F-05: la fila es un botón (teclado); las acciones son hermanas, no hijas,
                 // para no anidar controles interactivos (axe `nested-interactive`).
                 <div
-                    class=move || row_class(if current { "branch-row current" } else { "branch-row" }, &d1)
+                    class=move || {
+                        let base = if current { "branch-row current" } else { "branch-row" };
+                        let base = format!(
+                            "{base}{}",
+                            if selected.with(|s| s.iter().any(|n| n == &s9)) { " selected" } else { "" }
+                        );
+                        row_class(&base, &d1)
+                    }
                     style=format!("--depth: {depth}")
                     data-branch=d2
                     on:dragover=move |e: web_sys::DragEvent| drag_enter(d3.clone(), e)
                     on:dragleave=move |_| drag_leave(d4.clone())
                     on:drop=move |e: web_sys::DragEvent| drop_on(d5.clone(), e)
                 >
+                <input
+                    type="checkbox"
+                    class="branch-check"
+                    prop:checked=move || selected.with(|s| s.iter().any(|n| n == &s6))
+                    aria-label=move || tf("repo.branch_select", &[("name", s7.clone())])
+                    on:click=move |e: web_sys::MouseEvent| e.stop_propagation()
+                    on:change=move |_| {
+                        selected.update(|s| branch_selection::toggle(s, &s8));
+                        last_selected.set(Some(s10.clone()));
+                    }
+                />
                 <button
                     type="button"
                     class=if current { "side-item branch current" } else { "side-item branch" }
@@ -782,7 +852,24 @@ fn Sidebar(
                     draggable="true"
                     on:dragstart=move |e: web_sys::DragEvent| drag_start(d6.clone(), e)
                     on:dragend=drag_end
-                    on:click=move |_| focus_branch(s4.clone(), head_click.clone())
+                    on:click=move |e: web_sys::MouseEvent| {
+                        let name = s4.clone();
+                        if e.shift_key() {
+                            let anchor = last_selected.get_untracked().unwrap_or_else(|| name.clone());
+                            let visible = visible_local_names();
+                            selected.update(|s| {
+                                branch_selection::shift_select(s, &visible, &anchor, &name)
+                            });
+                            if last_selected.get_untracked().is_none() {
+                                last_selected.set(Some(name));
+                            }
+                        } else if e.ctrl_key() || e.meta_key() {
+                            selected.update(|s| branch_selection::toggle(s, &name));
+                            last_selected.set(Some(name));
+                        } else {
+                            focus_branch(name, head_click.clone());
+                        }
+                    }
                     on:keydown={
                         let name = s5.clone();
                         move |e: web_sys::KeyboardEvent| key_branch_menu(name.clone(), e)
@@ -849,37 +936,101 @@ fn Sidebar(
             Some(remote) => format!("{remote}/{path}"),
             None => path.clone(),
         };
+        let is_local = scope.is_none();
+        let check_path = path.clone();
+        let change_path = path.clone();
+        let aria_path = path.clone();
+        let menu_path = path.clone();
+        let data_path = path.clone();
+        let button_path = path.clone();
         view! {
-            <button
-                type="button"
-                class="side-item branch-folder"
+            <div
+                class="branch-folder-row"
                 style=format!("--depth: {depth}")
-                aria-expanded=open.to_string()
-                aria-label=format!("{title} ({count})")
-                title=title
-                on:click=move |_| {
-                    if can_toggle {
-                        closed_folders.update(|c| {
-                            if let Some(i) = c.iter().position(|p| p == &toggle) {
-                                c.remove(i);
-                            } else {
-                                c.push(toggle.clone());
-                            }
-                        });
-                    }
-                }
+                data-folder=data_path
             >
-                <span class="side-ico folder-chevron">
-                    {if open {
-                        view! { <Icon name="chevron-down" /> }.into_any()
-                    } else {
-                        view! { <Icon name="chevron-right" /> }.into_any()
-                    }}
-                </span>
-                <span class="grow ellipsis">{label}</span>
-                " "
-                <span class="folder-count">{count}</span>
-            </button>
+                {is_local.then(|| {
+                    let check_all = check_path.clone();
+                    let check_some = check_path.clone();
+                    let change_path = change_path.clone();
+                    let aria_path = aria_path.clone();
+                    view! {
+                        <input
+                            type="checkbox"
+                            class="branch-check"
+                            prop:checked=move || {
+                                branch_selection::folder_all_selected(
+                                    &selected.get(),
+                                    &all_local_names.get(),
+                                    &check_all,
+                                )
+                            }
+                            prop:indeterminate=move || {
+                                let all = all_local_names.get();
+                                let selected_names = selected.get();
+                                branch_selection::folder_some_selected(
+                                    &selected_names,
+                                    &all,
+                                    &check_some,
+                                ) && !branch_selection::folder_all_selected(
+                                    &selected_names,
+                                    &all,
+                                    &check_some,
+                                )
+                            }
+                            aria-label=move || {
+                                tf("repo.branch_select_folder", &[("folder", aria_path.clone())])
+                            }
+                            on:change=move |_| {
+                                let folder = change_path.clone();
+                                selected.update(|s| {
+                                    branch_selection::toggle_folder(
+                                        s,
+                                        &all_local_names.get_untracked(),
+                                        &folder,
+                                    )
+                                });
+                            }
+                        />
+                    }
+                })}
+                <button
+                    type="button"
+                    class="side-item branch-folder"
+                    data-folder=button_path
+                    style=format!("--depth: {depth}")
+                    aria-expanded=open.to_string()
+                    aria-label=format!("{title} ({count})")
+                    title=title
+                    on:click=move |_| {
+                        if can_toggle {
+                            closed_folders.update(|c| {
+                                if let Some(i) = c.iter().position(|p| p == &toggle) {
+                                    c.remove(i);
+                                } else {
+                                    c.push(toggle.clone());
+                                }
+                            });
+                        }
+                    }
+                    on:contextmenu=move |e| {
+                        if is_local {
+                            open_folder_menu(menu_path.clone(), e);
+                        }
+                    }
+                >
+                    <span class="side-ico folder-chevron">
+                        {if open {
+                            view! { <Icon name="chevron-down" /> }.into_any()
+                        } else {
+                            view! { <Icon name="chevron-right" /> }.into_any()
+                        }}
+                    </span>
+                    <span class="grow ellipsis">{label}</span>
+                    " "
+                    <span class="folder-count">{count}</span>
+                </button>
+            </div>
         }
         .into_any()
     };
@@ -1320,6 +1471,31 @@ fn Sidebar(
                     <Icon name="plus" />
                 </button>
             </div>
+            <Show when=move || !selected.with(|s| s.is_empty())>
+                <div class="branch-selection-bar">
+                    <span class="branch-selection-count" role="status" aria-live="polite">
+                        {move || tf("repo.branch_selected_count", &[("n", selected.with(|s| s.len()).to_string())])}
+                    </span>
+                    <button
+                        type="button"
+                        class="btn danger sm branch-delete-selected"
+                        on:click=move |_| batch_delete.set(Some(selected.get_untracked()))
+                    >
+                        <Icon name="close" />
+                        {move || tf("repo.branch_delete_selected", &[("n", selected.with(|s| s.len()).to_string())])}
+                    </button>
+                    <button
+                        type="button"
+                        class="btn ghost sm branch-clear-selection"
+                        on:click=move |_| {
+                            selected.set(Vec::new());
+                            last_selected.set(None);
+                        }
+                    >
+                        {move || t("repo.branch_clear_selection")}
+                    </button>
+                </div>
+            </Show>
             <Show when=move || open_local.get() || searching() fallback=|| ()>
                 {local}
             </Show>
@@ -1480,6 +1656,62 @@ fn Sidebar(
                     })
             }}
             {move || {
+                folder_menu
+                    .get()
+                    .map(|(folder, x, y)| {
+                        let select_folder = folder.clone();
+                        let delete_folder = folder.clone();
+                        let aria_folder = folder.clone();
+                        view! {
+                            <div class="ctx-backdrop" on:click=move |_| folder_menu.set(None)></div>
+                            <div
+                                class="ctx-menu side-folder-menu"
+                                style=format!("left: {x}px; top: {y}px")
+                                role="menu"
+                                aria-label=aria_folder
+                                on:keydown=move |e: web_sys::KeyboardEvent| {
+                                    if e.key() == "Escape" {
+                                        e.prevent_default();
+                                        folder_menu.set(None);
+                                    }
+                                }
+                            >
+                                <button
+                                    class="ctx-item side-folder-select"
+                                    role="menuitem"
+                                    on:click=move |_| {
+                                        let f = select_folder.clone();
+                                        let all = all_local_names.get_untracked();
+                                        selected.update(|s| branch_selection::toggle_folder(s, &all, &f));
+                                        folder_menu.set(None);
+                                    }
+                                >
+                                    <Icon name="check" />
+                                    {move || format!(" {}", t("repo.folder_select_all"))}
+                                </button>
+                                <button
+                                    class="ctx-item danger side-folder-delete"
+                                    role="menuitem"
+                                    on:click=move |_| {
+                                        let f = delete_folder.clone();
+                                        let names = branch_selection::folder_names(
+                                            &all_local_names.get_untracked(),
+                                            &f,
+                                        );
+                                        folder_menu.set(None);
+                                        if !names.is_empty() {
+                                            batch_delete.set(Some(names));
+                                        }
+                                    }
+                                >
+                                    <Icon name="close" />
+                                    {move || format!(" {}", t("repo.folder_delete_all"))}
+                                </button>
+                            </div>
+                        }
+                    })
+            }}
+            {move || {
                 branch_menu
                     .get()
                     .map(|(name, x, y)| {
@@ -1621,6 +1853,24 @@ fn Sidebar(
                     .map(|b| {
                         view! {
                             <DeleteBranchWizard repo=current() branch=b on_close=move |()| del.set(None) on_done=on_changed />
+                        }
+                    })
+            }}
+            {move || {
+                batch_delete
+                    .get()
+                    .map(|names| {
+                        view! {
+                            <DeleteBranchesWizard
+                                repo=current()
+                                names=names
+                                on_close=move |()| batch_delete.set(None)
+                                on_done=move |()| {
+                                    selected.set(Vec::new());
+                                    last_selected.set(None);
+                                    on_changed.try_run(());
+                                }
+                            />
                         }
                     })
             }}

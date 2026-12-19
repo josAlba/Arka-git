@@ -21,6 +21,12 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   entre lista, línea de vida y teclado (`←`/`→`, `[`/`]`, `Inicio`/`Fin`, `Esc`), que anuncia el commit en un
   `listbox`. Se abre desde el visor de archivo, el diff de Cambios, el menú contextual del árbol, la paleta
   («Historial de …») y el panel lateral F-11.
+- **Ramas: selección múltiple y borrado en lote** (F-05, #407): casillas o Ctrl/Cmd+clic y Mayús+clic en la
+  barra lateral, selección de una carpeta completa, menú contextual «Eliminar todas las ramas de la carpeta» y
+  wizard con resumen (rama actual y ramas en worktrees omitidas con aviso, no fusionadas y commits sin subir) y
+  opción explícita de forzado; el resumen muestra el tip de cada rama y el resultado se informa por rama sin
+  abortar las demás. El borrado en lote queda registrado y «Deshacer» intenta recrear todas las ramas borradas en
+  su hash anterior, informando por rama si alguna falla.
 - **Herramientas → Engram** (F-44.1): explora la memoria de los agentes de IA del proyecto (búsqueda, «Este proyecto /
   Todos los proyectos» y detalle con Qué / Por qué / Dónde / Aprendido). Si Engram está parado, se puede iniciar.
 - **Memoria de Engram en el MCP de Arka** (F-44.2): con Engram instalado, el MCP expone sus herramientas `mem_*` y pide
