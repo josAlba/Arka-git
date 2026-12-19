@@ -12,23 +12,6 @@ use crate::version_control::domain::{
     COMPARE_COMMIT_LIMIT, ComparisonParts, build_comparison, parse_merge_base,
 };
 
-/// Ref escrita por el usuario: no vacía, sin espacios, sin aspecto de opción ni de rango.
-fn safe_ref(raw: &str) -> AppResult<&str> {
-    GitRevision::parse(
-        raw,
-        "compare.invalid-ref",
-        format!("Referencia no válida: {raw}"),
-    )?;
-    Ok(raw.trim())
-}
-
-/// Ruta relativa del diff: no vacía, sin `..`, absoluta ni con aspecto de opción.
-fn safe_path(raw: &str) -> AppResult<&str> {
-    let p = raw.trim();
-    RepoRelativePath::parse(p, "compare.invalid-path", format!("Ruta no válida: {raw}"))?;
-    Ok(p)
-}
-
 /// F-30: resumen y diff agregado de `base...comparada`.
 pub struct CompareRefsQueryHandler {
     compare: Arc<dyn RefCompareGateway>,
@@ -43,14 +26,22 @@ impl CompareRefsQueryHandler {
 #[async_trait]
 impl Handler<VcCompareRefs> for CompareRefsQueryHandler {
     async fn handle(&self, p: VcCompareRefs, _ctx: &Ctx) -> AppResult<RefsComparisonDto> {
-        let base = safe_ref(&p.base)?;
-        let compared = safe_ref(&p.compared)?;
+        let base = GitRevision::parse(
+            &p.base,
+            "compare.invalid-ref",
+            format!("Referencia no válida: {}", p.base),
+        )?;
+        let compared = GitRevision::parse(
+            &p.compared,
+            "compare.invalid-ref",
+            format!("Referencia no válida: {}", p.compared),
+        )?;
         let git = &self.compare;
-        let base_hash = git.resolve(&p.repo, base).await?;
-        let compared_hash = git.resolve(&p.repo, compared).await?;
+        let base_hash = git.resolve(&p.repo, base.value()).await?;
+        let compared_hash = git.resolve(&p.repo, compared.value()).await?;
         let mut parts = ComparisonParts {
-            base: base.to_string(),
-            compared: compared.to_string(),
+            base: base.value().to_string(),
+            compared: compared.value().to_string(),
             base_hash: base_hash.clone(),
             compared_hash: compared_hash.clone(),
             ..Default::default()
@@ -94,16 +85,29 @@ impl CompareFileDiffQueryHandler {
 #[async_trait]
 impl Handler<VcCompareFileDiff> for CompareFileDiffQueryHandler {
     async fn handle(&self, p: VcCompareFileDiff, _ctx: &Ctx) -> AppResult<String> {
-        let base = safe_ref(&p.base)?;
-        let compared = safe_ref(&p.compared)?;
-        let path = safe_path(&p.path)?;
+        let base = GitRevision::parse(
+            &p.base,
+            "compare.invalid-ref",
+            format!("Referencia no válida: {}", p.base),
+        )?;
+        let compared = GitRevision::parse(
+            &p.compared,
+            "compare.invalid-ref",
+            format!("Referencia no válida: {}", p.compared),
+        )?;
+        let path = RepoRelativePath::parse(
+            p.path.trim(),
+            "compare.invalid-path",
+            format!("Ruta no válida: {}", p.path),
+        )?;
         let git = &self.compare;
-        let base_hash = git.resolve(&p.repo, base).await?;
-        let compared_hash = git.resolve(&p.repo, compared).await?;
+        let base_hash = git.resolve(&p.repo, base.value()).await?;
+        let compared_hash = git.resolve(&p.repo, compared.value()).await?;
         let merge_base =
             parse_merge_base(&git.merge_base(&p.repo, &base_hash, &compared_hash).await?);
         let from = merge_base.as_deref().unwrap_or(&base_hash);
-        git.file_diff(&p.repo, from, &compared_hash, path).await
+        git.file_diff(&p.repo, from, &compared_hash, path.value())
+            .await
     }
 }
 

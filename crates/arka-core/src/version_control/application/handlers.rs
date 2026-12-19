@@ -774,12 +774,6 @@ impl Handler<Commit> for CommitHandler {
     }
 }
 
-/// Una referencia de git no vacía que no se pueda confundir con una opción.
-fn safe_ref<'a>(raw: &'a str, message: &str) -> AppResult<&'a str> {
-    GitRevision::parse(raw, "vc.invalid-ref", message)?;
-    Ok(raw.trim())
-}
-
 /// F-05: cambiar de rama o commit.
 pub struct CheckoutHandler {
     branches: Arc<dyn BranchGateway>,
@@ -794,8 +788,8 @@ impl CheckoutHandler {
 #[async_trait]
 impl Handler<Checkout> for CheckoutHandler {
     async fn handle(&self, p: Checkout, _ctx: &Ctx) -> AppResult<()> {
-        let reference = safe_ref(&p.reference, "Referencia no válida")?;
-        self.branches.checkout(&p.repo, reference).await
+        let reference = GitRevision::parse(&p.reference, "vc.invalid-ref", "Referencia no válida")?;
+        self.branches.checkout(&p.repo, reference.value()).await
     }
 }
 
@@ -814,9 +808,9 @@ impl CreateBranchHandler {
 impl Handler<CreateBranch> for CreateBranchHandler {
     async fn handle(&self, p: CreateBranch, _ctx: &Ctx) -> AppResult<()> {
         let name = BranchName::new(&p.name)?;
-        let from = safe_ref(&p.from, "Punto de partida no válido")?;
+        let from = GitRevision::parse(&p.from, "vc.invalid-ref", "Punto de partida no válido")?;
         self.branches
-            .create(&p.repo, name.value(), from, p.checkout)
+            .create(&p.repo, name.value(), from.value(), p.checkout)
             .await
     }
 }
@@ -1115,10 +1109,10 @@ impl CreateTagHandler {
 impl Handler<CreateTag> for CreateTagHandler {
     async fn handle(&self, p: CreateTag, _ctx: &Ctx) -> AppResult<()> {
         let name = TagName::new(&p.name)?;
-        let target = safe_ref(&p.target, "Punto de partida no válido")?;
+        let target = GitRevision::parse(&p.target, "vc.invalid-ref", "Punto de partida no válido")?;
         let message = p.message.as_deref().filter(|m| !m.trim().is_empty());
         self.tags
-            .create(&p.repo, name.value(), target, message)
+            .create(&p.repo, name.value(), target.value(), message)
             .await
     }
 }

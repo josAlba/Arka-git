@@ -22,19 +22,6 @@ use crate::version_control::domain::{
     validate_submodule_url,
 };
 
-/// Ruta relativa segura: no vacía, sin `..`, absoluta ni con aspecto de opción.
-fn safe_path(raw: Option<&str>) -> AppResult<Option<&str>> {
-    let Some(p) = raw.map(str::trim).filter(|p| !p.is_empty()) else {
-        return Ok(None);
-    };
-    // Además de las reglas comunes, git guarda las rutas de submódulos con `/`: se rechaza `\`.
-    if p.contains('\\') {
-        return fail("submodule.invalid-path", "Ruta de submódulo no válida");
-    }
-    RepoRelativePath::parse(p, "submodule.invalid-path", "Ruta de submódulo no válida")?;
-    Ok(Some(p))
-}
-
 /// F-26.1: lista de submódulos con su estado.
 pub struct SubmodulesQueryHandler {
     submodules: Arc<dyn SubmoduleGateway>,
@@ -67,9 +54,24 @@ impl UpdateSubmodulesHandler {
 #[async_trait]
 impl Handler<UpdateSubmodules> for UpdateSubmodulesHandler {
     async fn handle(&self, p: UpdateSubmodules, ctx: &Ctx) -> AppResult<()> {
-        let path = safe_path(p.path.as_deref())?;
+        let path = p.path.as_deref().map(str::trim).filter(|p| !p.is_empty());
+        let path = match path {
+            Some(p) if p.contains('\\') => {
+                return fail("submodule.invalid-path", "Ruta de submódulo no válida");
+            }
+            Some(p) => Some(RepoRelativePath::parse(
+                p,
+                "submodule.invalid-path",
+                "Ruta de submódulo no válida",
+            )?),
+            None => None,
+        };
         self.submodules
-            .update(&p.repo, path, progress_of(ctx))
+            .update(
+                &p.repo,
+                path.as_ref().map(RepoRelativePath::value),
+                progress_of(ctx),
+            )
             .await
     }
 }
@@ -88,8 +90,21 @@ impl SyncSubmodulesHandler {
 #[async_trait]
 impl Handler<SyncSubmodules> for SyncSubmodulesHandler {
     async fn handle(&self, p: SyncSubmodules, _ctx: &Ctx) -> AppResult<()> {
-        let path = safe_path(p.path.as_deref())?;
-        self.submodules.sync(&p.repo, path).await
+        let path = p.path.as_deref().map(str::trim).filter(|p| !p.is_empty());
+        let path = match path {
+            Some(p) if p.contains('\\') => {
+                return fail("submodule.invalid-path", "Ruta de submódulo no válida");
+            }
+            Some(p) => Some(RepoRelativePath::parse(
+                p,
+                "submodule.invalid-path",
+                "Ruta de submódulo no válida",
+            )?),
+            None => None,
+        };
+        self.submodules
+            .sync(&p.repo, path.as_ref().map(RepoRelativePath::value))
+            .await
     }
 }
 

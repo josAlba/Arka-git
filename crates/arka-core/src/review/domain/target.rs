@@ -13,24 +13,24 @@ pub struct ReviewTarget {
     pub pr: Option<u32>,
 }
 
-/// Ref escrita por el usuario: no vacía, sin espacios, sin aspecto de opción ni de rango.
-fn safe_ref(raw: &str) -> AppResult<String> {
-    GitRevision::parse(
-        raw,
-        "review.invalid-ref",
-        format!("Referencia no válida: {raw}"),
-    )
-    .map(GitRevision::into_inner)
-}
-
 impl ReviewTarget {
     pub fn parse(dto: &ReviewTargetDto) -> AppResult<Self> {
         if dto.pr == Some(0) {
             return fail("review.invalid-pr", "Número de PR no válido");
         }
         Ok(Self {
-            base: safe_ref(&dto.base)?,
-            head: safe_ref(&dto.head)?,
+            base: GitRevision::parse(
+                &dto.base,
+                "review.invalid-ref",
+                format!("Referencia no válida: {}", dto.base),
+            )?
+            .into_inner(),
+            head: GitRevision::parse(
+                &dto.head,
+                "review.invalid-ref",
+                format!("Referencia no válida: {}", dto.head),
+            )?
+            .into_inner(),
             pr: dto.pr,
         })
     }
