@@ -194,7 +194,8 @@ impl ImprovementsService {
             messages: vec![PromptMessage {
                 role: ChatRole::User,
                 content: improvements_user_prompt(&prepared.context, &prepared.diff),
-            }],
+            }]
+            .into(),
             max_tokens: AI_MAX_TOKENS,
         })
     }
@@ -578,6 +579,22 @@ mod tests {
         assert!(!req.messages[0].content.contains("a/.env"));
         assert!(s.git.calls().contains(&format!("commit:{}", hash('d'))));
         assert!(s.git.calls().contains(&format!("messages:..{}", hash('d'))));
+    }
+
+    /// S7 (#414): las mejoras de código redactan el `$HOME` inyectado antes de enviar el diff.
+    #[test]
+    fn s7_improvements_redacta_el_home_con_la_politica() {
+        let mut git = commit_git(&["src/a.rs"], &[]);
+        git.commit = "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1,1 +1,2 @@\n ctx\n+const p = \"/home/ana/secreto/a.rs\";\n".into();
+        let mut s = setup(FakeAi::new(Ok(VALID.into())), true, git);
+        s.service = s
+            .service
+            .clone()
+            .with_secrets_policy(crate::shared::ai::SecretsPolicy::new("/home/ana"));
+        analyze(&s, commit_target(), false).unwrap();
+        let content = &s.ai.requests()[0].0.messages[0].content;
+        assert!(!content.contains("/home/ana"), "{content}");
+        assert!(content.contains("$HOME/secreto/a.rs"), "{content}");
     }
 
     /// Reloj que avanza `step` segundos en cada lectura.

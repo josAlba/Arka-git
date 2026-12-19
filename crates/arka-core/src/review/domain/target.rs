@@ -1,6 +1,6 @@
 //! F-33.1: qué se revisa (una PR o una rama frente a su base) y su clave estable de persistencia.
 
-use crate::shared::{GitRevision, RepoRelativePath};
+use crate::shared::GitRevision;
 use arka_contract::ReviewTargetDto;
 
 use crate::shared::{AppResult, fail};
@@ -52,16 +52,6 @@ impl ReviewTarget {
     }
 }
 
-/// Ruta relativa de un archivo del diff: no vacía, sin `..`, absoluta ni con aspecto de opción.
-pub fn safe_path(raw: &str) -> AppResult<String> {
-    RepoRelativePath::parse(
-        raw.trim(),
-        "review.invalid-path",
-        format!("Ruta no válida: {raw}"),
-    )
-    .map(RepoRelativePath::into_inner)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -102,10 +92,19 @@ mod tests {
 
     #[test]
     fn f_33_3_rutas_seguras() {
-        assert_eq!(safe_path(" src/a.rs ").unwrap(), "src/a.rs");
+        use crate::shared::RepoRelativePath;
+        let path = |raw: &str| {
+            RepoRelativePath::parse(
+                raw.trim(),
+                "review.invalid-path",
+                format!("Ruta no válida: {raw}"),
+            )
+            .map(RepoRelativePath::into_inner)
+        };
+        assert_eq!(path(" src/a.rs ").unwrap(), "src/a.rs");
         for bad in ["", "-p", "/etc/passwd", "../x", "a/../../x"] {
             assert_eq!(
-                safe_path(bad).unwrap_err().code,
+                path(bad).unwrap_err().code,
                 "review.invalid-path",
                 "{bad:?}"
             );

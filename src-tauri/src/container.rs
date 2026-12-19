@@ -805,7 +805,7 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
                 memory_service.clone(),
                 text_source.clone(),
             )
-            .with_secrets_policy(secrets_policy),
+            .with_secrets_policy(secrets_policy.clone()),
         )
         .register::<RenderChatPrompt, _>(assistant::RenderChatPromptHandler::new(
             text_source.clone(),
@@ -965,11 +965,10 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             compare.clone(),
             review_gh,
         ))
-        .register::<ReviewWithAi, _>(review::ReviewWithAiHandler::new(
-            review_completion,
-            compare,
-            review_git,
-        ))
+        .register::<ReviewWithAi, _>(
+            review::ReviewWithAiHandler::new(review_completion, compare, review_git)
+                .with_secrets_policy(secrets_policy),
+        )
         // F-38: archivar y notas de commit
         .register::<ArchiveRef, _>(vc::ArchiveRefHandler::new(f38_archive))
         .register::<VcCommitNote, _>(vc::CommitNoteQueryHandler::new(f38_notes.clone()))

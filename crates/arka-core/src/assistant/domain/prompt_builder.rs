@@ -16,7 +16,7 @@ pub const ATTACHMENT_MAX_CHARS: usize = 20_000;
 const MIN_FILE_BUDGET: usize = 400;
 const DIFF_HEADER: &str = "diff --git ";
 
-pub use crate::shared::ai::{Prompt, PromptMessage, estimate_tokens};
+pub use crate::shared::ai::{Prompt, PromptMessage, PromptMessages, estimate_tokens};
 
 /// Prefijo de la etiqueta del adjunto automático con la memoria indexada del repositorio (#130/#221).
 pub const MEMORY_ATTACHMENT_LABEL: &str = "Memoria del repositorio";
@@ -255,7 +255,8 @@ impl PromptBuilder {
             messages: vec![PromptMessage {
                 role: ChatRole::User,
                 content: format!("Staged diff:\n\n{}{omitted}", condensed.text),
-            }],
+            }]
+            .into(),
             max_tokens: 1024,
         }
     }
@@ -307,7 +308,8 @@ impl PromptBuilder {
                         &message
                     },
                 ),
-            }],
+            }]
+            .into(),
             max_tokens: 1200,
         }
     }
@@ -361,7 +363,8 @@ impl PromptBuilder {
                 content: format!(
                     "Base branch: {base}\nHead branch: {head}\n\nCommits in {base}..{head}:\n{commit_list}{omitted}\n\nCondensed diff:\n{diff}"
                 ),
-            }],
+            }]
+            .into(),
             max_tokens: 1800,
         }
     }
@@ -439,7 +442,7 @@ impl PromptBuilder {
         }
         Prompt {
             system: system.join("\n"),
-            messages,
+            messages: messages.into(),
             max_tokens: 8192,
         }
     }
@@ -478,7 +481,8 @@ impl PromptBuilder {
                     "File: {}{commits}\n\nOURS ({}):\n{}\n\nTHEIRS ({}):\n{}{base}",
                     input.path, input.ours_label, input.ours, input.theirs_label, input.theirs
                 ),
-            }],
+            }]
+            .into(),
             max_tokens: 4096,
         }
     }
@@ -893,7 +897,7 @@ mod tests {
     fn f_12_7_chat_sin_repo_ni_adjuntos_no_toca_los_mensajes() {
         let p = PromptBuilder::chat(None, vec![user("hola")], &[]);
         assert!(!p.system.contains("repository"));
-        assert_eq!(p.messages, vec![user("hola")]);
+        assert_eq!(*p.messages, vec![user("hola")]);
     }
 
     #[test]

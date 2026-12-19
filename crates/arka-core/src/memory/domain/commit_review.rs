@@ -344,7 +344,8 @@ pub fn build_prompt(
         messages: vec![PromptMessage {
             role: ChatRole::User,
             content: user,
-        }],
+        }]
+        .into(),
         max_tokens: RESPONSE_TOKENS,
     }
 }

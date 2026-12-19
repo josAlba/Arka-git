@@ -4,5 +4,5 @@
 pub mod prompt;
 pub mod redaction;
 
-pub use prompt::{Prompt, PromptMessage, estimate_tokens};
+pub use prompt::{Prompt, PromptMessage, PromptMessages, estimate_tokens};
 pub use redaction::{REDACTED, Redaction, SecretsPolicy};

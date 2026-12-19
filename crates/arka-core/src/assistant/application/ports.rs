@@ -3,14 +3,14 @@
 use arka_contract::{AiModelDto, AiProviderKind};
 use async_trait::async_trait;
 
-pub use crate::assistant::domain::{AiSettingsState, Prompt, PromptMessage};
+pub use crate::assistant::domain::{AiSettingsState, Prompt, PromptMessage, PromptMessages};
 use crate::shared::{AppResult, Ctx};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompletionRequest {
     pub model: String,
     pub system: String,
-    pub messages: Vec<PromptMessage>,
+    pub messages: PromptMessages,
     pub max_tokens: u32,
     /// Cuánto puede razonar el modelo antes de responder (los no razonadores lo ignoran).
     pub effort: ReasoningEffort,
