@@ -149,10 +149,11 @@ async fn f_05_preview_y_borrado_en_lote_con_git_real() {
     assert_eq!(p.entries[3].skip, Some(BranchDeleteSkipDto::Worktree));
     assert_eq!(
         p.entries[3].worktree_paths,
+        // git devuelve las rutas de los worktrees con `/` también en Windows.
         vec![
             canonical(Path::new(&wip_path))
                 .to_string_lossy()
-                .into_owned()
+                .replace('\\', "/")
         ]
     );
     assert_eq!(p.entries[4].skip, Some(BranchDeleteSkipDto::NotFound));
