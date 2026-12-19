@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use arka_contract::{MergeCommitDto, RebaseActionDto, RebaseCommitDto, RepoOperation};
-use arka_core::shared::{AppResult, DomainError, Progress, fail};
+use arka_core::shared::{AppResult, DomainError, GitRevision, Progress, fail};
 use arka_core::version_control::application::ports::{
     CancelToken, IntegrationGateway, MergePreviewData, OperationContext, OperationOutcome,
 };
@@ -20,7 +20,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
 use super::runner::{GitOptions, GitRunner, check};
-use super::version_control::{absolute_git_dir, detect_operation, safe_ref};
+use super::version_control::{absolute_git_dir, detect_operation};
 use crate::git_args;
 
 /// Fichero de estado del rebase de Arka dentro de `.git` (lo usa también el detector de operación).
@@ -444,7 +444,8 @@ impl GitIntegration {
         }
         let mut args = git_args!["log", "--no-walk=unsorted", "--format=%H%x1f%B%x1e"];
         for h in hashes {
-            args.push(safe_ref(h)?.to_string());
+            let h = GitRevision::parse(h, "vc.invalid-ref", format!("Referencia no válida: {h}"))?;
+            args.push(h.into_inner());
         }
         args.push("--".into());
         let out = self.git.exec(repo, &args).await?;
@@ -617,8 +618,16 @@ impl IntegrationGateway for GitIntegration {
         source: &str,
         target: &str,
     ) -> AppResult<MergePreviewData> {
-        let source = safe_ref(source)?;
-        let target = safe_ref(target)?;
+        let source = GitRevision::parse(
+            source,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {source}"),
+        )?;
+        let target = GitRevision::parse(
+            target,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {target}"),
+        )?;
         let out = self
             .git
             .exec(
@@ -627,7 +636,7 @@ impl IntegrationGateway for GitIntegration {
                     "log",
                     "--format=%H%x1f%h%x1f%an%x1f%s",
                     "--max-count=500",
-                    format!("{target}..{source}"),
+                    format!("{}..{}", target.value(), source.value()),
                     "--"
                 ],
             )
@@ -637,7 +646,12 @@ impl IntegrationGateway for GitIntegration {
             .git
             .try_exec(
                 repo,
-                &git_args!["merge-base", "--is-ancestor", target, source],
+                &git_args![
+                    "merge-base",
+                    "--is-ancestor",
+                    target.value(),
+                    source.value()
+                ],
             )
             .await
             .is_some();
@@ -645,7 +659,12 @@ impl IntegrationGateway for GitIntegration {
             .git
             .try_exec(
                 repo,
-                &git_args!["merge-base", "--is-ancestor", source, target],
+                &git_args![
+                    "merge-base",
+                    "--is-ancestor",
+                    source.value(),
+                    target.value()
+                ],
             )
             .await
             .is_some();
@@ -664,8 +683,8 @@ impl IntegrationGateway for GitIntegration {
                     "--name-only",
                     "-z",
                     "--no-messages",
-                    target,
-                    source
+                    target.value(),
+                    source.value()
                 ],
                 &opts,
             )
@@ -698,10 +717,18 @@ impl IntegrationGateway for GitIntegration {
         progress: Option<Progress>,
         cancel: Option<CancelToken>,
     ) -> AppResult<OperationOutcome> {
-        let source = safe_ref(source)?;
-        let _target = safe_ref(target)?;
+        let source = GitRevision::parse(
+            source,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {source}"),
+        )?;
+        let _target = GitRevision::parse(
+            target,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {target}"),
+        )?;
         let mut args = git_args!["merge", strategy.flag(), "--no-edit"];
-        args.push(source.to_string());
+        args.push(source.value().to_string());
         let opts = Self::run_opts(progress, cancel);
         let out = self.git.run_raw(Some(repo), &args, &opts).await;
         if out.code != 0 {
@@ -717,13 +744,17 @@ impl IntegrationGateway for GitIntegration {
             MergeStrategy::Squash => {
                 "Merge squash aplicado: revisa los cambios y crea el commit.".to_string()
             }
-            _ => format!("{source} integrada en {_target}"),
+            _ => format!("{} integrada en {}", source.value(), _target.value()),
         };
         Ok(self.outcome(repo, done).await)
     }
 
     async fn rebase_preview(&self, repo: &str, upstream: &str) -> AppResult<Vec<RebaseCommitDto>> {
-        let upstream = safe_ref(upstream)?;
+        let upstream = GitRevision::parse(
+            upstream,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {upstream}"),
+        )?;
         let out = self
             .git
             .exec(
@@ -732,7 +763,7 @@ impl IntegrationGateway for GitIntegration {
                     "log",
                     "--reverse",
                     "--format=%H%x1f%h%x1f%an%x1f%ae%x1f%aI%x1f%s%x1f%B%x1e",
-                    format!("{upstream}..HEAD"),
+                    format!("{}..HEAD", upstream.value()),
                     "--"
                 ],
             )
@@ -748,7 +779,11 @@ impl IntegrationGateway for GitIntegration {
         progress: Option<Progress>,
         cancel: Option<CancelToken>,
     ) -> AppResult<OperationOutcome> {
-        let upstream = safe_ref(upstream)?;
+        let upstream = GitRevision::parse(
+            upstream,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {upstream}"),
+        )?;
         let branch = self.current_branch(repo).await.ok_or_else(|| {
             DomainError::new(
                 "rebase.detached",
@@ -801,7 +836,7 @@ impl IntegrationGateway for GitIntegration {
         self.save_state(repo, &state).await?;
         if let Err(e) = self
             .git
-            .exec(repo, &git_args!["switch", "--detach", upstream])
+            .exec(repo, &git_args!["switch", "--detach", upstream.value()])
             .await
         {
             let _ = self.clear_state(repo).await;
@@ -829,7 +864,8 @@ impl IntegrationGateway for GitIntegration {
             args.push("--no-commit".into());
         }
         for h in hashes {
-            args.push(safe_ref(h)?.to_string());
+            let h = GitRevision::parse(h, "vc.invalid-ref", format!("Referencia no válida: {h}"))?;
+            args.push(h.into_inner());
         }
         let opts = Self::run_opts(progress, cancel);
         let out = self.git.run_raw(Some(repo), &args, &opts).await;
@@ -882,7 +918,8 @@ impl IntegrationGateway for GitIntegration {
             args.push("--no-edit".into());
         }
         for h in hashes {
-            args.push(safe_ref(h)?.to_string());
+            let h = GitRevision::parse(h, "vc.invalid-ref", format!("Referencia no válida: {h}"))?;
+            args.push(h.into_inner());
         }
         let out = self.git.run_raw(Some(repo), &args, &opts).await;
         if out.code != 0 {
@@ -925,15 +962,23 @@ impl IntegrationGateway for GitIntegration {
         progress: Option<Progress>,
         cancel: Option<CancelToken>,
     ) -> AppResult<OperationOutcome> {
-        let target = safe_ref(target)?;
+        let target = GitRevision::parse(
+            target,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {target}"),
+        )?;
         let opts = Self::run_opts(progress, cancel);
         self.git
-            .exec_with(Some(repo), &git_args!["reset", kind.flag(), target], &opts)
+            .exec_with(
+                Some(repo),
+                &git_args!["reset", kind.flag(), target.value()],
+                &opts,
+            )
             .await?;
         Ok(self
             .outcome(
                 repo,
-                format!("Reset {} aplicado sobre {target}", kind.flag()),
+                format!("Reset {} aplicado sobre {}", kind.flag(), target.value()),
             )
             .await)
     }

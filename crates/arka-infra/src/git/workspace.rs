@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arka_contract::{InspectDto, LastCommitDto, ProjectSnapshotDto};
-use arka_core::shared::{AppResult, Clock, Ctx, DomainError};
+use arka_core::shared::{AppResult, Clock, Ctx, DomainError, GitRevision};
 use arka_core::workspace::application::ports::{
     CloneRequest, InitRequest, RepositoryFactory, RepositoryInspector,
 };
@@ -14,7 +14,6 @@ use chrono::{Datelike, Local, NaiveDate};
 use super::parsers::parse_status_v2;
 use super::runner::{GitOptions, GitRunner};
 use super::templates::{gitignore_template, license_text};
-use super::version_control::safe_ref;
 use crate::git_args;
 use crate::store::SystemClock;
 
@@ -194,11 +193,15 @@ async fn write_file(dir: &Path, name: &str, content: &str) -> AppResult<()> {
 #[async_trait]
 impl RepositoryFactory for GitRepositoryFactory {
     async fn init(&self, req: InitRequest) -> AppResult<()> {
-        let branch = safe_ref(&req.initial_branch)?;
+        let branch = GitRevision::parse(
+            &req.initial_branch,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {}", req.initial_branch),
+        )?;
         let dir = PathBuf::from(&req.path);
         tokio::fs::create_dir_all(&dir).await.map_err(io_error)?;
         self.git
-            .exec(&req.path, &git_args!["init", "-b", branch])
+            .exec(&req.path, &git_args!["init", "-b", branch.value()])
             .await?;
         let mut files: Vec<String> = Vec::new();
         if req.with_readme {
@@ -239,7 +242,8 @@ impl RepositoryFactory for GitRepositoryFactory {
     async fn clone_repo(&self, req: CloneRequest, ctx: &Ctx) -> AppResult<()> {
         let mut args = git_args!["clone", "--progress"];
         if let Some(b) = req.branch.as_deref().filter(|b| !b.is_empty()) {
-            args.extend(git_args!["--branch", safe_ref(b)?]);
+            let b = GitRevision::parse(b, "vc.invalid-ref", format!("Referencia no válida: {b}"))?;
+            args.extend(git_args!["--branch", b.value()]);
         }
         if let Some(d) = req.depth.filter(|d| *d > 0) {
             args.extend(git_args!["--depth", d.to_string()]);

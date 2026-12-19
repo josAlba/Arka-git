@@ -9,7 +9,7 @@ use arka_contract::{
     RepoOperation,
 };
 use arka_core::assistant::application::ports::{CommitContext, RepoTextSource};
-use arka_core::shared::{AppResult, DomainError, Progress};
+use arka_core::shared::{AppResult, DomainError, GitRevision, Progress};
 use arka_core::version_control::application::ports::{
     BranchGateway, CancelToken, CommitDate, CommitHistoryReader, FileHistoryReader,
     ForcePushPreview, LogEntry, LostCommit, OperationOutcome, PatchApplication, PatchGateway,
@@ -27,21 +27,6 @@ use super::parsers::{
 };
 use super::runner::{GitOptions, GitRunner, check};
 use crate::git_args;
-
-/// Rechaza refs/hashes que puedan interpretarse como opciones.
-pub fn safe_ref(reference: &str) -> AppResult<&str> {
-    if reference.is_empty()
-        || reference.starts_with('-')
-        || reference.chars().any(char::is_whitespace)
-    {
-        Err(DomainError::new(
-            "vc.invalid-ref",
-            format!("Referencia no válida: {reference}"),
-        ))
-    } else {
-        Ok(reference)
-    }
-}
 
 /// Normalización léxica (sin tocar el disco) de `root/p`: resuelve `.` y `..`.
 fn lexical_join(root: &Path, p: &str) -> PathBuf {
@@ -157,10 +142,12 @@ fn log_args(f: &HistoryFilterDto, skip: u32, limit: u32) -> AppResult<Vec<String
         MergesFilter::All => {}
     }
     if let Some(h) = f.hash.as_deref().filter(|h| !h.is_empty()) {
-        args.extend(git_args![safe_ref(h)?, "-n", "1"]);
+        let h = GitRevision::parse(h, "vc.invalid-ref", format!("Referencia no válida: {h}"))?;
+        args.extend(git_args![h.value(), "-n", "1"]);
     } else if !f.branches.is_empty() {
         for b in &f.branches {
-            args.push(safe_ref(b)?.to_string());
+            let b = GitRevision::parse(b, "vc.invalid-ref", format!("Referencia no válida: {b}"))?;
+            args.push(b.into_inner());
         }
     } else {
         args.extend(git_args!["--branches", "--remotes", "--tags", "HEAD"]);
@@ -198,7 +185,10 @@ impl CommitHistoryReader for GitHistoryReader {
     }
 
     async fn rev_list(&self, repo: &str, range: &str) -> AppResult<Vec<String>> {
-        if safe_ref(range).is_err() {
+        let valid = range.split("..").all(|r| {
+            GitRevision::parse(r, "vc.invalid-ref", format!("Referencia no válida: {r}")).is_ok()
+        });
+        if !valid {
             return Ok(Vec::new());
         }
         let out = self
@@ -220,22 +210,52 @@ impl CommitHistoryReader for GitHistoryReader {
         hash: &str,
         parent: Option<&str>,
     ) -> AppResult<CommitDetailDto> {
-        let h = safe_ref(hash)?;
+        let h = GitRevision::parse(
+            hash,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {hash}"),
+        )?;
         let meta = self
             .git
             .exec(
                 repo,
-                &git_args!["show", "-s", format!("--format={DETAIL_FORMAT}"), h, "--"],
+                &git_args![
+                    "show",
+                    "-s",
+                    format!("--format={DETAIL_FORMAT}"),
+                    h.value(),
+                    "--"
+                ],
             )
             .await?;
         let p: Vec<&str> = meta.split('\x1f').collect();
         let f = |i: usize| p.get(i).copied().unwrap_or_default().to_string();
         let (ns_args, num_args) = if let Some(parent) = parent {
             // #94: merge contra el padre elegido por el usuario.
-            let base = safe_ref(parent)?;
+            let base = GitRevision::parse(
+                parent,
+                "vc.invalid-ref",
+                format!("Referencia no válida: {parent}"),
+            )?;
             (
-                git_args!["diff", "--name-status", "-z", "-M", base, h, "--"],
-                git_args!["diff", "--numstat", "-z", "-M", base, h, "--"],
+                git_args![
+                    "diff",
+                    "--name-status",
+                    "-z",
+                    "-M",
+                    base.value(),
+                    h.value(),
+                    "--"
+                ],
+                git_args![
+                    "diff",
+                    "--numstat",
+                    "-z",
+                    "-M",
+                    base.value(),
+                    h.value(),
+                    "--"
+                ],
             )
         } else {
             // en merges, cambios respecto al primer padre (lo que la rama integró)
@@ -250,7 +270,7 @@ impl CommitHistoryReader for GitHistoryReader {
             ];
             let with = |flag: &str| {
                 let mut a = base.clone();
-                a.extend(git_args![flag, h]);
+                a.extend(git_args![flag, h.value()]);
                 a
             };
             (with("--name-status"), with("--numstat"))
@@ -288,12 +308,23 @@ impl CommitHistoryReader for GitHistoryReader {
         path: &str,
         parent: Option<&str>,
     ) -> AppResult<String> {
-        let h = safe_ref(hash)?;
+        let h = GitRevision::parse(
+            hash,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {hash}"),
+        )?;
         if let Some(parent) = parent {
-            let base = safe_ref(parent)?;
+            let base = GitRevision::parse(
+                parent,
+                "vc.invalid-ref",
+                format!("Referencia no válida: {parent}"),
+            )?;
             return self
                 .git
-                .exec(repo, &git_args!["diff", "-M", base, h, "--", path])
+                .exec(
+                    repo,
+                    &git_args!["diff", "-M", base.value(), h.value(), "--", path],
+                )
                 .await;
         }
         self.git
@@ -305,7 +336,7 @@ impl CommitHistoryReader for GitHistoryReader {
                     "-M",
                     "--root",
                     "--diff-merges=first-parent",
-                    h,
+                    h.value(),
                     "--",
                     path
                 ],
@@ -920,30 +951,47 @@ impl TagGateway for GitTags {
         target: &str,
         message: Option<&str>,
     ) -> AppResult<()> {
-        let name = safe_ref(name)?;
-        let target = safe_ref(target)?;
+        let name = GitRevision::parse(
+            name,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {name}"),
+        )?;
+        let target = GitRevision::parse(
+            target,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {target}"),
+        )?;
         let mut args = git_args!["tag"];
         if let Some(m) = message.filter(|m| !m.trim().is_empty()) {
-            args.extend(git_args!["-a", name, "-m", m, target]);
+            args.extend(git_args!["-a", name.value(), "-m", m, target.value()]);
         } else {
-            args.extend(git_args![name, target]);
+            args.extend(git_args![name.value(), target.value()]);
         }
         self.git.exec(repo, &args).await.map(drop)
     }
 
     async fn delete(&self, repo: &str, name: &str, remote: bool) -> AppResult<()> {
-        let name = safe_ref(name)?;
+        let name = GitRevision::parse(
+            name,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {name}"),
+        )?;
         if remote {
             let remote = self.remote(repo).await?;
             self.git
                 .exec(
                     repo,
-                    &git_args!["push", "--progress", remote, format!(":refs/tags/{name}")],
+                    &git_args![
+                        "push",
+                        "--progress",
+                        remote,
+                        format!(":refs/tags/{}", name.value())
+                    ],
                 )
                 .await?;
         }
         self.git
-            .exec(repo, &git_args!["tag", "-d", name])
+            .exec(repo, &git_args!["tag", "-d", name.value()])
             .await
             .map(drop)
     }
@@ -960,8 +1008,12 @@ impl TagGateway for GitTags {
         let remote = self.remote(repo).await?;
         let mut args = git_args!["push", "--porcelain", "--progress", "--", remote];
         for name in names {
-            let name = safe_ref(name)?;
-            args.push(format!("refs/tags/{name}:refs/tags/{name}"));
+            let name = GitRevision::parse(
+                name,
+                "vc.invalid-ref",
+                format!("Referencia no válida: {name}"),
+            )?;
+            args.push(format!("refs/tags/{0}:refs/tags/{0}", name.value()));
         }
         let out = self
             .git
@@ -1054,13 +1106,21 @@ impl BranchGateway for GitBranches {
     }
 
     async fn checkout(&self, repo: &str, reference: &str) -> AppResult<()> {
-        let r = safe_ref(reference)?;
+        let r = GitRevision::parse(
+            reference,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {reference}"),
+        )?;
         // si es una rama remota sin local, crea la local que la sigue
         let is_remote = self
             .git
             .try_exec(
                 repo,
-                &git_args!["show-ref", "--verify", format!("refs/remotes/{r}")],
+                &git_args![
+                    "show-ref",
+                    "--verify",
+                    format!("refs/remotes/{}", r.value())
+                ],
             )
             .await
             .is_some();
@@ -1068,37 +1128,49 @@ impl BranchGateway for GitBranches {
             .git
             .try_exec(
                 repo,
-                &git_args!["show-ref", "--verify", format!("refs/heads/{r}")],
+                &git_args!["show-ref", "--verify", format!("refs/heads/{}", r.value())],
             )
             .await
             .is_some();
         let args = if is_remote && !is_local {
-            git_args!["switch", "--track", r]
+            git_args!["switch", "--track", r.value()]
         } else if is_local {
-            git_args!["switch", r]
+            git_args!["switch", r.value()]
         } else {
-            git_args!["switch", "--detach", r]
+            git_args!["switch", "--detach", r.value()]
         };
         self.git.exec(repo, &args).await.map(drop)
     }
 
     async fn create(&self, repo: &str, name: &str, from: &str, checkout: bool) -> AppResult<()> {
-        let name = safe_ref(name)?;
-        let from = safe_ref(from)?;
+        let name = GitRevision::parse(
+            name,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {name}"),
+        )?;
+        let from = GitRevision::parse(
+            from,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {from}"),
+        )?;
         let args = if checkout {
-            git_args!["switch", "-c", name, from]
+            git_args!["switch", "-c", name.value(), from.value()]
         } else {
-            git_args!["branch", name, from]
+            git_args!["branch", name.value(), from.value()]
         };
         self.git.exec(repo, &args).await.map(drop)
     }
 
     async fn delete(&self, repo: &str, name: &str, force: bool) -> AppResult<()> {
-        let name = safe_ref(name)?;
+        let name = GitRevision::parse(
+            name,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {name}"),
+        )?;
         self.git
             .exec(
                 repo,
-                &git_args!["branch", if force { "-D" } else { "-d" }, name],
+                &git_args!["branch", if force { "-D" } else { "-d" }, name.value()],
             )
             .await
             .map(drop)
@@ -1145,7 +1217,8 @@ impl GitRemotes {
         explicit: Option<&str>,
     ) -> AppResult<String> {
         if let Some(r) = explicit {
-            return Ok(safe_ref(r)?.to_string());
+            let r = GitRevision::parse(r, "vc.invalid-ref", format!("Referencia no válida: {r}"))?;
+            return Ok(r.into_inner());
         }
         let upstream = self
             .git
@@ -1276,23 +1349,37 @@ impl RemoteGateway for GitRemotes {
         url: &str,
         push_url: Option<&str>,
     ) -> AppResult<()> {
-        let name = safe_ref(name)?;
+        let name = GitRevision::parse(
+            name,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {name}"),
+        )?;
         self.git
-            .exec(repo, &git_args!["remote", "add", name, url])
+            .exec(repo, &git_args!["remote", "add", name.value(), url])
             .await?;
         if let Some(push) = push_url.filter(|p| *p != url) {
             self.git
-                .exec(repo, &git_args!["remote", "set-url", "--push", name, push])
+                .exec(
+                    repo,
+                    &git_args!["remote", "set-url", "--push", name.value(), push],
+                )
                 .await?;
         }
         Ok(())
     }
 
     async fn rename(&self, repo: &str, from: &str, to: &str) -> AppResult<()> {
-        let from = safe_ref(from)?;
-        let to = safe_ref(to)?;
+        let from = GitRevision::parse(
+            from,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {from}"),
+        )?;
+        let to = GitRevision::parse(to, "vc.invalid-ref", format!("Referencia no válida: {to}"))?;
         self.git
-            .exec(repo, &git_args!["remote", "rename", from, to])
+            .exec(
+                repo,
+                &git_args!["remote", "rename", from.value(), to.value()],
+            )
             .await
             .map(drop)
     }
@@ -1304,9 +1391,16 @@ impl RemoteGateway for GitRemotes {
         fetch_url: &str,
         push_url: Option<&str>,
     ) -> AppResult<()> {
-        let name = safe_ref(name)?;
+        let name = GitRevision::parse(
+            name,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {name}"),
+        )?;
         self.git
-            .exec(repo, &git_args!["remote", "set-url", name, fetch_url])
+            .exec(
+                repo,
+                &git_args!["remote", "set-url", name.value(), fetch_url],
+            )
             .await?;
         self.git
             .exec(
@@ -1315,7 +1409,7 @@ impl RemoteGateway for GitRemotes {
                     "remote",
                     "set-url",
                     "--push",
-                    name,
+                    name.value(),
                     push_url.unwrap_or(fetch_url)
                 ],
             )
@@ -1324,9 +1418,13 @@ impl RemoteGateway for GitRemotes {
     }
 
     async fn remove(&self, repo: &str, name: &str) -> AppResult<()> {
-        let name = safe_ref(name)?;
+        let name = GitRevision::parse(
+            name,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {name}"),
+        )?;
         self.git
-            .exec(repo, &git_args!["remote", "remove", name])
+            .exec(repo, &git_args!["remote", "remove", name.value()])
             .await
             .map(drop)
     }
@@ -1338,10 +1436,10 @@ impl RemoteGateway for GitRemotes {
         branch: Option<&str>,
     ) -> AppResult<ForcePushPreview> {
         if let Some(r) = remote {
-            safe_ref(r)?;
+            GitRevision::parse(r, "vc.invalid-ref", format!("Referencia no válida: {r}"))?;
         }
         if let Some(b) = branch {
-            safe_ref(b)?;
+            GitRevision::parse(b, "vc.invalid-ref", format!("Referencia no válida: {b}"))?;
         }
         let branch = match branch {
             Some(b) => b.to_string(),
@@ -1396,9 +1494,17 @@ impl RemoteGateway for GitRemotes {
         progress: Option<Progress>,
         cancel: Option<CancelToken>,
     ) -> AppResult<()> {
-        let remote = safe_ref(remote)?;
-        let branch = safe_ref(branch)?;
-        let args = force_push_args(remote, branch, expected_remote);
+        let remote = GitRevision::parse(
+            remote,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {remote}"),
+        )?;
+        let branch = GitRevision::parse(
+            branch,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {branch}"),
+        )?;
+        let args = force_push_args(remote.value(), branch.value(), expected_remote);
         self.git
             .exec_with(
                 Some(repo),
@@ -1564,19 +1670,36 @@ impl RepoTextSource for GitRepoTextSource {
     }
 
     async fn commit_patch(&self, repo: &str, hash: &str) -> AppResult<String> {
-        let h = safe_ref(hash)?;
+        let h = GitRevision::parse(
+            hash,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {hash}"),
+        )?;
         self.git
-            .exec(repo, &git_args!["show", "-M", "--stat", "--patch", h, "--"])
+            .exec(
+                repo,
+                &git_args!["show", "-M", "--stat", "--patch", h.value(), "--"],
+            )
             .await
     }
 
     async fn commit_context(&self, repo: &str, hash: &str) -> AppResult<CommitContext> {
-        let h = safe_ref(hash)?;
+        let h = GitRevision::parse(
+            hash,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {hash}"),
+        )?;
         let meta = self
             .git
             .exec(
                 repo,
-                &git_args!["show", "-s", "--format=%an%x1f%ad%x1f%s%x1f%b", h, "--"],
+                &git_args![
+                    "show",
+                    "-s",
+                    "--format=%an%x1f%ad%x1f%s%x1f%b",
+                    h.value(),
+                    "--"
+                ],
             )
             .await?;
         let mut parts = meta.split('\x1f');
@@ -1596,7 +1719,7 @@ impl RepoTextSource for GitRepoTextSource {
                     "--root",
                     "--diff-merges=first-parent",
                     "--name-status",
-                    h,
+                    h.value(),
                     "--"
                 ],
             )
@@ -1615,7 +1738,17 @@ impl RepoTextSource for GitRepoTextSource {
     }
 
     async fn commits_between(&self, repo: &str, base: &str, head: &str) -> AppResult<Vec<String>> {
-        let range = format!("{}..{}", safe_ref(base)?, safe_ref(head)?);
+        let base = GitRevision::parse(
+            base,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {base}"),
+        )?;
+        let head = GitRevision::parse(
+            head,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {head}"),
+        )?;
+        let range = format!("{}..{}", base.value(), head.value());
         let out = self
             .git
             .exec(
@@ -1643,7 +1776,17 @@ impl RepoTextSource for GitRepoTextSource {
     }
 
     async fn branch_diff(&self, repo: &str, base: &str, head: &str) -> AppResult<String> {
-        let range = format!("{}...{}", safe_ref(base)?, safe_ref(head)?);
+        let base = GitRevision::parse(
+            base,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {base}"),
+        )?;
+        let head = GitRevision::parse(
+            head,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {head}"),
+        )?;
+        let range = format!("{}...{}", base.value(), head.value());
         self.git.exec(repo, &git_args!["diff", "-M", range]).await
     }
 
@@ -1733,11 +1876,16 @@ mod tests {
     }
 
     #[test]
-    fn safe_ref_rechaza_opciones_vacios_y_espacios() {
-        assert!(safe_ref("main").is_ok());
-        assert!(safe_ref("origin/feature/x").is_ok());
-        for bad in ["", "-x", "--output=/tmp/x", "a b"] {
-            assert_eq!(safe_ref(bad).unwrap_err().code, "vc.invalid-ref", "{bad}");
+    fn git_revision_rechaza_opciones_vacios_espacios_y_rangos() {
+        let parse =
+            |r: &str| GitRevision::parse(r, "vc.invalid-ref", format!("Referencia no válida: {r}"));
+        assert_eq!(parse("main").unwrap().value(), "main");
+        assert_eq!(
+            parse("origin/feature/x").unwrap().value(),
+            "origin/feature/x"
+        );
+        for bad in ["", "-x", "--output=/tmp/x", "a b", "a..b", "a\nb", "a\0b"] {
+            assert_eq!(parse(bad).unwrap_err().code, "vc.invalid-ref", "{bad}");
         }
     }
 
@@ -1813,6 +1961,29 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(log_args(&bad, 0, 10).unwrap_err().code, "vc.invalid-ref");
+    }
+
+    #[test]
+    fn log_args_aplica_la_validacion_de_git_revision() {
+        let range = HistoryFilterDto {
+            branches: vec!["a..b".into()],
+            ..Default::default()
+        };
+        assert_eq!(log_args(&range, 0, 10).unwrap_err().code, "vc.invalid-ref");
+        let control = HistoryFilterDto {
+            hash: Some("a\nb".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            log_args(&control, 0, 10).unwrap_err().code,
+            "vc.invalid-ref"
+        );
+        let spaced = HistoryFilterDto {
+            branches: vec![" main ".into()],
+            ..Default::default()
+        };
+        let args = log_args(&spaced, 0, 10).unwrap();
+        assert!(args.contains(&"main".to_string()));
     }
 
     #[test]
