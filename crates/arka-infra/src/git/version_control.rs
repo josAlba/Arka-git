@@ -83,6 +83,19 @@ fn outside(p: &str) -> DomainError {
     )
 }
 
+/// Lo que `git clean` no ha borrado: repositorios o worktrees anidados.
+fn nested_repos_left(paths: &[&str]) -> DomainError {
+    DomainError::new(
+        "vc.discard-nested-repo",
+        format!(
+            "Se ha descartado el resto, pero estas carpetas son repositorios o worktrees de git \
+             anidados y Arka no las borra: {}. Elimínalas a mano (o con «Eliminar worktree») o \
+             añádelas al .gitignore.",
+            paths.join(", ")
+        ),
+    )
+}
+
 fn lines(s: &str) -> impl Iterator<Item = &str> {
     s.lines().filter(|l| !l.is_empty())
 }
@@ -561,8 +574,10 @@ impl WorkingTreeGateway for GitWorkingTree {
         self.git.exec(repo, &git_args!["diff", "-M"]).await
     }
 
+    // A1 (#412): las rutas del usuario son literales (`--literal-pathspecs`); `--` no desactiva
+    // la magia de pathspec y `*.log` o `t*` afectarían a otros archivos.
     async fn stage(&self, repo: &str, paths: &[String]) -> AppResult<()> {
-        let mut args = git_args!["add", "-A", "--"];
+        let mut args = git_args!["--literal-pathspecs", "add", "-A", "--"];
         args.extend(paths.iter().cloned());
         self.git.exec(repo, &args).await.map(drop)
     }
@@ -574,9 +589,9 @@ impl WorkingTreeGateway for GitWorkingTree {
             .await
             .is_some();
         let mut args = if has_head {
-            git_args!["reset", "-q", "HEAD", "--"]
+            git_args!["--literal-pathspecs", "reset", "-q", "HEAD", "--"]
         } else {
-            git_args!["rm", "--cached", "-r", "-q", "--"]
+            git_args!["--literal-pathspecs", "rm", "--cached", "-r", "-q", "--"]
         };
         args.extend(paths.iter().cloned());
         self.git.exec(repo, &args).await.map(drop)
@@ -586,7 +601,7 @@ impl WorkingTreeGateway for GitWorkingTree {
         if let Some(p) = paths.iter().find(|p| resolve_inside(repo, p).is_none()) {
             return Err(outside(p));
         }
-        let mut args = git_args!["ls-files", "-z", "--"];
+        let mut args = git_args!["--literal-pathspecs", "ls-files", "-z", "--"];
         args.extend(paths.iter().cloned());
         let listed = self.git.exec(repo, &args).await?;
         let tracked: Vec<&str> = listed.split('\0').filter(|x| !x.is_empty()).collect();
@@ -597,14 +612,32 @@ impl WorkingTreeGateway for GitWorkingTree {
         let (tracked_paths, untracked_paths): (Vec<String>, Vec<String>) =
             paths.iter().cloned().partition(|p| is_tracked(p));
         if !tracked_paths.is_empty() {
-            let mut a = git_args!["checkout", "--"];
+            let mut a = git_args!["--literal-pathspecs", "checkout", "--"];
             a.extend(tracked_paths);
             self.git.exec(repo, &a).await?;
         }
         if !untracked_paths.is_empty() {
-            let mut a = git_args!["clean", "-f", "-d", "-q", "--"];
-            a.extend(untracked_paths);
+            let mut a = git_args!["--literal-pathspecs", "clean", "-f", "-d", "-q", "--"];
+            a.extend(untracked_paths.iter().cloned());
             self.git.exec(repo, &a).await?;
+            // `git clean -f -d` salta sin avisar los repositorios y worktrees anidados (borrarlos
+            // exige `-ff` y es irreversible): se dejan donde están y se avisa en vez de fingir éxito.
+            let mut a = git_args![
+                "--literal-pathspecs",
+                "ls-files",
+                "-z",
+                "--others",
+                "--exclude-standard",
+                "--directory",
+                "--no-empty-directory",
+                "--"
+            ];
+            a.extend(untracked_paths);
+            let left = self.git.exec(repo, &a).await?;
+            let left: Vec<&str> = left.split('\0').filter(|x| !x.is_empty()).collect();
+            if !left.is_empty() {
+                return Err(nested_repos_left(&left));
+            }
         }
         Ok(())
     }
@@ -1635,12 +1668,15 @@ impl RepoTextSource for GitRepoTextSource {
     async fn conflicted_files(&self, repo: &str) -> AppResult<Vec<String>> {
         let out = self
             .git
-            .exec(repo, &git_args!["diff", "--name-only", "--diff-filter=U"])
+            .exec(
+                repo,
+                &git_args!["diff", "--name-only", "--diff-filter=U", "-z"],
+            )
             .await?;
+        // #415: con `-z` las rutas llegan tal cual (sin comillas ni recortes).
         Ok(out
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
+            .split('\0')
+            .filter(|p| !p.is_empty())
             .map(str::to_string)
             .collect())
     }

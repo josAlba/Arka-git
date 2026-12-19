@@ -18,7 +18,8 @@ Principios **no negociables**. Un PR que viole alguno se rechaza aunque funcione
 - Invariantes protegidas en agregados y value objects (constructores privados + factorías que devuelven `Result`).
 
 ## IV. CQRS
-- **Commands** cambian estado y devuelven `Result<void | Id>`; nunca devuelven modelos de lectura.
+- **Commands** cambian estado y devuelven `Result<void | Id>`, o el resultado de la operación cuando no se puede
+  releer después ([ADR-0014](../adr/0014-salida-de-los-commands.md)); nunca devuelven modelos de lectura.
 - **Queries** no tienen efectos secundarios y devuelven *read models* (DTOs planos y serializables).
 - Un handler por mensaje. Los buses son la única puerta de entrada desde la UI (vía IPC).
 

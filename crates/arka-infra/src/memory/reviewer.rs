@@ -61,7 +61,9 @@ impl CommitReviewWorker {
 
     /// Procesa la cola del repositorio hasta vaciarla (se ejecuta en su propio hilo).
     pub async fn drain(&self, repo: &str) {
+        let mut last_ctx = Ctx::default();
         while let Some((job, ctx)) = self.next_job(repo) {
+            last_ctx = ctx.clone();
             let auto = job == ReviewJob::Auto;
             let commits = match self.service.pending(repo, &job).await {
                 Ok(c) => c,
@@ -101,6 +103,10 @@ impl CommitReviewWorker {
                     }),
                 }
             }
+        }
+        // F-21.34: lo pendiente de publicar sale al final de cada tanda (si está activado).
+        if !last_ctx.is_cancelled() {
+            self.service.publish_pending(repo, &last_ctx).await;
         }
         self.update(repo, |p| {
             // Una pasada automática sin commits nuevos no pisa el último mensaje.
@@ -245,6 +251,47 @@ mod tests {
         assert_eq!(progress.failures.len(), 1);
         assert_eq!(progress.failures[0].sha, "c1");
         assert!(store.reviewed_shas("/r").await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn f_21_34_la_tanda_publica_las_notas_si_esta_activado() {
+        use arka_core::memory::application::external_publish::NotePublisher;
+        use arka_core::memory::application::fakes::{FakeSink, InMemoryOutbox};
+
+        let store = Arc::new(InMemoryInsightStore::default());
+        let sink = Arc::new(FakeSink::available());
+        let publisher = Arc::new(NotePublisher::new(
+            store.clone(),
+            Arc::new(InMemoryOutbox::default()),
+            sink.clone(),
+            Arc::new(FixedClock(chrono::Utc::now())),
+            "/home/ana".into(),
+        ));
+        publisher.set_enabled("/r", true).await.unwrap();
+        let service = Arc::new(
+            CommitReviewService::new(
+                Arc::new(FakeCommitLog {
+                    main: Some("main".into()),
+                    commits: vec![commit("c2"), commit("c1")],
+                    diff: "diff --git a/src/a.rs b/src/a.rs\n+x\n".into(),
+                }),
+                store.clone(),
+                Arc::new(FakeInsightModel::new(true, r#"{"summary":"ok"}"#)),
+                Arc::new(FixedClock(chrono::Utc::now())),
+                "/home/ana".into(),
+            )
+            .with_publisher(publisher),
+        );
+        let worker = CommitReviewWorker::new(service);
+        {
+            let mut queues = worker.lock();
+            let q = queues.entry("/r".into()).or_default();
+            q.jobs.push_back(ReviewJob::Backfill { limit: 10 });
+            q.progress.running = true;
+        }
+        worker.drain("/r").await;
+        assert_eq!(sink.published.lock().unwrap().len(), 2);
+        assert_eq!(worker.progress("/r").unwrap().done, 2);
     }
 
     #[tokio::test]

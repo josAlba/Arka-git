@@ -28,9 +28,34 @@ pub fn active_filters_label(count: usize) -> String {
     }
 }
 
+/// Audit-P1: al recargar el Historial el esqueleto de carga solo se muestra si no hay nada que
+/// enseñar todavía o si cambió el filtro (los datos serían de otra consulta). Una recarga por un
+/// cambio del repositorio (`tick`) sustituye las filas sin desmontar el grafo.
+pub fn reload_shows_skeleton(
+    previous: Option<&HistoryFilterDto>,
+    filter: &HistoryFilterDto,
+    has_rows: bool,
+) -> bool {
+    !has_rows || previous != Some(filter)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audit_p1_la_recarga_por_tick_no_muestra_el_esqueleto() {
+        let all = HistoryFilterDto::default();
+        let ana = HistoryFilterDto {
+            author: Some("ana".into()),
+            ..Default::default()
+        };
+        assert!(reload_shows_skeleton(None, &all, false), "primera carga");
+        assert!(reload_shows_skeleton(None, &all, true), "sin filtro previo");
+        assert!(!reload_shows_skeleton(Some(&all), &all, true), "tick");
+        assert!(reload_shows_skeleton(Some(&all), &all, false), "vacío");
+        assert!(reload_shows_skeleton(Some(&all), &ana, true), "otro filtro");
+    }
 
     fn chip_count(filter: HistoryFilterDto) -> usize {
         active_filter_count(&filter)

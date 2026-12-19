@@ -1148,9 +1148,12 @@ criterios en esta oleada.
 - Sin Engram instalado, el bundle es idéntico y no hay error, aviso bloqueante ni configuración extra.
 - Con Engram accesible, `get_context` añade hasta N aportes relevantes con origen, fecha y referencia.
 - Timeout corto y degradación explícita a «no disponible», sin bloquear el resto del bundle.
-- Solo lectura: Arka nunca escribe en Engram. No se acopla a su esquema: usa API HTTP local o MCP, nunca el SQLite
-  directamente.
-- El merge lo hace Arka: dedupe por cita, mismo presupuesto y origen marcado.
+- La búsqueda usa `GET /search?q=…` (Engram exige `q`) y, si Engram es local, `cwd` con la ruta del repositorio,
+  para que Engram elija el mismo proyecto que sus agentes.
+- Solo lectura: este conector nunca escribe en Engram (los agentes sí, vía F-44.2, y Arka solo si el usuario activa
+  F-21.34). No se acopla a su esquema: usa API HTTP local o MCP, nunca el SQLite directamente.
+- El merge lo hace Arka: dedupe por cita, mismo presupuesto y origen marcado. Los aportes que son notas publicadas
+  por Arka (`topic_key` `arka/commit/…`) se descartan, porque ya están en la memoria local.
 - Puerto `ContextEnricher` con `NullEnricher` por defecto; adaptador Engram solo en infraestructura.
 
 ### F-21.26 `arka doctor`: diagnóstico de índice y MCP — #161
@@ -1327,6 +1330,89 @@ Escenario: El banco de evaluación demuestra el ahorro
   Entonces obtengo resultados por caso y la mediana de tokens y tiempo
   Y la evidencia esperada se conserva en todas las tareas
   Y si el ahorro de mediana es menor que el 30 %, el job falla
+```
+
+### F-21.34 Publicar las notas de commits en Engram (opcional)
+
+Las notas de F-21.33 se pueden publicar también en [Engram](https://github.com/Gentleman-Programming/engram), para
+que las vean los agentes que lo usan fuera de Arka. Es opcional: **sin Engram, Arka se comporta exactamente igual que
+sin esta función**. Decisión técnica en [ADR-0015](../adr/0015-publicar-notas-de-commits-en-engram.md).
+
+- **Detección**:
+  - Endpoint, por este orden: `ENGRAM_HTTP_URL`, luego `ENGRAM_PORT` en `127.0.0.1` y, por último, el puerto por
+    defecto de Engram (`127.0.0.1:7437`).
+  - Se comprueba con `GET /health` del cliente de F-44, solo al abrir la pestaña «Commits» o si la publicación está
+    activa.
+  - Hay tres estados: **No detectado**, **No disponible** (configurado pero no responde) y **Conectado**.
+  - Esta función nunca instala ni arranca Engram: eso es Herramientas → Engram (F-44.1).
+- **Engram no instalado o parado**:
+  - No hay error, aviso bloqueante, notificación ni configuración obligatoria.
+  - La revisión de commits, la cuota y las notas locales no cambian.
+  - En «Commits» se ve una línea con el estado que remite a Herramientas → Engram. El interruptor no aparece.
+- **Opt-in por repositorio**, desactivado por defecto. El interruptor «Publicar notas en Engram» solo se activa si el
+  estado es **Conectado**. Si Engram deja de responder con la publicación activa, la opción sigue guardada y las notas
+  esperan en la bandeja.
+- **Qué se publica**:
+  - Una observación por commit con:
+    - el título `<sha corto> <asunto>`;
+    - el resumen, la intención, las decisiones, los riesgos y las rutas (como mucho 20);
+    - el modelo, la marca `INFERRED` y la cita `commit:<sha>`.
+  - `topic_key` `arka/commit/<sha>`: al volver a revisar un commit, Engram actualiza la observación en lugar de
+    duplicarla.
+  - El proyecto es el mismo que usan los agentes de Engram en ese repositorio: Arka se lo pide a Engram
+    (`/project/current`). Si no responde, o si Engram es remoto, se usa el nombre de la carpeta.
+  - **Nunca se envían el diff, la respuesta en bruto de la IA ni la ruta absoluta del repositorio.** El texto se
+    vuelve a redactar con la política de F-21.30.
+  - Las notas vacías (commits sin cambios) no se publican.
+- **Bandeja de salida**:
+  - Guardar la nota en local nunca depende de Engram. La publicación entra en una bandeja del índice del repositorio
+    y se envía en segundo plano.
+  - Si falla, se reintenta con espera creciente, como mucho 5 veces. Después queda como fallida con el motivo y se
+    puede reintentar.
+  - Un fallo de Engram no marca el commit como fallido ni consume la cuota diaria.
+- **Notas que ya existen**: la acción «Publicar notas existentes» muestra cuántas hay y pide confirmación antes de
+  enviarlas.
+- **Borrar la memoria** (F-21.16) vacía la bandeja, pero **no borra lo publicado en Engram**. El diálogo de borrado lo
+  dice.
+- **Seguridad**:
+  - El token (`ENGRAM_HTTP_TOKEN`) solo se lee del entorno y nunca aparece en logs, en la UI ni en los DTOs.
+  - El estado solo muestra el host del endpoint.
+- **Contrato**: `memory.engramPublishStatus` (Query), `memory.setEngramPublish` y `memory.publishCommitNotes`
+  (Commands, devuelven `()`). Un handler por mensaje.
+- **Arquitectura**:
+  - Puerto `KnowledgeSink` con `NullSink` por defecto, separado del `ContextEnricher` de F-21.25 y del
+    `EngramGateway` de F-44 (que es de solo lectura).
+  - La traducción de nota a observación es dominio puro.
+  - El adaptador `EngramSink` vive en `arka-infra` y reutiliza `EngramHttp` (F-44).
+- **Mensaje de commit sugerido por la IA**: no se publica, porque es un borrador anterior al commit. Cuando el commit
+  existe, la revisión de F-21.33 genera la nota y esa es la que se publica.
+
+```gherkin
+Escenario: Sin Engram instalado todo sigue igual
+  Dado un repositorio con la revisión automática activada y sin Engram en la máquina
+  Cuando hago un commit
+  Entonces se guarda la nota local como siempre
+  Y no aparece ningún error ni aviso
+  Y en «Memoria → Commits» Engram figura como «No detectado» con el interruptor desactivado
+
+Escenario: Publicar una nota en Engram
+  Dado Engram en marcha en 127.0.0.1:7437 y la publicación activada en el repositorio
+  Cuando la revisión automática crea la nota de un commit
+  Entonces Engram recibe una observación con topic_key arka/commit/<sha>, la cita commit:<sha> y la marca INFERRED
+  Y la observación no contiene el diff ni la ruta absoluta del repositorio
+
+Escenario: Engram se cae mientras está activo
+  Dado la publicación activada y Engram parado
+  Cuando se revisan 3 commits
+  Entonces las 3 notas se guardan en local y quedan 3 pendientes en la bandeja
+  Y la revisión no falla ni consume cuota por culpa de Engram
+  Cuando Engram vuelve a responder
+  Entonces las 3 notas se publican sin duplicados
+
+Escenario: Revisar otra vez no duplica
+  Dado un commit ya publicado en Engram
+  Cuando se vuelve a revisar
+  Entonces Engram actualiza la misma observación (mismo topic_key) en lugar de crear otra
 ```
 
 ## F-22 · Agente interno de solo lectura y modo Plan — P1
@@ -3246,4 +3332,90 @@ Escenario: Relanzar con un borrador y el Historial desplazado
   Dado un borrador sin enviar en el asistente y el Historial desplazado
   Cuando salgo y vuelvo a abrir Arka
   Entonces vuelven el borrador y la misma posición del Historial
+```
+
+## F-43 · Software de terceros — P1
+
+Ajustes → **Software de terceros** muestra las herramientas externas de las que depende Arka, si están instaladas y
+cómo instalarlas. Hoy: `git` (obligatoria), `gh` (GitHub) y `engram` (memoria de agentes, F-44).
+
+- Cada herramienta muestra nombre, para qué la usa Arka, si es obligatoria u opcional, estado (instalada o no), versión
+  detectada y ruta del binario. La detección busca en `PATH` y en las ubicaciones habituales del sistema (igual que
+  `resolve_program`), sin pasar por un shell.
+- Para las no instaladas se listan los métodos de instalación del sistema operativo actual (Homebrew, `go install`,
+  `winget`, gestor de paquetes…), cada uno con su comando exacto copiable y un enlace a la documentación oficial.
+- Un método es **automático** cuando su instalador (p. ej. `brew`, `go` o `winget`) está disponible y no requiere
+  privilegios (`sudo`). Solo esos ofrecen el botón «Instalar»; el resto se muestran como instrucciones.
+- Instalar es un wizard de confirmación que muestra el comando exacto antes de ejecutarlo. El comando se lanza como
+  programa con argumentos en array (nunca a través de un shell) y la salida o el error se muestran al terminar. Después se
+  vuelve a detectar el estado.
+- Un método que no existe para la herramienta o el sistema, o cuyo instalador ya no está, se rechaza con un error claro.
+
+```gherkin
+Escenario: Ver qué falta
+  Dado engram no instalado y gh instalado
+  Cuando abro Ajustes → Software de terceros
+  Entonces veo gh "Instalada" con su versión y engram "No instalada" con sus métodos de instalación
+
+Escenario: Instalar con Homebrew
+  Dado macOS con brew disponible y engram no instalado
+  Cuando pulso "Instalar" en el método Homebrew de engram y confirmo
+  Entonces se ejecuta "brew install gentleman-programming/tap/engram" y engram aparece "Instalada"
+
+Escenario: Solo instrucciones
+  Dado Linux sin brew ni go
+  Cuando miro engram
+  Entonces veo los comandos para copiar y el enlace a la documentación, sin botón "Instalar"
+```
+
+## F-44 · Memoria de agentes con Engram — P1
+
+[Engram](https://github.com/Gentleman-Programming/engram) es una memoria persistente para agentes de IA (decisiones,
+bugs, descubrimientos…). Arka la integra en dos sitios, sin exigirla: sin Engram todo funciona igual.
+
+### F-44.1 Herramientas → Engram
+
+- El menú «Herramientas» del repositorio incluye **Engram**: una vista con buscador (Enter), selector «Este proyecto /
+  Todos los proyectos», botón de refrescar, lista de observaciones (tipo, título y fecha, más recientes primero) y
+  detalle de la seleccionada.
+- El detalle muestra título, `#id`, tipo, ámbito, `topic_key`, número de revisiones y el contenido, con las secciones
+  `**What**`, `**Why**`, `**Where**` y `**Learned**` como bloques «Qué», «Por qué», «Dónde» y «Aprendido»; el resto se
+  muestra como Markdown.
+- El proyecto se resuelve como lo hace Engram para la carpeta del repositorio (`/project/current?cwd=`).
+- Arka habla con el servicio HTTP local de Engram (`127.0.0.1:7437`, `ENGRAM_PORT` o `ENGRAM_HTTP_URL`); nunca abre su
+  SQLite. Si Engram está instalado pero el servicio no responde, la vista ofrece «Iniciar Engram» (`engram run -d`).
+- Sin Engram instalado, la vista explica qué es y enlaza a Ajustes → Software de terceros.
+- La vista es de solo lectura: quien escribe en la memoria son los agentes (F-44.2).
+
+### F-44.2 MCP de Arka con la memoria de Engram incluida
+
+- Si Engram está instalado, el servidor MCP de Arka (F-21) expone también las herramientas `mem_*` del perfil `agent`
+  de Engram (`mem_save`, `mem_search`, `mem_context`, `mem_session_summary`…), con sus mismos nombres y esquemas. Un
+  cliente que configura el MCP de Arka no necesita configurar Engram aparte.
+- Las llamadas `mem_*` se reenvían a `engram mcp --tools=agent` (proceso hijo por stdio, sin shell) con el último
+  repositorio configurado como directorio de trabajo, para que Engram resuelva el proyecto igual que si lo usara el
+  agente directamente.
+- Las `instructions` del MCP piden al agente guardar con `mem_save` lo que descubra (decisiones, bugs corregidos,
+  patrones, configuración) y consultar `mem_search`/`mem_context` antes de empezar.
+- Sin Engram, `tools/list` no cambia y llamar a una herramienta `mem_*` devuelve un error claro (no un fallo del
+  servidor). Un fallo o timeout de Engram se devuelve como `isError` sin afectar al resto de herramientas.
+- Las herramientas propias de Arka siguen siendo de solo lectura; F-21.25 sigue sin escribir en Engram por su cuenta.
+  La única escritura de Arka es la publicación opcional de las notas de commits (F-21.34), que el usuario activa por
+  repositorio y que reutiliza el mismo cliente HTTP.
+
+```gherkin
+Escenario: Un agente guarda un descubrimiento a través del MCP de Arka
+  Dado Engram instalado y un cliente configurado con el MCP de Arka para el repositorio "arka-git"
+  Cuando el agente llama a "mem_save" con título y contenido
+  Entonces la observación aparece en Herramientas → Engram para el proyecto "arka-git"
+
+Escenario: Sin Engram
+  Dado Engram no instalado
+  Cuando un cliente pide "tools/list" al MCP de Arka
+  Entonces recibe solo las herramientas de Arka
+
+Escenario: Explorar la memoria
+  Dado observaciones de Engram en el proyecto del repositorio
+  Cuando abro Herramientas → Engram y busco "worktree"
+  Entonces veo las coincidencias y al elegir una su detalle con "Qué", "Por qué" y "Dónde"
 ```

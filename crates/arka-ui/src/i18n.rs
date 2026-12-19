@@ -731,6 +731,11 @@ pub const DICT: &[Entry] = &[
         "No se pudo abrir la carpeta",
         "Could not open the folder"
     ),
+    entry!(
+        "projects.remove_failed",
+        "No se pudo quitar de recientes",
+        "Could not remove from recents"
+    ),
     entry!("projects.group_name", "Nombre del grupo", "Group name"),
     entry!(
         "projects.group_name_placeholder",
@@ -1130,6 +1135,26 @@ pub const DICT: &[Entry] = &[
         "Abort and return to the previous state"
     ),
     entry!("repo.conflicts_skip", "Saltar", "Skip"),
+    entry!(
+        "repo.op_abort_confirm_title",
+        "¿Abortar el {name}?",
+        "Abort the {name}?"
+    ),
+    entry!(
+        "repo.op_abort_confirm_warning",
+        "Se descartan los cambios y las resoluciones de conflicto del {name} y la rama vuelve al estado de antes de empezar.",
+        "The {name} changes and conflict resolutions are discarded and the branch goes back to how it was before it started."
+    ),
+    entry!(
+        "repo.op_skip_confirm_title",
+        "¿Saltar el commit actual del {name}?",
+        "Skip the current {name} commit?"
+    ),
+    entry!(
+        "repo.op_skip_confirm_warning",
+        "El commit actual no se aplicará y se pierden las resoluciones de conflicto que tenga. El resto del {name} continúa.",
+        "The current commit will not be applied and its conflict resolutions are lost. The rest of the {name} continues."
+    ),
     entry!(
         "repo.conflicts_skip_hint",
         "Saltar el commit actual del rebase",
@@ -2317,6 +2342,21 @@ pub const DICT: &[Entry] = &[
         "settings.rules_delete_hint",
         "Eliminar la regla {pattern}",
         "Delete rule {pattern}"
+    ),
+    entry!(
+        "settings.rules_delete_confirm_title",
+        "¿Eliminar la regla?",
+        "Delete the rule?"
+    ),
+    entry!(
+        "settings.rules_delete_confirm_warning",
+        "Los repositorios que coincidan con {pattern} dejarán de recibir su perfil de identidad automáticamente.",
+        "Repositories matching {pattern} will no longer get their identity profile automatically."
+    ),
+    entry!(
+        "settings.rules_delete_failed",
+        "No se pudo eliminar la regla",
+        "Could not delete the rule"
     ),
     entry!("settings.rules_folder", "Carpeta", "Folder"),
     entry!("settings.rules_remote", "Remoto", "Remote"),
@@ -3677,6 +3717,11 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("diff_view.differences", "Diferencias", "Differences"),
     entry!(
+        "diff_view.show_all",
+        "Mostrar todo ({n} líneas más)",
+        "Show all ({n} more lines)"
+    ),
+    entry!(
         "history_filters.none",
         "Sin filtros activos",
         "No active filters"
@@ -4714,6 +4759,16 @@ pub const DICT: &[Entry] = &[
         "assistant.delete_conversation_hint",
         "Borrar esta conversación",
         "Delete this conversation"
+    ),
+    entry!(
+        "assistant.delete_conversation_confirm_title",
+        "¿Borrar la conversación?",
+        "Delete the conversation?"
+    ),
+    entry!(
+        "assistant.delete_conversation_confirm_warning",
+        "Se borra «{name}» del historial con todos sus mensajes. No se puede deshacer.",
+        "“{name}” is deleted from the history with all its messages. This cannot be undone."
     ),
     entry!("assistant.you", "Tú", "You"),
     entry!("assistant.arka", "Arka", "Arka"),
@@ -5968,6 +6023,16 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("memory.gc_done", "Memoria compactada", "Memory compacted"),
     entry!(
+        "memory.gc_confirm_title",
+        "¿Compactar la memoria?",
+        "Compact the memory?"
+    ),
+    entry!(
+        "memory.gc_confirm_warning",
+        "Se reescribe la base de la memoria de este repositorio para liberar espacio. Puede tardar y, mientras dura, la memoria no responde.",
+        "This repository's memory database is rewritten to free space. It can take a while and the memory does not respond meanwhile."
+    ),
+    entry!(
         "memory.gc_failed",
         "No se pudo compactar la memoria",
         "Could not compact memory"
@@ -6165,8 +6230,8 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "memory.delete_hint",
-        "Se borrará el índice local. El repositorio no cambia.",
-        "The local index will be deleted. The repository is unchanged."
+        "Se borrará el índice local. El repositorio no cambia, y las notas ya publicadas en Engram siguen allí.",
+        "The local index will be deleted. The repository is unchanged, and notes already published to Engram stay there."
     ),
     entry!(
         "memory.delete_running",
@@ -6492,6 +6557,97 @@ pub const DICT: &[Entry] = &[
         "memory.review.load_failed",
         "No se pudo cargar la revisión de commits.",
         "Could not load the commit review."
+    ),
+    entry!("memory.engram.title", "Engram", "Engram"),
+    entry!(
+        "memory.engram.hint",
+        "Publica también las notas en Engram para que las vean tus agentes fuera de Arka. Solo se envía la nota (nunca el diff).",
+        "Also publish notes to Engram so your agents can see them outside Arka. Only the note is sent (never the diff)."
+    ),
+    entry!(
+        "memory.engram.not_detected",
+        "Engram no está instalado o no está en marcha. Arka funciona igual sin él.",
+        "Engram is not installed or not running. Arka works the same without it."
+    ),
+    entry!(
+        "memory.engram.not_detected_hint",
+        "Puedes instalarlo o iniciarlo en Herramientas → Engram.",
+        "You can install or start it in Tools → Engram."
+    ),
+    entry!(
+        "memory.engram.unreachable",
+        "Engram no responde en {host}: {reason}.",
+        "Engram is not responding at {host}: {reason}."
+    ),
+    entry!(
+        "memory.engram.available",
+        "Conectado a {host}",
+        "Connected to {host}"
+    ),
+    entry!(
+        "memory.engram.publish",
+        "Publicar notas en Engram",
+        "Publish notes to Engram"
+    ),
+    entry!(
+        "memory.engram.waiting",
+        "La publicación está activa; las notas esperan hasta que Engram vuelva a responder.",
+        "Publishing is on; notes wait until Engram responds again."
+    ),
+    entry!(
+        "memory.engram.counts",
+        "{published} publicadas · {pending} pendientes · {failed} fallidas",
+        "{published} published · {pending} pending · {failed} failed"
+    ),
+    entry!(
+        "memory.engram.last_error",
+        "Último error: {error}",
+        "Last error: {error}"
+    ),
+    entry!(
+        "memory.engram.existing_one",
+        "Publicar 1 nota existente",
+        "Publish 1 existing note"
+    ),
+    entry!(
+        "memory.engram.existing_many",
+        "Publicar {n} notas existentes",
+        "Publish {n} existing notes"
+    ),
+    entry!(
+        "memory.engram.existing_confirm",
+        "Se enviarán {n} notas a Engram en segundo plano. Volver a publicar una nota la actualiza, no la duplica.",
+        "{n} notes will be sent to Engram in the background. Publishing a note again updates it instead of duplicating it."
+    ),
+    entry!(
+        "memory.engram.retry_failed",
+        "Reintentar fallidas",
+        "Retry failed"
+    ),
+    entry!(
+        "memory.engram.on",
+        "Las notas nuevas se publicarán en Engram",
+        "New notes will be published to Engram"
+    ),
+    entry!(
+        "memory.engram.off",
+        "Publicación en Engram desactivada",
+        "Engram publishing turned off"
+    ),
+    entry!(
+        "memory.engram.queued",
+        "Publicación en Engram en marcha",
+        "Publishing to Engram started"
+    ),
+    entry!(
+        "memory.engram.save_failed",
+        "No se pudo cambiar la publicación en Engram",
+        "Could not change Engram publishing"
+    ),
+    entry!(
+        "memory.engram.load_failed",
+        "No se pudo comprobar Engram.",
+        "Could not check Engram."
     ),
     entry!(
         "memory.review.no_ai",
@@ -8235,6 +8391,11 @@ pub const DICT: &[Entry] = &[
         "wizard.ai_save_failed",
         "No se pudo guardar la clave",
         "Could not save the key"
+    ),
+    entry!(
+        "wizard.ai_models_failed",
+        "No se pudo cargar la lista de modelos; escribe el identificador a mano",
+        "Could not load the model list; type the identifier manually"
     ),
     entry!(
         "wizard.ai_connection_ok",
@@ -10596,6 +10757,16 @@ pub const DICT: &[Entry] = &[
     entry!("review.add_draft", "Añadir borrador", "Add draft"),
     entry!("review.save_draft", "Guardar borrador", "Save draft"),
     entry!("review.delete_draft", "Eliminar", "Delete"),
+    entry!(
+        "review.delete_draft_confirm_title",
+        "¿Eliminar el borrador?",
+        "Delete the draft?"
+    ),
+    entry!(
+        "review.delete_draft_confirm_warning",
+        "El comentario en borrador se elimina y no se publicará. No se puede deshacer.",
+        "The draft comment is deleted and will not be published. This cannot be undone."
+    ),
     entry!(
         "review.draft_failed",
         "No se pudo guardar el borrador",
@@ -13800,6 +13971,172 @@ pub const DICT: &[Entry] = &[
         "No se pudo abrir la página",
         "Could not open the page"
     ),
+    // F-43: Ajustes → Software de terceros.
+    entry!(
+        "settings.third_party",
+        "Software de terceros",
+        "Third-party software"
+    ),
+    entry!(
+        "third_party.intro",
+        "Herramientas externas que usa Arka: si están instaladas, su versión y cómo instalar las que faltan.",
+        "External tools Arka uses: whether they are installed, their version and how to install the missing ones."
+    ),
+    entry!(
+        "third_party.loading",
+        "Detectando herramientas…",
+        "Detecting tools…"
+    ),
+    entry!(
+        "third_party.failed",
+        "No se pudieron detectar las herramientas",
+        "Could not detect the tools"
+    ),
+    entry!(
+        "third_party.all_installed",
+        "Todo instalado",
+        "All installed"
+    ),
+    entry!("third_party.missing", "Faltan {n}", "{n} missing"),
+    entry!("third_party.installed", "Instalada", "Installed"),
+    entry!(
+        "third_party.installed_version",
+        "Instalada · {version}",
+        "Installed · {version}"
+    ),
+    entry!("third_party.not_installed", "No instalada", "Not installed"),
+    entry!("third_party.required", "Obligatoria", "Required"),
+    entry!("third_party.optional", "Opcional", "Optional"),
+    entry!(
+        "third_party.how_to_install",
+        "Cómo instalarla",
+        "How to install it"
+    ),
+    entry!("third_party.manual", "Manual", "Manual"),
+    entry!("third_party.copy", "Copiar el comando", "Copy the command"),
+    entry!("third_party.copied", "Comando copiado", "Command copied"),
+    entry!("third_party.install", "Instalar", "Install"),
+    entry!("third_party.installing", "Instalando…", "Installing…"),
+    entry!("third_party.docs", "Documentación", "Documentation"),
+    entry!(
+        "third_party.install_title",
+        "Instalar {name}",
+        "Install {name}"
+    ),
+    entry!(
+        "third_party.install_confirm",
+        "Arka ejecutará este comando en tu equipo. Puede tardar unos minutos.",
+        "Arka will run this command on your computer. It may take a few minutes."
+    ),
+    entry!(
+        "third_party.install_done",
+        "{name} instalado",
+        "{name} installed"
+    ),
+    entry!(
+        "third_party.install_failed",
+        "La instalación falló",
+        "The installation failed"
+    ),
+    // F-44.1: Herramientas → Engram.
+    entry!("repo.engram", "Engram", "Engram"),
+    entry!("engram.title", "Engram", "Engram"),
+    entry!(
+        "engram.description",
+        "Memoria persistente de los agentes de IA: decisiones, bugs y descubrimientos.",
+        "Persistent memory of AI agents: decisions, bugs and discoveries."
+    ),
+    entry!(
+        "engram.description_project",
+        "Memoria de los agentes de IA · proyecto {project}",
+        "AI agents' memory · project {project}"
+    ),
+    entry!(
+        "engram.loading",
+        "Cargando la memoria…",
+        "Loading the memory…"
+    ),
+    entry!(
+        "engram.status_failed",
+        "No se pudo consultar Engram",
+        "Could not query Engram"
+    ),
+    entry!(
+        "engram.list_failed",
+        "No se pudo cargar la memoria",
+        "Could not load the memory"
+    ),
+    entry!("engram.chip_missing", "No instalado", "Not installed"),
+    entry!("engram.chip_stopped", "Parado", "Stopped"),
+    entry!("engram.chip_running", "En marcha", "Running"),
+    entry!(
+        "engram.chip_running_version",
+        "En marcha · {version}",
+        "Running · {version}"
+    ),
+    entry!(
+        "engram.not_installed_title",
+        "Engram no está instalado",
+        "Engram is not installed"
+    ),
+    entry!(
+        "engram.not_installed_hint",
+        "Engram guarda lo que los agentes de IA aprenden del proyecto entre sesiones. Al instalarlo, el MCP de Arka incluye sus herramientas mem_* sin configurar nada más.",
+        "Engram keeps what AI agents learn about the project across sessions. Once installed, Arka's MCP includes its mem_* tools with no extra setup."
+    ),
+    entry!(
+        "engram.open_third_party",
+        "Instalar desde Software de terceros",
+        "Install from Third-party software"
+    ),
+    entry!("engram.docs", "Qué es Engram", "What is Engram"),
+    entry!(
+        "engram.stopped_title",
+        "Engram no está en marcha.",
+        "Engram is not running."
+    ),
+    entry!(
+        "engram.stopped_hint",
+        "Inicia su servicio local para ver la memoria (equivale a «engram run -d»).",
+        "Start its local service to see the memory (same as “engram run -d”)."
+    ),
+    entry!("engram.start", "Iniciar Engram", "Start Engram"),
+    entry!("engram.starting", "Iniciando…", "Starting…"),
+    entry!(
+        "engram.start_failed",
+        "No se pudo iniciar Engram",
+        "Could not start Engram"
+    ),
+    entry!(
+        "engram.search_placeholder",
+        "Buscar en la memoria (Enter)",
+        "Search the memory (Enter)"
+    ),
+    entry!("engram.scope", "Ámbito", "Scope"),
+    entry!("engram.scope_project", "Este proyecto", "This project"),
+    entry!("engram.scope_all", "Todos los proyectos", "All projects"),
+    entry!(
+        "engram.list_aria",
+        "Observaciones de la memoria",
+        "Memory observations"
+    ),
+    entry!("engram.empty_title", "Sin observaciones", "No observations"),
+    entry!(
+        "engram.empty_hint",
+        "Cuando un agente guarde algo con mem_save aparecerá aquí.",
+        "When an agent saves something with mem_save it will show up here."
+    ),
+    entry!(
+        "engram.pick",
+        "Elige una observación",
+        "Pick an observation"
+    ),
+    entry!("engram.revisions", "{n} revisiones", "{n} revisions"),
+    entry!("engram.no_content", "Sin contenido", "No content"),
+    entry!("engram.section_what", "Qué", "What"),
+    entry!("engram.section_why", "Por qué", "Why"),
+    entry!("engram.section_where", "Dónde", "Where"),
+    entry!("engram.section_learned", "Aprendido", "Learned"),
     // #256 / #281: menú «Herramientas» de la barra de pestañas del repositorio.
     entry!("repo.tabs_more", "Herramientas", "Tools"),
     entry!(

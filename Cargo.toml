@@ -34,7 +34,6 @@ rusqlite = { version = "0.44", features = ["bundled", "fallible_uint"] }
 regex = "1"
 sha2 = "0.11"
 hex = "0.4"
-walkdir = "3"
 notify = "9"
 # F-21: cerrar el listener MCP para todas las copias del descriptor (#244).
 socket2 = "0.6"

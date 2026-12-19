@@ -140,7 +140,7 @@ pub fn TerminalPanel(
                     connection_id: r.connection_id,
                     path: cwd,
                 },
-                None => SessionTarget::Local { cwd, shell },
+                None => SessionTarget::Local { cwd },
             };
             let result = terminal::open_session(
                 tab_id.clone(),
@@ -171,8 +171,9 @@ pub fn TerminalPanel(
             match result {
                 Ok(opened) => {
                     // La pestaña pudo cerrarse mientras se abría el PTY: no dejes la sesión viva.
-                    let still_open =
-                        terminals.with_untracked(|list| list.iter().any(|t| t.id == tab_id));
+                    let still_open = terminals
+                        .try_with_untracked(|list| list.iter().any(|t| t.id == tab_id))
+                        == Some(true);
                     if !still_open {
                         terminal::dispose(&tab_id);
                         spawn(terminal::close(tab_id, Some(opened.id)));

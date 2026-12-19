@@ -179,12 +179,19 @@ pub fn ResetWizard(
         let repo = path.get_value();
         let t = target.get_untracked();
         let k = kind.get_untracked();
+        // Auditoría #414: el reset solo procede si HEAD sigue siendo el que mostró la vista previa.
+        let expected_head = preview
+            .data
+            .get_untracked()
+            .map(|p| p.head)
+            .filter(|h| !h.is_empty());
         let hint_repo = repo.clone();
         spawn(async move {
             match call(Reset {
                 repo,
                 target: t.clone(),
                 kind: k,
+                expected_head,
             })
             .await
             {
@@ -201,8 +208,8 @@ pub fn ResetWizard(
                     }) {
                         store.undo_hint(&hint_repo);
                     }
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &crate::i18n::t("wizard.reset_failed")),
             }

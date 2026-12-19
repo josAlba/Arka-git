@@ -195,6 +195,28 @@ export async function installTauriMock(
             return data.environment;
           case 'system.volumes':
             return [];
+          // F-43: software de terceros.
+          case 'system.thirdPartyTools':
+            return data.thirdPartyTools;
+          case 'system.installThirdPartyTool':
+            return null;
+          // F-44.1: memoria de agentes en Engram.
+          case 'engram.status':
+            return data.engramStatus;
+          case 'engram.start':
+            return null;
+          case 'engram.observations': {
+            const all = Boolean(payload.allProjects);
+            const query = String(payload.query ?? '').trim().toLowerCase();
+            const project = (data.engramStatus as { project?: string }).project;
+            return (data.engramObservations as Array<Record<string, unknown>>).filter(
+              (o) =>
+                (all || o.project === project) &&
+                (!query ||
+                  String(o.title).toLowerCase().includes(query) ||
+                  String(o.content).toLowerCase().includes(query)),
+            );
+          }
           case 'settings.get':
             return data.settings;
           // F-42.8: el registro del SO no existe en el navegador; basta con el ajuste.
@@ -227,7 +249,7 @@ export async function installTauriMock(
             data.profiles.activeProfileId = profileId;
             data.profiles.globalProfileId = profileId;
             data.profiles.globalDiffers = false;
-            return { activeProfileId: profileId };
+            return null;
           }
           case 'identity.syncGlobal': {
             const profile = data.profiles.profiles[0];

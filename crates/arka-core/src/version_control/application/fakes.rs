@@ -12,8 +12,8 @@ use super::ports::{
     BranchGateway, CancelToken, CommitDate, CommitHistoryReader, ConflictGateway, ConflictVersions,
     FileHistoryReader, ForcePushPreview, IntegrationGateway, LogEntry, MergePreviewData,
     OperationContext, OperationOutcome, PatchApplication, PatchGateway, RemoteGateway, RepoStatus,
-    RepositoryMaintenance, StashGateway, TagGateway, TagPushResult, WorkingTreeGateway,
-    WorktreeGateway,
+    RepositoryMaintenanceReader, RepositoryMaintenanceWriter, StashGateway, TagGateway,
+    TagPushResult, WorkingTreeGateway, WorktreeGateway,
 };
 use crate::shared::{AppResult, DomainError, Progress, fail};
 use crate::version_control::domain::{
@@ -735,12 +735,41 @@ impl FakeMaintenance {
 }
 
 #[async_trait]
-impl RepositoryMaintenance for FakeMaintenance {
+impl RepositoryMaintenanceReader for FakeMaintenance {
     async fn size(&self, _repo: &str) -> AppResult<RepositorySize> {
         self.check()?;
         Ok(self.size)
     }
 
+    async fn remotes(&self, _repo: &str) -> AppResult<Vec<String>> {
+        self.check()?;
+        Ok(self.remotes.clone())
+    }
+
+    async fn stale_remote_branches(&self, _repo: &str) -> AppResult<Vec<StaleRemoteBranch>> {
+        self.check()?;
+        Ok(self.stale.clone())
+    }
+
+    async fn fsck(
+        &self,
+        repo: &str,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<FsckReport> {
+        self.check()?;
+        self.record(format!("fsck:{repo}"), progress, cancel);
+        Ok(self.fsck.clone())
+    }
+
+    async fn maintenance_status(&self, _repo: &str) -> AppResult<MaintenanceStatus> {
+        self.check()?;
+        Ok(self.status.clone())
+    }
+}
+
+#[async_trait]
+impl RepositoryMaintenanceWriter for FakeMaintenance {
     async fn optimize(
         &self,
         repo: &str,
@@ -760,16 +789,6 @@ impl RepositoryMaintenance for FakeMaintenance {
         Ok(())
     }
 
-    async fn remotes(&self, _repo: &str) -> AppResult<Vec<String>> {
-        self.check()?;
-        Ok(self.remotes.clone())
-    }
-
-    async fn stale_remote_branches(&self, _repo: &str) -> AppResult<Vec<StaleRemoteBranch>> {
-        self.check()?;
-        Ok(self.stale.clone())
-    }
-
     async fn prune_remote(
         &self,
         repo: &str,
@@ -780,22 +799,6 @@ impl RepositoryMaintenance for FakeMaintenance {
         self.check()?;
         self.record(format!("pruneRemote:{repo}:{remote}"), progress, cancel);
         Ok(())
-    }
-
-    async fn fsck(
-        &self,
-        repo: &str,
-        progress: Option<Progress>,
-        cancel: Option<CancelToken>,
-    ) -> AppResult<FsckReport> {
-        self.check()?;
-        self.record(format!("fsck:{repo}"), progress, cancel);
-        Ok(self.fsck.clone())
-    }
-
-    async fn maintenance_status(&self, _repo: &str) -> AppResult<MaintenanceStatus> {
-        self.check()?;
-        Ok(self.status.clone())
     }
 
     async fn maintenance_run(
@@ -1680,11 +1683,19 @@ pub struct FakeCompare {
     /// F-33.7: commits que «no existen» en local (`file_diff` falla).
     pub missing: Vec<String>,
     pub calls: Mutex<Vec<String>>,
+    /// `file_diff` en curso y el máximo simultáneo observado (para comprobar el paralelismo).
+    pub diffs_in_flight: std::sync::atomic::AtomicUsize,
+    pub max_diffs_in_flight: std::sync::atomic::AtomicUsize,
 }
 
 impl FakeCompare {
     pub fn calls(&self) -> Vec<String> {
         self.calls.lock().unwrap().clone()
+    }
+
+    pub fn max_diffs_in_flight(&self) -> usize {
+        self.max_diffs_in_flight
+            .load(std::sync::atomic::Ordering::SeqCst)
     }
 
     fn record(&self, call: String) {
@@ -1732,6 +1743,22 @@ impl super::ports::RefCompareGateway for FakeCompare {
         Ok(self.base_paths.clone())
     }
     async fn file_diff(&self, _repo: &str, from: &str, to: &str, path: &str) -> AppResult<String> {
+        use std::sync::atomic::Ordering::SeqCst;
+        let now = self.diffs_in_flight.fetch_add(1, SeqCst) + 1;
+        self.max_diffs_in_flight.fetch_max(now, SeqCst);
+        // Cede una vez el control, como haría un proceso git real.
+        let mut yielded = false;
+        std::future::poll_fn(|cx| {
+            if yielded {
+                std::task::Poll::Ready(())
+            } else {
+                yielded = true;
+                cx.waker().wake_by_ref();
+                std::task::Poll::Pending
+            }
+        })
+        .await;
+        self.diffs_in_flight.fetch_sub(1, SeqCst);
         let key = format!("{from}..{to}:{path}");
         self.record(format!("diff:{key}"));
         if self.missing.iter().any(|m| m == from || m == to) {

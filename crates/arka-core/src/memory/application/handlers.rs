@@ -18,19 +18,38 @@ use super::ports::{
 };
 use crate::memory::domain::commit_review::{insight_evidence, insight_facts, relevant_insights};
 use crate::memory::domain::context::{
-    ContextInput, ContextRequest, cache_key, compile_selected, effective_budget, select_nodes,
+    ContextInput, ContextRequest, compile_selected, effective_budget, request_cache_key,
+    select_nodes,
 };
 use crate::memory::domain::decisions::explain_decision;
 use crate::memory::domain::eval;
 use crate::memory::domain::evolution::evolution_dto;
 use crate::memory::domain::module_map::build_module_map;
-use crate::memory::domain::redaction::SecretsPolicy;
 use crate::memory::domain::repo_map::{ranked_with, repo_map_from};
 use crate::memory::domain::types::{Confidence, IndexMeta, Node, Snapshot, SymbolHit};
+use crate::shared::ai::SecretsPolicy;
 use crate::shared::{AppResult, Ctx, DomainError};
 
 /// F-21.2: versión de esquema que entiende este núcleo.
-pub const SCHEMA_VERSION: i64 = 4;
+pub const SCHEMA_VERSION: i64 = 5;
+
+/// Bundle de contexto cacheado junto a la huella de los ficheros leídos con el árbol sucio.
+#[derive(Clone)]
+struct CachedContext {
+    bundle: ContextBundleDto,
+    sources: Vec<(String, u64)>,
+}
+
+/// Huella del contenido de un fichero (o de su error de lectura) para validar la caché.
+fn content_hash(text: &AppResult<String>) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    match text {
+        Ok(text) => text.hash(&mut hasher),
+        Err(e) => e.code.hash(&mut hasher),
+    }
+    hasher.finish()
+}
 
 /// Servicio de contexto compartido por IPC y MCP.
 pub struct MemoryService {
@@ -41,7 +60,7 @@ pub struct MemoryService {
     indexer: Arc<dyn BackgroundIndexer>,
     mcp: Arc<dyn McpControl>,
     home: String,
-    cache: Mutex<HashMap<String, ContextBundleDto>>,
+    cache: Mutex<HashMap<String, CachedContext>>,
     /// F-21.33: notas de commits de la IA (opcional; sin ellas todo funciona igual).
     insights: Option<Arc<dyn CommitInsightStore>>,
 }
@@ -190,7 +209,6 @@ impl MemoryService {
     }
 
     pub async fn get_context(&self, request: ContextRequest) -> AppResult<ContextBundleDto> {
-        let mut snapshot = self.snapshot_or_empty(&request.repo).await?;
         let head = self.source.head_rev(&request.repo).await.ok();
         let dirty = self.source.is_dirty(&request.repo).await.unwrap_or(false);
         let diff_scope = matches!(
@@ -205,6 +223,39 @@ impl MemoryService {
                 changed_paths = changed.into_iter().collect();
             }
         }
+        let insights = self.all_insights(&request.repo).await;
+        // La clave sale de la revisión indexada: un acierto no carga el snapshot completo.
+        let indexed_rev = self
+            .store
+            .meta(&request.repo)
+            .await
+            .ok()
+            .and_then(|meta| meta.indexed_rev)
+            .unwrap_or_default();
+        // Las notas nuevas (p. ej. del historial) cambian el bundle aunque HEAD no cambie.
+        let key = format!(
+            "{}|notes:{}:{}",
+            request_cache_key(
+                &indexed_rev,
+                &request,
+                dirty,
+                head.as_deref(),
+                changed_paths.iter().map(String::as_str),
+            ),
+            insights.len(),
+            insights
+                .iter()
+                .map(|n| n.reviewed_at.as_str())
+                .max()
+                .unwrap_or("")
+        );
+        if let Some(hit) = self.cached_context(&request.repo, &key).await {
+            return Ok(hit);
+        }
+
+        let mut snapshot = self.snapshot_or_empty(&request.repo).await?;
+        // Si el índice cambió entre leer la meta y el snapshot, el resultado no se cachea.
+        let cacheable = snapshot.rev == indexed_rev;
         if diff_scope {
             for node in &mut snapshot.nodes {
                 if changed_paths.contains(&node.path) {
@@ -222,25 +273,6 @@ impl MemoryService {
             extra_facts: Vec::new(),
             enrichments: Vec::new(),
         };
-        let insights = self.all_insights(&request.repo).await;
-        // Las notas nuevas (p. ej. del historial) cambian el bundle aunque HEAD no cambie.
-        let key = format!(
-            "{}|notes:{}:{}",
-            cache_key(&input),
-            insights.len(),
-            insights
-                .iter()
-                .map(|n| n.reviewed_at.as_str())
-                .max()
-                .unwrap_or("")
-        );
-        if let Ok(cache) = self.cache.lock()
-            && let Some(hit) = cache.get(&key)
-        {
-            let mut hit = hit.clone();
-            hit.cache_hit = true;
-            return Ok(hit);
-        }
 
         // Se selecciona una sola vez: la misma selección guía los extractos y la compilación.
         let selected: Vec<Node> = select_nodes(&input).into_iter().cloned().collect();
@@ -255,19 +287,29 @@ impl MemoryService {
             input.extra_facts.extend(insight_facts(&relevant));
         }
         let policy = self.policy();
-        for node in selected {
-            if node.kind.is_test() || node.path.is_empty() {
-                continue;
-            }
-            if policy.is_denied_path(&node.path) {
-                continue;
-            }
-            if let Ok(text) = self.source.read_text(&request.repo, &node.path).await {
-                let excerpt = excerpt_lines(&text, node.start_line, node.end_line, 160);
+        let excerpt_nodes: Vec<&Node> = selected
+            .iter()
+            .filter(|n| !n.kind.is_test() && !n.path.is_empty() && !policy.is_denied_path(&n.path))
+            .collect();
+        // Cada fichero se lee una vez y todos a la vez.
+        let paths: BTreeSet<&str> = excerpt_nodes.iter().map(|n| n.path.as_str()).collect();
+        let texts = self.read_sources(&request.repo, paths).await;
+        for node in excerpt_nodes {
+            if let Some(Ok(text)) = texts.get(node.path.as_str()) {
+                let excerpt = excerpt_lines(text, node.start_line, node.end_line, 160);
                 let clean = policy.scrub(&excerpt);
                 input.excerpts.insert(node.id.clone(), clean.text);
             }
         }
+        // Con el árbol sucio el contenido de los ficheros leídos forma parte de la validez.
+        let sources = if dirty {
+            texts
+                .iter()
+                .map(|(path, text)| (path.to_string(), content_hash(text)))
+                .collect()
+        } else {
+            Vec::new()
+        };
         if effective_budget(&request) > 2_000
             && let Ok(enrichments) = self.enricher.enrich(&request.repo, &request.task, 5).await
         {
@@ -295,13 +337,50 @@ impl MemoryService {
             }
         }
         let compiled = compile_selected(input, &selected_ids);
-        if let Ok(mut cache) = self.cache.lock() {
+        if cacheable && let Ok(mut cache) = self.cache.lock() {
             if cache.len() >= 64 {
                 cache.clear();
             }
-            cache.insert(key, compiled.bundle.clone());
+            cache.insert(
+                key,
+                CachedContext {
+                    bundle: compiled.bundle.clone(),
+                    sources,
+                },
+            );
         }
         Ok(compiled.bundle)
+    }
+
+    /// Lee varios ficheros del repositorio en paralelo.
+    async fn read_sources<'a>(
+        &self,
+        repo: &str,
+        paths: impl IntoIterator<Item = &'a str>,
+    ) -> BTreeMap<&'a str, AppResult<String>> {
+        let reads = paths
+            .into_iter()
+            .map(|path| async move { (path, self.source.read_text(repo, path).await) });
+        futures::future::join_all(reads).await.into_iter().collect()
+    }
+
+    /// Bundle cacheado, si sigue valiendo: con el árbol sucio se comprueba que los ficheros de
+    /// los extractos no han cambiado desde que se compiló.
+    async fn cached_context(&self, repo: &str, key: &str) -> Option<ContextBundleDto> {
+        let cached = self.cache.lock().ok()?.get(key).cloned()?;
+        let texts = self
+            .read_sources(repo, cached.sources.iter().map(|(path, _)| path.as_str()))
+            .await;
+        let unchanged = cached
+            .sources
+            .iter()
+            .all(|(path, hash)| texts.get(path.as_str()).map(content_hash) == Some(*hash));
+        if !unchanged {
+            return None;
+        }
+        let mut hit = cached.bundle;
+        hit.cache_hit = true;
+        Some(hit)
     }
 
     async fn snapshot_or_empty(&self, repo: &str) -> AppResult<Snapshot> {
@@ -661,18 +740,29 @@ impl MemoryService {
         Ok(explain_decision(repo, topic, evidence))
     }
 
+    /// Indexa y vigila los cambios. #415: si el vigía no puede crearse la indexación sigue en
+    /// marcha, pero el fallo se informa (antes se perdía en silencio).
     pub fn index(&self, repo: &str, incremental: bool) -> AppResult<()> {
-        let _ = self.indexer.watch(repo);
-        self.indexer.start(repo, incremental)
+        self.indexer.start(repo, incremental)?;
+        self.indexer.watch(repo).map_err(|e| {
+            DomainError::new(
+                "memory.watch",
+                format!(
+                    "El índice se está actualizando, pero no se vigilarán los cambios: {}",
+                    e.message
+                ),
+            )
+        })
     }
 
     /// F-21.3: al abrir un repositorio se indexa si está activo y desfasado, sin bloquear.
-    pub async fn auto_index(&self, repo: &str) {
+    /// Devuelve el fallo al lanzar la indexación para que el llamador lo registre (#415).
+    pub async fn auto_index(&self, repo: &str) -> AppResult<()> {
         let Ok(meta) = self.store.meta(repo).await else {
-            return;
+            return Ok(());
         };
         if !meta.enabled {
-            return;
+            return Ok(());
         }
         let head = self.source.head_rev(repo).await.ok();
         let stale = meta.indexed_rev.is_none()
@@ -680,8 +770,9 @@ impl MemoryService {
                 .as_deref()
                 .is_some_and(|h| Some(h) != meta.indexed_rev.as_deref());
         if stale {
-            let _ = self.index(repo, true);
+            self.index(repo, true)?;
         }
+        Ok(())
     }
     pub fn pause(&self, repo: &str) -> AppResult<()> {
         self.indexer.pause(repo)
@@ -887,6 +978,16 @@ mod tests {
         Arc<crate::memory::application::fakes::InMemorySource>,
         Arc<crate::memory::application::fakes::ManualIndexer>,
     ) {
+        let (service, source, indexer, _) = service_parts_with_store();
+        (service, source, indexer)
+    }
+
+    fn service_parts_with_store() -> (
+        MemoryService,
+        Arc<crate::memory::application::fakes::InMemorySource>,
+        Arc<crate::memory::application::fakes::ManualIndexer>,
+        Arc<crate::memory::application::fakes::InMemoryMemoryStore>,
+    ) {
         use crate::memory::application::fakes::{
             FakeMcp, InMemoryMemoryStore, InMemorySource, ManualIndexer, NullEnricher, NullHistory,
         };
@@ -956,7 +1057,7 @@ mod tests {
         });
         let indexer = Arc::new(ManualIndexer::default());
         let service = MemoryService::new(
-            store,
+            store.clone(),
             source.clone(),
             Arc::new(NullHistory),
             Arc::new(NullEnricher),
@@ -964,7 +1065,66 @@ mod tests {
             Arc::new(FakeMcp::default()),
             "/home/ana".into(),
         );
-        (service, source, indexer)
+        (service, source, indexer, store)
+    }
+
+    /// Indexador cuyo vigía no puede crearse (p. ej. límite de inotify agotado).
+    #[derive(Default)]
+    struct NoWatchIndexer(crate::memory::application::fakes::ManualIndexer);
+
+    impl BackgroundIndexer for NoWatchIndexer {
+        fn start(&self, repo: &str, incremental: bool) -> AppResult<()> {
+            self.0.start(repo, incremental)
+        }
+        fn pause(&self, repo: &str) -> AppResult<()> {
+            self.0.pause(repo)
+        }
+        fn resume(&self, repo: &str) -> AppResult<()> {
+            self.0.resume(repo)
+        }
+        fn cancel(&self, repo: &str) -> AppResult<()> {
+            self.0.cancel(repo)
+        }
+        fn progress(&self, repo: &str) -> Option<crate::memory::domain::types::JobProgress> {
+            self.0.progress(repo)
+        }
+        fn running(&self, repo: &str) -> bool {
+            self.0.running(repo)
+        }
+        fn watch(&self, _repo: &str) -> AppResult<()> {
+            crate::shared::fail("memory.watch", "inotify agotado")
+        }
+    }
+
+    /// #415 (auditoría, hallazgo 9): el fallo del vigía se informa (indexar y al abrir el
+    /// repo) sin impedir que la indexación arranque.
+    #[test]
+    fn audit_415_el_fallo_del_vigia_se_informa_y_la_indexacion_sigue() {
+        use crate::memory::application::fakes::{
+            FakeMcp, InMemoryMemoryStore, InMemorySource, NullEnricher, NullHistory,
+        };
+        let indexer = Arc::new(NoWatchIndexer::default());
+        let service = MemoryService::new(
+            Arc::new(InMemoryMemoryStore::default()),
+            Arc::new(InMemorySource::default()),
+            Arc::new(NullHistory),
+            Arc::new(NullEnricher),
+            indexer.clone(),
+            Arc::new(FakeMcp::default()),
+            "/home/ana".into(),
+        );
+        let err = service.index("/repo/x", true).unwrap_err();
+        assert_eq!(err.code, "memory.watch");
+        assert!(err.message.contains("inotify agotado"), "{}", err.message);
+        assert!(
+            indexer.running("/repo/x"),
+            "la indexación arrancó igualmente"
+        );
+
+        indexer.cancel("/repo/x").unwrap();
+        let err = futures::executor::block_on(service.auto_index("/repo/y")).unwrap_err();
+        assert_eq!(err.code, "memory.watch");
+        assert!(indexer.running("/repo/y"));
     }
 
     fn insight_store() -> Arc<crate::memory::application::fakes::InMemoryInsightStore> {
@@ -1024,6 +1184,56 @@ mod tests {
             !changed.cache_hit,
             "otra ruta modificada: no sirve la caché"
         );
+    }
+
+    #[test]
+    fn audit_p7_un_acierto_de_cache_no_carga_el_snapshot() {
+        let (service, _, _, store) = service_parts_with_store();
+        let request = || ContextRequest {
+            repo: "/repo/arka".into(),
+            task: "foo".into(),
+            ..Default::default()
+        };
+        futures::executor::block_on(service.get_context(request())).unwrap();
+        let loads = store
+            .snapshot_loads
+            .load(std::sync::atomic::Ordering::SeqCst);
+        let again = futures::executor::block_on(service.get_context(request())).unwrap();
+        assert!(again.cache_hit);
+        assert_eq!(
+            store
+                .snapshot_loads
+                .load(std::sync::atomic::Ordering::SeqCst),
+            loads,
+            "la clave se calcula sin cargar el snapshot completo"
+        );
+    }
+
+    #[test]
+    fn audit_p7_con_el_arbol_sucio_la_cache_se_invalida_si_cambia_el_contenido() {
+        let (service, source, _) = service_parts();
+        let request = || ContextRequest {
+            repo: "/repo/arka".into(),
+            task: "foo".into(),
+            ..Default::default()
+        };
+        let first = futures::executor::block_on(service.get_context(request())).unwrap();
+        assert!(!first.cache_hit);
+        source.edits.lock().unwrap().insert(
+            "src/a.rs".into(),
+            "pub fn foo() { cambio_sin_commitear(); }\n".into(),
+        );
+        let edited = futures::executor::block_on(service.get_context(request())).unwrap();
+        assert!(
+            !edited.cache_hit,
+            "mismas rutas pero otro contenido: no sirve la caché"
+        );
+        assert!(
+            format!("{edited:?}").contains("cambio_sin_commitear"),
+            "el bundle refleja el contenido nuevo"
+        );
+        let again = futures::executor::block_on(service.get_context(request())).unwrap();
+        assert!(again.cache_hit, "sin más cambios vuelve a reutilizarse");
     }
 
     #[test]

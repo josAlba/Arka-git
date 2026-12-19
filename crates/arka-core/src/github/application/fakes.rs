@@ -1,10 +1,10 @@
-//! Doble in-memory del puerto `GitHubGateway` para los tests del núcleo.
+//! Doble in-memory de los puertos `GitHubReader` y `GitHubWriter` para los tests del núcleo.
 
 use std::sync::Mutex;
 
 use async_trait::async_trait;
 
-use crate::github::application::ports::GitHubGateway;
+use crate::github::application::ports::{GitHubReader, GitHubWriter};
 use crate::github::domain::{
     CreateRepositoryOptions, CreatedItem, CreatedRepository, ForgeStatus, Issue, IssueDetail,
     IssueDraft, Notification, PullRequest, PullRequestDetail, PullRequestDraft, RemoteRepository,
@@ -72,7 +72,7 @@ impl FakeGitHub {
 }
 
 #[async_trait]
-impl GitHubGateway for FakeGitHub {
+impl GitHubReader for FakeGitHub {
     async fn status(&self) -> AppResult<ForgeStatus> {
         Self::maybe_fail(&self.status_failure)?;
         Ok(self.status.clone())
@@ -91,6 +91,60 @@ impl GitHubGateway for FakeGitHub {
             .ok_or_else(|| DomainError::new("gh.pr-not-found", "No se encontró la PR"))
     }
 
+    async fn list_issues(&self, _repo: &str) -> AppResult<Vec<Issue>> {
+        Self::maybe_fail(&self.issues_failure)?;
+        Ok(self.issues.lock().unwrap().clone())
+    }
+
+    async fn issue(&self, _repo: &str, _number: u32) -> AppResult<IssueDetail> {
+        Self::maybe_fail(&self.issue_detail_failure)?;
+        self.issue_detail
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or_else(|| DomainError::new("gh.issue-not-found", "No se encontró la issue"))
+    }
+
+    async fn list_own_repositories(
+        &self,
+        owner: Option<&str>,
+        _limit: u32,
+    ) -> AppResult<Vec<RemoteRepository>> {
+        Self::maybe_fail(&self.repositories_failure)?;
+        let owner = owner.map(str::to_ascii_lowercase);
+        Ok(self
+            .repositories
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| {
+                owner
+                    .as_deref()
+                    .is_none_or(|owner| r.owner.eq_ignore_ascii_case(owner))
+            })
+            .cloned()
+            .collect())
+    }
+
+    async fn list_owners(&self) -> AppResult<Vec<String>> {
+        Self::maybe_fail(&self.owners_failure)?;
+        Ok(self.owners.lock().unwrap().clone())
+    }
+
+    async fn list_notifications(&self, all: bool) -> AppResult<Vec<Notification>> {
+        Self::maybe_fail(&self.notifications_failure)?;
+        self.notification_filters.lock().unwrap().push(all);
+        let list = self.notifications.lock().unwrap();
+        Ok(list
+            .iter()
+            .filter(|notification| all || notification.unread)
+            .cloned()
+            .collect())
+    }
+}
+
+#[async_trait]
+impl GitHubWriter for FakeGitHub {
     async fn create_pull_request(
         &self,
         repo: &str,
@@ -114,20 +168,6 @@ impl GitHubGateway for FakeGitHub {
             .unwrap()
             .push((repo.to_string(), number));
         Ok(())
-    }
-
-    async fn list_issues(&self, _repo: &str) -> AppResult<Vec<Issue>> {
-        Self::maybe_fail(&self.issues_failure)?;
-        Ok(self.issues.lock().unwrap().clone())
-    }
-
-    async fn issue(&self, _repo: &str, _number: u32) -> AppResult<IssueDetail> {
-        Self::maybe_fail(&self.issue_detail_failure)?;
-        self.issue_detail
-            .lock()
-            .unwrap()
-            .clone()
-            .ok_or_else(|| DomainError::new("gh.issue-not-found", "No se encontró la issue"))
     }
 
     async fn create_issue(&self, repo: &str, draft: &IssueDraft) -> AppResult<CreatedItem> {
@@ -158,32 +198,6 @@ impl GitHubGateway for FakeGitHub {
         Ok(())
     }
 
-    async fn list_own_repositories(
-        &self,
-        owner: Option<&str>,
-        _limit: u32,
-    ) -> AppResult<Vec<RemoteRepository>> {
-        Self::maybe_fail(&self.repositories_failure)?;
-        let owner = owner.map(str::to_ascii_lowercase);
-        Ok(self
-            .repositories
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|r| {
-                owner
-                    .as_deref()
-                    .is_none_or(|owner| r.owner.eq_ignore_ascii_case(owner))
-            })
-            .cloned()
-            .collect())
-    }
-
-    async fn list_owners(&self) -> AppResult<Vec<String>> {
-        Self::maybe_fail(&self.owners_failure)?;
-        Ok(self.owners.lock().unwrap().clone())
-    }
-
     async fn create_repository(
         &self,
         options: &CreateRepositoryOptions,
@@ -199,17 +213,6 @@ impl GitHubGateway for FakeGitHub {
             name_with_owner,
             pushed: options.push,
         })
-    }
-
-    async fn list_notifications(&self, all: bool) -> AppResult<Vec<Notification>> {
-        Self::maybe_fail(&self.notifications_failure)?;
-        self.notification_filters.lock().unwrap().push(all);
-        let list = self.notifications.lock().unwrap();
-        Ok(list
-            .iter()
-            .filter(|notification| all || notification.unread)
-            .cloned()
-            .collect())
     }
 
     async fn mark_notification_read(&self, id: &str) -> AppResult<()> {

@@ -4,6 +4,80 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+### Añadido
+
+- **Herramientas → Engram** (F-44.1): explora la memoria de los agentes de IA del proyecto (búsqueda, «Este proyecto /
+  Todos los proyectos» y detalle con Qué / Por qué / Dónde / Aprendido). Si Engram está parado, se puede iniciar.
+- **Memoria de Engram en el MCP de Arka** (F-44.2): con Engram instalado, el MCP expone sus herramientas `mem_*` y pide
+  al agente guardar lo que descubra; no hace falta configurar Engram aparte.
+- **Ajustes → Software de terceros** (F-43): estado y versión de `git`, `gh` y `engram`, comandos de instalación por
+  sistema y botón «Instalar» (con confirmación) cuando el instalador está disponible y no necesita privilegios.
+- **Actualizaciones automáticas activadas** (F-34, #56): la compilación incluye la clave pública del updater, así que
+  las releases publican `latest.json` y sus firmas. A partir de esta versión, Arka Git avisa al arrancar si hay una
+  versión nueva y la instala desde Ajustes → General. Las versiones anteriores se actualizan a mano una última vez.
+
+### Corregido
+
+Auditoría de arquitectura y bugs de 2026-12-17 (`docs/audits/2026-12-17-auditoria-ddd-cqrs-solid.md`):
+
+- **Descartar, preparar y marcar como resuelto usan rutas literales** (#412). Antes, descartar un archivo llamado `*.log`
+  borraba también `a.log` y `b.log`, y `[x]` afectaba a `x`.
+- La interfaz ya no se queda bloqueada al cambiar de pestaña mientras termina un fetch u otra operación (#412).
+- Al volver a la ventana ya no se pierden las resoluciones de conflicto sin guardar ni la selección de hunks (#412).
+- **Piden confirmación con un resumen** (#412):
+  - abortar o saltar una operación en curso (merge, rebase, cherry-pick, `am`);
+  - borrar una conversación del asistente, un borrador de revisión o una regla de identidad;
+  - compactar la memoria.
+- **Robustez de git** (#415):
+  - Los comandos ya no se cuelgan si un hook deja procesos en segundo plano.
+  - Las rutas con espacios, comillas o saltos de línea se leen bien en conflictos, comparar, historial y vista previa de
+    merge.
+  - El progreso ya no muestra caracteres rotos.
+- **El rebase interactivo** no pisa la rama si esta se movió durante el rebase, y el revert con mensaje, el reword y el
+  squash respetan los hooks (#413, #415).
+- **El índice de memoria respeta todos los `.gitignore`** (también los anidados, `info/exclude` y `core.excludesFile`) y
+  el vigía ya no reacciona a `.git`, `target` ni `node_modules` (#415).
+- **Errores que antes se ignoraban:**
+  - Un ajuste dañado ya no genera una copia `.corrupt` en cada lectura.
+  - Al borrar un worktree en segundo plano no se elimina la carpeta de otro borrado en curso.
+  - Si no se puede guardar una cuenta de forja, su token no se queda huérfano en el llavero.
+  - Los fallos de «Quitar de recientes» y de la revisión automática de commits ahora se muestran (#415).
+- Un reset avisa (`reset.head-moved`) si HEAD cambió desde la vista previa (#414).
+- Resolver todos los conflictos con IA se detiene al cancelar (#414).
+
+### Seguridad
+
+- **Los tokens de forja solo se exportan para el host del remoto** de cada operación, así que los hooks ya no ven los de
+  otras cuentas (#413).
+- **Los clientes HTTP de forjas e IA no siguen redirecciones a otro origen,** para que `PRIVATE-TOKEN` y `x-api-key` no
+  salgan del servidor (#413).
+- **Las rutas SSH remotas rechazan `\`,** porque permitía inyectar comandos con `fish` como shell remoto (#413).
+- **La terminal integrada toma el shell de Ajustes,** no de la interfaz. Las capabilities de Tauri se recortan a lo que
+  usa la ventana (#413).
+- **Archivos abiertos con la aplicación del sistema:** las revisiones se guardan en una carpeta temporal privada y los
+  ejecutables se muestran en su carpeta en lugar de abrirse (#413).
+- **MCP:** el token solo se acepta en la cabecera `Authorization` y las configuraciones de clientes se escriben de forma
+  atómica (#413).
+- **Privacidad de la IA:**
+  - El asistente ya no guarda la clave en memoria después de configurarla (#413).
+  - El chat, el agente y las mejoras ocultan la ruta del home en lo que envían (#414).
+
+### Cambiado
+
+- **Rendimiento** (#416):
+  - El Historial ya no se recarga entero tras cada operación.
+  - Los diffs enormes se cortan en 3000 filas, con un botón «Mostrar todo».
+  - Los commits con miles de archivos y el markdown con delimitadores sin cerrar se procesan al instante.
+  - La Historia de memoria solo se recarga cuando avanza la revisión.
+- **El índice de memoria necesita un repositorio git,** porque lista los archivos con `git ls-files` (#415).
+- **Arquitectura:**
+  - El [ADR-0014](docs/adr/0014-salida-de-los-commands.md) define qué puede devolver un command (#414).
+  - Las refs y rutas se validan con value objects comunes; la validación es algo más estricta y rechaza `..` y espacios
+    en refs (#414).
+  - Se rompe el ciclo entre los contextos assistant y memory (#414).
+  - El contrato IPC se divide en módulos por contexto (#417).
+  - Los puertos de mantenimiento y GitHub se separan en lectura y escritura (#417).
+
 ## [0.22.0] - 2026-12-16
 
 ### Añadido

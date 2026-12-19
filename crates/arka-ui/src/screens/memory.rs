@@ -13,7 +13,7 @@ use arka_contract::{
 };
 use leptos::prelude::*;
 
-use crate::components::ui::{Callout, Dialog, Field, ViewHeader, Wizard};
+use crate::components::ui::{Callout, ConfirmDanger, Dialog, Field, ViewHeader, Wizard};
 use crate::entity_status::{
     Freshness, LastIndexed, MemoryState, Tone, freshness, last_indexed, memory_state,
 };
@@ -21,6 +21,7 @@ use crate::format::format_size;
 use crate::i18n::{t, tf, tp, ts};
 use crate::icons::Icon;
 use crate::ipc::call;
+use crate::memory_graph::{review_progress, timeline_needs_reload};
 use crate::store::Store;
 use crate::util::{format_date, spawn, use_async};
 
@@ -218,7 +219,7 @@ fn McpConfigureDialog(
                 Ok(config) => {
                     if write {
                         store.success(t("memory.mcp_written"), Some(config.path.clone()));
-                        on_done.run(());
+                        on_done.try_run(());
                     }
                     preview.try_set(Some(config));
                 }
@@ -416,6 +417,17 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
         now
     });
 
+    // Audit-P9: la Historia (cara de recalcular) se recarga cuando la revisión avanza, no en
+    // cada sondeo del estado.
+    let progress = Memo::new(move |_| review.data.with(|r| review_progress(r.as_ref())));
+    Effect::new(move |previous: Option<Option<(u32, u64)>>| {
+        let now = progress.get();
+        if timeline_needs_reload(previous.flatten(), now) {
+            timeline.reload();
+        }
+        now
+    });
+
     // La indexación y la revisión corren en segundo plano: refresca mientras haya trabajo.
     Effect::new(move |_| {
         let handle = set_interval_with_handle(
@@ -425,7 +437,6 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                 }
                 if review.data.with(|r| r.as_ref().is_some_and(|r| r.running)) {
                     review.reload();
-                    timeline.reload();
                 }
             },
             Duration::from_millis(1000),
@@ -563,6 +574,27 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
             }
             eval_busy.try_set(false);
         });
+    };
+
+    // Regla 6 (#412): compactar reescribe la base (VACUUM) y la bloquea mientras dura: se confirma.
+    let gc_confirm = RwSignal::new(false);
+    let run_gc = move || {
+        gc_confirm.set(false);
+        run_command(
+            MemoryGc {
+                repo: path.get_value(),
+            },
+            "gc",
+            action_busy,
+            store,
+            t("memory.gc_done"),
+            t("memory.gc_failed"),
+            move |()| {
+                status.reload();
+                repo_map.reload();
+                module_map.reload();
+            },
+        );
     };
 
     // ───────── Borrado guiado ─────────
@@ -863,21 +895,7 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                     <button
                         class="btn sm"
                         disabled=move || action_busy.get().is_some()
-                        on:click=move |_| {
-                            run_command(
-                                MemoryGc { repo: path.get_value() },
-                                "gc",
-                                action_busy,
-                                store,
-                                t("memory.gc_done"),
-                                t("memory.gc_failed"),
-                                move |()| {
-                                    status.reload();
-                                    repo_map.reload();
-                                    module_map.reload();
-                                },
-                            );
-                        }
+                        on:click=move |_| gc_confirm.set(true)
                     >
                         <Icon name="package" /> {move || t("memory.gc")}
                     </button>
@@ -1664,6 +1682,21 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
                 </aside>
             </div>
 
+            {move || {
+                gc_confirm
+                    .get()
+                    .then(|| {
+                        view! {
+                            <ConfirmDanger
+                                title=t("memory.gc_confirm_title")
+                                warning=t("memory.gc_confirm_warning")
+                                confirm_label=t("memory.gc")
+                                on_cancel=move |()| gc_confirm.set(false)
+                                on_confirm=move |()| run_gc()
+                            />
+                        }
+                    })
+            }}
             {move || {
                 delete_open
                     .get()

@@ -17,6 +17,10 @@ url.workspace = true
 
 regex.workspace = true
 
+[features]
+# Expone los dobles de prueba (`memory::application::fakes`) a los tests de otros crates.
+testing = []
+
 [dev-dependencies]
 futures = { workspace = true, features = ["executor"] }
 

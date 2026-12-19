@@ -3,7 +3,7 @@ use leptos::prelude::*;
 use super::blob_viewer::{BinaryPreviews, BlobSides};
 use super::ui::Empty;
 use crate::binary_diff::preview_files;
-use crate::diff::{DiffKind, DiffLine, SplitRow, parse_unified_diff, split_rows};
+use crate::diff::{DiffKind, DiffLine, SplitRow, parse_unified_diff, render_cut, split_rows};
 use crate::file_stage::DiffMode;
 use crate::format::{LfsPointer, format_size, lfs_pointer_fallback, submodule_pointer_change};
 use crate::i18n::{t, tf};
@@ -26,6 +26,33 @@ pub fn DiffView(
     mode: Signal<DiffMode>,
 ) -> impl IntoView {
     let lines = Memo::new(move |_| diff.with(|d| parse_unified_diff(d.as_deref().unwrap_or(""))));
+    // Audit-P2: la vista dividida se calcula una vez por diff, no en cada render.
+    let split = Memo::new(move |_| {
+        if mode.get() == DiffMode::Split {
+            lines.with(|l| split_rows(l))
+        } else {
+            Vec::new()
+        }
+    });
+    // Audit-P2: un diff enorme se pinta hasta `DIFF_RENDER_LIMIT` filas salvo que se pida todo.
+    let show_all = RwSignal::new(false);
+    Effect::new(move |_| {
+        diff.track();
+        show_all.set(false);
+    });
+    let show_all_button = move |hidden: usize| {
+        (hidden > 0).then(|| {
+            view! {
+                <button
+                    class="btn sm diff-show-all"
+                    type="button"
+                    on:click=move |_| show_all.set(true)
+                >
+                    {tf("diff_view.show_all", &[("n", hidden.to_string())])}
+                </button>
+            }
+        })
+    };
     let repo = StoredValue::new(repo);
     let pointer = move || {
         repo.get_value()?;
@@ -91,35 +118,42 @@ pub fn DiffView(
             return view! { <Empty title=move || t("diff_view.no_text") /> }.into_any();
         }
         if mode.get() == DiffMode::Split {
-            let rows = lines
-                .with(|l| split_rows(l))
-                .into_iter()
-                .map(split_row)
-                .collect_view();
+            let (rows, hidden) = split.with(|rows| {
+                let (shown, hidden) = render_cut(rows.len(), show_all.get());
+                (
+                    rows[..shown].iter().cloned().map(split_row).collect_view(),
+                    hidden,
+                )
+            });
             return view! {
                 <div class="diff diff-split" role="table" aria-label=move || t("diff_view.differences")>
                     {rows}
                 </div>
+                {show_all_button(hidden)}
             }
             .into_any();
         }
-        let rows = lines
-            .get()
-            .into_iter()
-            .map(|l| {
-                view! {
-                    <div class=format!("ln {}", l.kind.class())>
-                        <span class="no">{l.old_no.map(|n| n.to_string()).unwrap_or_default()}</span>
-                        <span class="no">{l.new_no.map(|n| n.to_string()).unwrap_or_default()}</span>
-                        <span>{format!("{}{}", l.kind.prefix(), l.text)}</span>
-                    </div>
-                }
-            })
-            .collect_view();
+        let (rows, hidden) = lines.with(|lines| {
+            let (shown, hidden) = render_cut(lines.len(), show_all.get());
+            let rows = lines[..shown]
+                .iter()
+                .map(|l| {
+                    view! {
+                        <div class=format!("ln {}", l.kind.class())>
+                            <span class="no">{l.old_no.map(|n| n.to_string()).unwrap_or_default()}</span>
+                            <span class="no">{l.new_no.map(|n| n.to_string()).unwrap_or_default()}</span>
+                            <span>{format!("{}{}", l.kind.prefix(), l.text)}</span>
+                        </div>
+                    }
+                })
+                .collect_view();
+            (rows, hidden)
+        });
         view! {
             <div class="diff" role="table" aria-label=move || t("diff_view.differences")>
                 {rows}
             </div>
+            {show_all_button(hidden)}
         }
         .into_any()
     };

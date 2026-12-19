@@ -9,19 +9,20 @@ use arka_contract::{
 };
 use async_trait::async_trait;
 
+use super::external_publish::NotePublisher;
 use super::ports::{
     BackgroundCommitReviewer, CommitInfo, CommitInsightStore, CommitLog, InsightModel, ReviewJob,
     ReviewProgress,
 };
 use crate::assistant::application::Completion;
-use crate::assistant::domain::Prompt;
 use crate::memory::domain::commit_review::{
     AUTO_WINDOW, DIFF_BUDGET_BYTES, InsightMeta, MAX_BACKFILL, ReviewMode, build_prompt,
     empty_insight, estimate, insight_dto, parse_insight, prepare_diff, review_mode, select_auto,
     select_backfill,
 };
 use crate::memory::domain::module_map::modules_for_paths;
-use crate::memory::domain::redaction::SecretsPolicy;
+use crate::shared::ai::Prompt;
+use crate::shared::ai::SecretsPolicy;
 use crate::shared::{AppResult, Clock, Ctx, DomainError, Handler};
 
 /// El proveedor de IA activo (F-12) redacta las notas.
@@ -53,6 +54,8 @@ pub struct CommitReviewService {
     model: Arc<dyn InsightModel>,
     clock: Arc<dyn Clock>,
     home: String,
+    /// F-21.34: publicación opcional en Engram.
+    publisher: Option<Arc<NotePublisher>>,
 }
 
 impl CommitReviewService {
@@ -69,6 +72,27 @@ impl CommitReviewService {
             model,
             clock,
             home,
+            publisher: None,
+        }
+    }
+
+    /// F-21.34: encola cada nota guardada para publicarla fuera (si está activado).
+    pub fn with_publisher(mut self, publisher: Arc<NotePublisher>) -> Self {
+        self.publisher = Some(publisher);
+        self
+    }
+
+    /// F-21.34: envía las notas pendientes. Un fallo de Engram nunca se propaga.
+    pub async fn publish_pending(&self, repo: &str, ctx: &Ctx) -> u32 {
+        match &self.publisher {
+            Some(publisher) => publisher.drain(repo, ctx).await.unwrap_or(0),
+            None => 0,
+        }
+    }
+
+    async fn saved(&self, repo: &str, note: &CommitInsightDto) {
+        if let Some(publisher) = &self.publisher {
+            publisher.note_saved(repo, note).await;
         }
     }
 
@@ -187,6 +211,7 @@ impl CommitReviewService {
                 Ok(self.backfill(repo, &branch, *limit).await?.0)
             }
             ReviewJob::Shas(shas) => self.log.commits(repo, shas).await,
+            ReviewJob::Publish => Ok(Vec::new()),
         }
     }
 
@@ -204,6 +229,7 @@ impl CommitReviewService {
         if mode == ReviewMode::Skip {
             let note = empty_insight(commit, &reviewed_at);
             self.store.save_insight(repo, &note).await?;
+            self.saved(repo, &note).await;
             return Ok(note);
         }
         let mut settings = self.store.review_settings(repo).await?;
@@ -245,6 +271,7 @@ impl CommitReviewService {
             },
         );
         self.store.save_insight(repo, &note).await?;
+        self.saved(repo, &note).await;
         if auto {
             settings.consume(&day, 1);
             self.store.save_review_settings(repo, &settings).await?;
@@ -294,19 +321,80 @@ impl CommitReviewService {
 
 // ───────────────────────────── Handlers CQRS ─────────────────────────────
 
-/// Consultas que solo necesitan el servicio.
-pub struct CommitReviewQueries {
-    service: Arc<CommitReviewService>,
+/// Declara un handler que solo necesita el servicio (un struct por mensaje, constitución IV).
+macro_rules! service_handler {
+    ($(#[$doc:meta])* $name:ident) => {
+        $(#[$doc])*
+        pub struct $name {
+            service: Arc<CommitReviewService>,
+        }
+
+        impl $name {
+            pub fn new(service: Arc<CommitReviewService>) -> Self {
+                Self { service }
+            }
+        }
+    };
 }
 
-impl CommitReviewQueries {
-    pub fn new(service: Arc<CommitReviewService>) -> Self {
-        Self { service }
+/// Declara un handler que además habla con la cola en segundo plano.
+macro_rules! queue_handler {
+    ($(#[$doc:meta])* $name:ident) => {
+        $(#[$doc])*
+        pub struct $name {
+            service: Arc<CommitReviewService>,
+            worker: Arc<dyn BackgroundCommitReviewer>,
+        }
+
+        impl $name {
+            pub fn new(
+                service: Arc<CommitReviewService>,
+                worker: Arc<dyn BackgroundCommitReviewer>,
+            ) -> Self {
+                Self { service, worker }
+            }
+        }
+    };
+}
+
+service_handler!(
+    /// Query: notas de la IA sobre los commits.
+    CommitNotesHandler
+);
+service_handler!(
+    /// Query: línea de tiempo de commits revisados.
+    CommitTimelineHandler
+);
+service_handler!(
+    /// Query: qué se revisaría y cuánto costaría.
+    CommitReviewPlanHandler
+);
+queue_handler!(
+    /// Query: estado de la revisión (incluido el progreso de la cola).
+    CommitReviewStatusHandler
+);
+queue_handler!(
+    /// Command: encola la revisión de commits.
+    ReviewCommitsHandler
+);
+queue_handler!(
+    /// Command: activa o desactiva la revisión automática.
+    SetCommitReviewHandler
+);
+
+/// Command: cancela la revisión en curso.
+pub struct CancelCommitReviewHandler {
+    worker: Arc<dyn BackgroundCommitReviewer>,
+}
+
+impl CancelCommitReviewHandler {
+    pub fn new(worker: Arc<dyn BackgroundCommitReviewer>) -> Self {
+        Self { worker }
     }
 }
 
 #[async_trait]
-impl Handler<arka_contract::MemoryCommitNotes> for CommitReviewQueries {
+impl Handler<arka_contract::MemoryCommitNotes> for CommitNotesHandler {
     async fn handle(
         &self,
         msg: arka_contract::MemoryCommitNotes,
@@ -319,7 +407,7 @@ impl Handler<arka_contract::MemoryCommitNotes> for CommitReviewQueries {
 }
 
 #[async_trait]
-impl Handler<arka_contract::MemoryCommitTimeline> for CommitReviewQueries {
+impl Handler<arka_contract::MemoryCommitTimeline> for CommitTimelineHandler {
     async fn handle(
         &self,
         msg: arka_contract::MemoryCommitTimeline,
@@ -330,7 +418,7 @@ impl Handler<arka_contract::MemoryCommitTimeline> for CommitReviewQueries {
 }
 
 #[async_trait]
-impl Handler<arka_contract::MemoryCommitReviewPlan> for CommitReviewQueries {
+impl Handler<arka_contract::MemoryCommitReviewPlan> for CommitReviewPlanHandler {
     async fn handle(
         &self,
         msg: arka_contract::MemoryCommitReviewPlan,
@@ -340,23 +428,8 @@ impl Handler<arka_contract::MemoryCommitReviewPlan> for CommitReviewQueries {
     }
 }
 
-/// Casos de uso que además hablan con la cola en segundo plano.
-pub struct CommitReviewQueue {
-    service: Arc<CommitReviewService>,
-    worker: Arc<dyn BackgroundCommitReviewer>,
-}
-
-impl CommitReviewQueue {
-    pub fn new(
-        service: Arc<CommitReviewService>,
-        worker: Arc<dyn BackgroundCommitReviewer>,
-    ) -> Self {
-        Self { service, worker }
-    }
-}
-
 #[async_trait]
-impl Handler<arka_contract::MemoryCommitReviewStatus> for CommitReviewQueue {
+impl Handler<arka_contract::MemoryCommitReviewStatus> for CommitReviewStatusHandler {
     async fn handle(
         &self,
         msg: arka_contract::MemoryCommitReviewStatus,
@@ -368,7 +441,7 @@ impl Handler<arka_contract::MemoryCommitReviewStatus> for CommitReviewQueue {
 }
 
 #[async_trait]
-impl Handler<arka_contract::MemoryReviewCommits> for CommitReviewQueue {
+impl Handler<arka_contract::MemoryReviewCommits> for ReviewCommitsHandler {
     async fn handle(&self, msg: arka_contract::MemoryReviewCommits, _ctx: &Ctx) -> AppResult<()> {
         self.service.ensure_ready().await?;
         let job = if msg.shas.is_empty() {
@@ -381,25 +454,25 @@ impl Handler<arka_contract::MemoryReviewCommits> for CommitReviewQueue {
 }
 
 #[async_trait]
-impl Handler<arka_contract::MemorySetCommitReview> for CommitReviewQueue {
+impl Handler<arka_contract::MemorySetCommitReview> for SetCommitReviewHandler {
     async fn handle(&self, msg: arka_contract::MemorySetCommitReview, _ctx: &Ctx) -> AppResult<()> {
         let repo = msg.repo.clone();
         let auto = msg.auto;
         self.service
             .set_auto(&msg.repo, msg.auto, msg.daily_limit)
             .await?;
+        // #415: un fallo de la cola se informa en vez de perderse en silencio.
         if auto {
             // Revisa ya lo que haya llegado desde la activación (normalmente nada).
-            let _ = self.worker.enqueue(&repo, ReviewJob::Auto);
+            self.worker.enqueue(&repo, ReviewJob::Auto)
         } else {
-            let _ = self.worker.cancel(&repo);
+            self.worker.cancel(&repo)
         }
-        Ok(())
     }
 }
 
 #[async_trait]
-impl Handler<arka_contract::MemoryCancelCommitReview> for CommitReviewQueue {
+impl Handler<arka_contract::MemoryCancelCommitReview> for CancelCommitReviewHandler {
     async fn handle(
         &self,
         msg: arka_contract::MemoryCancelCommitReview,
@@ -501,6 +574,62 @@ mod tests {
     }
 
     #[test]
+    fn f_21_34_engram_caido_no_hace_fallar_la_revision_ni_gasta_cuota() {
+        use crate::memory::application::external_publish::NotePublisher;
+        use crate::memory::application::fakes::{FakeSink, InMemoryOutbox};
+        use crate::memory::application::ports::SinkStatus;
+        use crate::memory::domain::external_note::ENGRAM_TARGET;
+        futures::executor::block_on(async {
+            let f = fixture(true, OK_JSON);
+            let outbox = Arc::new(InMemoryOutbox::default());
+            let sink = Arc::new(FakeSink::available());
+            let publisher = Arc::new(NotePublisher::new(
+                f.store.clone(),
+                outbox.clone(),
+                sink.clone(),
+                Arc::new(FixedClock::at("2026-12-10T12:00:00Z")),
+                "/home/ana".into(),
+            ));
+            publisher.set_enabled(REPO, true).await.unwrap();
+            sink.set_status(SinkStatus::Unreachable {
+                host: None,
+                reason: "parado".into(),
+            });
+            let service = CommitReviewService::new(
+                f.log.clone(),
+                f.store.clone(),
+                f.model.clone(),
+                Arc::new(FixedClock::at("2026-12-10T12:00:00Z")),
+                "/home/ana".into(),
+            )
+            .with_publisher(publisher);
+            f.service.set_auto(REPO, true, Some(5)).await.unwrap();
+
+            let c = f.log.commits[0].clone();
+            service.review_one(REPO, &c, true, &ctx()).await.unwrap();
+            assert_eq!(service.publish_pending(REPO, &ctx()).await, 0);
+
+            // La nota está en local, la cuota solo cuenta la IA y la publicación espera.
+            assert_eq!(f.store.reviewed_shas(REPO).await.unwrap().len(), 1);
+            let settings = f.store.review_settings(REPO).await.unwrap();
+            assert_eq!(settings.used, 1);
+            let rows = outbox.rows_of(REPO, ENGRAM_TARGET);
+            assert_eq!(rows.len(), 1);
+            assert_eq!((rows[0].status.as_str(), rows[0].attempts), ("pending", 0));
+
+            sink.set_status(SinkStatus::Available { host: None });
+            assert_eq!(service.publish_pending(REPO, &ctx()).await, 1);
+            assert!(
+                service
+                    .pending(REPO, &ReviewJob::Publish)
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
+        });
+    }
+
+    #[test]
     fn f_21_33_respuesta_invalida_no_guarda_nada() {
         futures::executor::block_on(async {
             let f = fixture(true, "lo siento");
@@ -555,7 +684,7 @@ mod tests {
             let err = f.service.set_auto(REPO, true, None).await.unwrap_err();
             assert_eq!(err.code, "ai.not-configured");
             let worker = Arc::new(ManualReviewer::default());
-            let queue = CommitReviewQueue::new(f.service.clone(), worker.clone());
+            let queue = ReviewCommitsHandler::new(f.service.clone(), worker.clone());
             let msg = MemoryReviewCommits {
                 repo: REPO.into(),
                 limit: 10,
@@ -563,7 +692,7 @@ mod tests {
             };
             assert!(queue.handle(msg, &ctx()).await.is_err());
             assert!(worker.jobs.lock().unwrap().is_empty());
-            let status = queue
+            let status = CommitReviewStatusHandler::new(f.service.clone(), worker.clone())
                 .handle(MemoryCommitReviewStatus { repo: REPO.into() }, &ctx())
                 .await
                 .unwrap();
@@ -577,7 +706,7 @@ mod tests {
             let f = fixture(true, OK_JSON);
             let c = f.log.commits[0].clone();
             f.service.review_one(REPO, &c, false, &ctx()).await.unwrap();
-            let plan = CommitReviewQueries::new(f.service.clone())
+            let plan = CommitReviewPlanHandler::new(f.service.clone())
                 .handle(
                     MemoryCommitReviewPlan {
                         repo: REPO.into(),
@@ -600,7 +729,7 @@ mod tests {
         futures::executor::block_on(async {
             let f = fixture(true, OK_JSON);
             let worker = Arc::new(ManualReviewer::default());
-            let queue = CommitReviewQueue::new(f.service.clone(), worker.clone());
+            let queue = ReviewCommitsHandler::new(f.service.clone(), worker.clone());
             queue
                 .handle(
                     MemoryReviewCommits {
@@ -638,7 +767,7 @@ mod tests {
         futures::executor::block_on(async {
             let f = fixture(true, OK_JSON);
             let worker = Arc::new(ManualReviewer::default());
-            let queue = CommitReviewQueue::new(f.service.clone(), worker.clone());
+            let queue = SetCommitReviewHandler::new(f.service.clone(), worker.clone());
             let set = |auto| MemorySetCommitReview {
                 repo: REPO.into(),
                 auto,
@@ -651,6 +780,48 @@ mod tests {
                 vec![(REPO.to_string(), ReviewJob::Auto)]
             );
             assert_eq!(*worker.cancelled.lock().unwrap(), vec![REPO.to_string()]);
+        });
+    }
+
+    /// Cola de revisión que no puede arrancar (p. ej. sin hilos disponibles).
+    struct BrokenReviewer;
+
+    impl BackgroundCommitReviewer for BrokenReviewer {
+        fn enqueue(&self, _repo: &str, _job: ReviewJob) -> AppResult<()> {
+            crate::shared::fail("memory.review-queue", "cola no disponible")
+        }
+        fn cancel(&self, _repo: &str) -> AppResult<()> {
+            crate::shared::fail("memory.review-queue", "cola no disponible")
+        }
+        fn progress(
+            &self,
+            _repo: &str,
+        ) -> Option<crate::memory::application::ports::ReviewProgress> {
+            None
+        }
+    }
+
+    /// #415 (auditoría, hallazgo 9): activar/desactivar la revisión automática propaga el fallo
+    /// de la cola en vez de ignorarlo.
+    #[test]
+    fn audit_415_activar_o_desactivar_propaga_el_fallo_de_la_cola() {
+        futures::executor::block_on(async {
+            let f = fixture(true, OK_JSON);
+            let queue = SetCommitReviewHandler::new(f.service.clone(), Arc::new(BrokenReviewer));
+            for auto in [true, false] {
+                let err = queue
+                    .handle(
+                        MemorySetCommitReview {
+                            repo: REPO.into(),
+                            auto,
+                            daily_limit: None,
+                        },
+                        &ctx(),
+                    )
+                    .await
+                    .unwrap_err();
+                assert_eq!(err.code, "memory.review-queue");
+            }
         });
     }
 
@@ -682,7 +853,7 @@ mod tests {
             let f = fixture(true, OK_JSON);
             let c = f.log.commits[0].clone();
             f.service.review_one(REPO, &c, false, &ctx()).await.unwrap();
-            let timeline = CommitReviewQueries::new(f.service.clone())
+            let timeline = CommitTimelineHandler::new(f.service.clone())
                 .handle(
                     MemoryCommitTimeline {
                         repo: REPO.into(),

@@ -185,11 +185,13 @@ pub fn CompareView(
             match r {
                 Ok(dto) => {
                     // El autor elegido puede no existir en la nueva comparación.
-                    if !authors(&dto).contains(&author.get_untracked()) {
+                    if !authors(&dto).contains(&author.try_get_untracked().unwrap_or_default()) {
                         author.try_set(String::new());
                     }
                     result.try_set(Some(dto));
-                    let list = push_recent(&recent.get_untracked(), &b, &c);
+                    let Some(list) = recent.try_with_untracked(|r| push_recent(r, &b, &c)) else {
+                        return;
+                    };
                     save_recent(&repo, &list);
                     recent.try_set(list);
                 }

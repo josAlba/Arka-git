@@ -12,11 +12,11 @@ use std::time::{Duration, Instant};
 use arka_core::memory::application::ports::{
     BackgroundIndexer, MemoryStore, RepoSource, SourceFile,
 };
-use arka_core::memory::domain::redaction::SecretsPolicy;
 use arka_core::memory::domain::rust::{SymbolRef, parse_markdown, parse_rust, resolve_refs};
 use arka_core::memory::domain::types::{
     Confidence, Edge, EdgeKind, FileFingerprint, Gap, JobProgress, Node, Snapshot,
 };
+use arka_core::shared::ai::SecretsPolicy;
 use arka_core::shared::{AppResult, DomainError};
 
 use super::incremental::{ParseCache, content_hash};
@@ -185,7 +185,6 @@ impl MemoryIndexer {
 
     /// Arranca un vigía con debounce que reindexa al cambiar archivos.
     fn watch_impl(&self, repo: &str) -> AppResult<()> {
-        use notify::Watcher;
         let path = std::path::PathBuf::from(repo);
         if !path.exists() {
             return Err(DomainError::new("memory.watch", "Ruta inexistente"));
@@ -196,24 +195,31 @@ impl MemoryIndexer {
                 return Ok(());
             }
         }
-        let (tx, rx) = std::sync::mpsc::channel();
-        let mut watcher = notify::recommended_watcher(move |res| {
-            if let Ok(event) = res {
-                let _ = tx.send(event);
-            }
-        })
-        .map_err(|e| DomainError::new("memory.watch", e.to_string()))?;
-        watcher
-            .watch(&path, notify::RecursiveMode::Recursive)
-            .map_err(|e| DomainError::new("memory.watch", e.to_string()))?;
+        // #415: si el vigía no llega a crearse, el repo no queda marcado como vigilado (un
+        // reintento posterior debe poder crearlo).
+        let watcher = Self::create_watcher(&path).inspect_err(|_| {
+            self.watched
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(repo);
+        });
+        let (watcher, rx) = watcher?;
         let repo = repo.to_string();
         let handle = self.handle();
+        // notify puede informar rutas canónicas (p. ej. `/private/var` en macOS).
+        let roots: Vec<std::path::PathBuf> = std::iter::once(path.clone())
+            .chain(std::fs::canonicalize(&path).ok())
+            .collect();
         std::thread::spawn(move || {
             let _watcher = watcher;
             let mut debounce = Debouncer::new(WATCH_QUIET);
             loop {
                 match rx.recv_timeout(debounce.wait(Instant::now())) {
-                    Ok(_) => debounce.event(Instant::now()),
+                    Ok(event) => {
+                        if relevant_change(&roots, &event.paths) {
+                            debounce.event(Instant::now());
+                        }
+                    }
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
                     Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
                 }
@@ -224,6 +230,46 @@ impl MemoryIndexer {
         });
         Ok(())
     }
+}
+
+impl MemoryIndexer {
+    /// Crea el vigía recursivo de `path` y el canal por el que llegan sus eventos.
+    #[allow(clippy::type_complexity)]
+    fn create_watcher(
+        path: &std::path::Path,
+    ) -> AppResult<(
+        notify::RecommendedWatcher,
+        std::sync::mpsc::Receiver<notify::Event>,
+    )> {
+        use notify::Watcher;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut watcher = notify::recommended_watcher(move |res| {
+            if let Ok(event) = res {
+                let _ = tx.send(event);
+            }
+        })
+        .map_err(|e| DomainError::new("memory.watch", e.to_string()))?;
+        watcher
+            .watch(path, notify::RecursiveMode::Recursive)
+            .map_err(|e| DomainError::new("memory.watch", e.to_string()))?;
+        Ok((watcher, rx))
+    }
+}
+
+/// #415: un evento solo cuenta si toca algo que el índice podría ver; los cambios bajo `.git/`,
+/// `target/`, `node_modules/`… (lo que excluye `list_files`) no reindexan. Un evento sin rutas
+/// (p. ej. «reescanea») o fuera de las raíces conocidas se considera relevante.
+fn relevant_change(roots: &[std::path::PathBuf], paths: &[std::path::PathBuf]) -> bool {
+    if paths.is_empty() {
+        return true;
+    }
+    paths.iter().any(|p| {
+        let Some(rel) = roots.iter().find_map(|r| p.strip_prefix(r).ok()) else {
+            return true;
+        };
+        let rel = rel.to_string_lossy().replace('\\', "/");
+        !super::source::in_excluded_dir(&rel)
+    })
 }
 
 /// Añade `Tests` inferidas para cada llamada desde un test, en una sola pasada (#325).
@@ -1107,5 +1153,57 @@ mod tests {
         settle(|| !indexer.running(&path)).await;
         let snapshot = store.load_snapshot(&path, None).await.unwrap();
         assert!(snapshot.is_none() || !snapshot.unwrap().rev.is_empty());
+    }
+
+    /// #415 (auditoría, hallazgo 5): los cambios bajo `.git/`, `target/` o `node_modules/`
+    /// no reindexan; los de código sí.
+    #[test]
+    fn audit_415_el_vigia_ignora_carpetas_excluidas() {
+        let root = std::path::PathBuf::from("/repo");
+        let roots = [root.clone(), std::path::PathBuf::from("/private/repo")];
+        let ev = |p: &[&str]| p.iter().map(|x| root.join(x)).collect::<Vec<_>>();
+        assert!(!relevant_change(&roots, &ev(&[".git/index.lock"])));
+        assert!(!relevant_change(
+            &roots,
+            &ev(&["target/debug/a.rs", "node_modules/x/README.md"])
+        ));
+        assert!(relevant_change(&roots, &ev(&["target/x", "src/a.rs"])));
+        assert!(relevant_change(&roots, &ev(&[".gitignore"])));
+        assert!(!relevant_change(
+            &roots,
+            &[std::path::PathBuf::from("/private/repo/.git/HEAD")]
+        ));
+        assert!(relevant_change(&roots, &[]));
+        assert!(relevant_change(
+            &roots,
+            &[std::path::PathBuf::from("/otro/sitio.rs")]
+        ));
+    }
+
+    /// #415 (auditoría, hallazgo 5): si el vigía no se crea, el repo no queda marcado como
+    /// vigilado y un reintento posterior lo crea.
+    #[cfg(unix)]
+    #[test]
+    fn audit_415_un_vigia_fallido_no_marca_el_repo_como_vigilado() {
+        use std::os::unix::fs::PermissionsExt;
+        let data = tempfile::tempdir().unwrap();
+        let repo = tempfile::tempdir().unwrap();
+        let path = repo.path().to_str().unwrap().to_string();
+        let store: Arc<dyn MemoryStore> =
+            Arc::new(SqliteMemoryStore::new(data.path(), "/home/ana").unwrap());
+        let indexer = MemoryIndexer::new(store, Arc::new(CountingSource::default()), "/home/ana");
+        let set_mode = |mode| {
+            std::fs::set_permissions(repo.path(), std::fs::Permissions::from_mode(mode)).unwrap()
+        };
+        set_mode(0o000);
+        let first = indexer.watch(&path);
+        set_mode(0o755);
+        if first.is_ok() {
+            // Con privilegios de superusuario el vigía se crea igualmente: nada que comprobar.
+            return;
+        }
+        assert!(!indexer.watched.lock().unwrap().contains(&path));
+        indexer.watch(&path).expect("el reintento crea el vigía");
+        assert!(indexer.watched.lock().unwrap().contains(&path));
     }
 }

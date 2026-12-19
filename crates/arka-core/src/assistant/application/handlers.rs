@@ -7,8 +7,8 @@ use arka_contract::{
     AiModelDto, AiProviderInfoDto, AiProviderKind, AiSettings, AiSettingsDto, Chat,
     ChatAttachmentDto, ChatAttachmentKind, ChatAttachmentPreviewDto, ChatContextPreview,
     ChatConversationDto, ChatConversationSummaryDto, ChatHistoryDelete, ChatHistoryGet,
-    ChatHistoryList, ChatHistorySave, ChatIntentDto, ChatPreviewDto, ChatPromptDto, ChatPrompts,
-    ChatPromptsDto, ChatReplyDto, ChatRole, CommitSuggestionDto, ConfidenceDto, ConfigureProvider,
+    ChatHistoryList, ChatHistorySave, ChatIntentDto, ChatPreviewDto, ChatPrompts, ChatPromptsDto,
+    ChatReplyDto, ChatRole, CommitSuggestionDto, ConfidenceDto, ConfigureProvider,
     ConflictConfidenceDto, ConflictFileSuggestionDto, ConflictSuggestionDto, ContextIntentDto,
     ContextScopeDto, DeleteChatPrompt, ExplainCommit, GenerateCommitMessage, GeneratePullRequest,
     LatencyDto, ListModels, MemoryRepoMap, PullRequestSuggestionDto, RemoveProviderKey,
@@ -26,15 +26,15 @@ use crate::assistant::domain::{
     AgentAction, AiProviderConfig, AiSettingsState, Attachment, ChatHistoryState, CommitPrompt,
     ConflictPrompt, MEMORY_ATTACHMENT_LABEL, Prompt, PromptBuilder, PromptLibrary, PromptMessage,
     SavedConversation, SavedPrompt, agent_final_text, attachment_block, estimate_tokens,
-    extract_findings, is_builtin, normalize_title, parse_agent_action, parse_commit_suggestion,
+    extract_findings, normalize_title, parse_agent_action, parse_commit_suggestion,
     parse_conflict_suggestion, parse_pull_request, provider_info, providers, render_template,
     validate_prompt,
 };
 use crate::memory::application::ports::ContextFacade;
-use crate::memory::domain::context::{
+use crate::memory::application::{
     ContextRequest, render_bundle_for_chat, render_readme, render_repo_overview,
 };
-use crate::memory::domain::redaction::SecretsPolicy;
+use crate::shared::ai::SecretsPolicy;
 use crate::shared::{
     AppResult, Clock, Ctx, DocumentStore, DocumentStoreExt, DomainError, Handler, fail,
 };
@@ -690,6 +690,7 @@ fn filter_denied_diff(diff: &str, policy: &SecretsPolicy) -> (String, Vec<String
 async fn pending_changes_attachment(
     source: &dyn RepoTextSource,
     repo: &str,
+    policy: &SecretsPolicy,
 ) -> AppResult<Attachment> {
     let status = source.working_tree_status(repo).await?;
     let entries: Vec<&str> = status
@@ -708,7 +709,6 @@ async fn pending_changes_attachment(
     let staged = source.staged_diff(repo).await?;
     let unstaged = source.unstaged_diff(repo).await?;
     // Se adjuntan sin que el usuario los elija: nunca se leen rutas sensibles y se redacta el resto.
-    let policy = SecretsPolicy::default();
     let (status_text, _) = clip_text(
         status.trim(),
         PENDING_STATUS_MAX_LINES,
@@ -720,7 +720,7 @@ async fn pending_changes_attachment(
         ("Cambios preparados (git diff --cached)", staged),
         ("Cambios sin preparar (git diff)", unstaged),
     ] {
-        let (diff, excluded) = filter_denied_diff(&diff, &policy);
+        let (diff, excluded) = filter_denied_diff(&diff, policy);
         for path in excluded {
             if !denied.contains(&path) {
                 denied.push(path);
@@ -793,6 +793,7 @@ async fn auto_pending_changes(
     repo: &str,
     question: &str,
     attachments: &[ChatAttachmentDto],
+    policy: &SecretsPolicy,
 ) -> AppResult<Option<Attachment>> {
     let has_diff_chip = attachments.iter().any(|a| {
         matches!(
@@ -803,7 +804,9 @@ async fn auto_pending_changes(
     if has_diff_chip || !asks_about_pending_changes(question) {
         return Ok(None);
     }
-    pending_changes_attachment(source, repo).await.map(Some)
+    pending_changes_attachment(source, repo, policy)
+        .await
+        .map(Some)
 }
 
 /// Presupuesto acotado del contexto automático de memoria por mensaje de chat.
@@ -915,6 +918,7 @@ pub struct ChatHandler {
     context: ChatContextResolver,
     source: Arc<dyn RepoTextSource>,
     memory: Option<Arc<dyn ContextFacade>>,
+    policy: SecretsPolicy,
 }
 
 impl ChatHandler {
@@ -933,12 +937,19 @@ impl ChatHandler {
             context: ChatContextResolver::new(source.clone()),
             source,
             memory: None,
+            policy: SecretsPolicy::default(),
         }
     }
 
     /// #130: conecta el índice de memoria interno; no pasa por MCP.
     pub fn with_memory(mut self, memory: Arc<dyn ContextFacade>) -> Self {
         self.memory = Some(memory);
+        self
+    }
+
+    /// Política de secretos con el home real: redacta `$HOME` en los cambios pendientes.
+    pub fn with_secrets_policy(mut self, policy: SecretsPolicy) -> Self {
+        self.policy = policy;
         self
     }
 }
@@ -972,9 +983,14 @@ impl Handler<Chat> for ChatHandler {
             None => Vec::new(),
         };
         if let Some(repo) = p.repo.as_deref()
-            && let Some(pending) =
-                auto_pending_changes(self.context.source.as_ref(), repo, &question, &requested)
-                    .await?
+            && let Some(pending) = auto_pending_changes(
+                self.context.source.as_ref(),
+                repo,
+                &question,
+                &requested,
+                &self.policy,
+            )
+            .await?
         {
             attachments.push(pending);
         }
@@ -1175,6 +1191,12 @@ fn format_search(result: &arka_contract::MemorySearchDto) -> String {
     out
 }
 
+/// Llamada a herramienta tal como la repite el historial del agente. Se serializa con
+/// `serde_json` para que un nombre con comillas o barras no rompa el JSON (#415).
+fn tool_call_json(name: &str, args: &serde_json::Value) -> String {
+    serde_json::json!({ "tool": name, "args": args }).to_string()
+}
+
 async fn run_agent_tool(
     name: &str,
     args: &serde_json::Value,
@@ -1182,8 +1204,8 @@ async fn run_agent_tool(
     task: &str,
     memory: &dyn ContextFacade,
     source: &dyn RepoTextSource,
+    policy: &SecretsPolicy,
 ) -> AppResult<ToolOutput> {
-    let policy = SecretsPolicy::default();
     match name {
         "repo_map" => {
             let map = memory
@@ -1289,14 +1311,16 @@ async fn run_agent_tool(
                 "branch" => (source.branch_diff(repo, "HEAD", &value).await?, 300, 18_000),
                 // `status`/`diff`/otros: estado completo, incluidos los archivos sin seguimiento.
                 _ => (
-                    pending_changes_attachment(source, repo).await?.content,
+                    pending_changes_attachment(source, repo, policy)
+                        .await?
+                        .content,
                     800,
                     40_000,
                 ),
             };
             // Los diffs no pasan rutas sensibles (el estado completo ya viene filtrado).
             let raw = if matches!(kind.as_str(), "staged" | "unstaged" | "commit" | "branch") {
-                let (kept, denied) = filter_denied_diff(&raw, &policy);
+                let (kept, denied) = filter_denied_diff(&raw, policy);
                 if denied.is_empty() {
                     kept
                 } else {
@@ -1376,6 +1400,7 @@ pub struct AgentRunHandler {
     completion: Completion,
     memory: Arc<dyn ContextFacade>,
     source: Arc<dyn RepoTextSource>,
+    policy: SecretsPolicy,
 }
 
 impl AgentRunHandler {
@@ -1388,7 +1413,14 @@ impl AgentRunHandler {
             completion,
             memory,
             source,
+            policy: SecretsPolicy::default(),
         }
+    }
+
+    /// Política de secretos con el home real para lo que leen las herramientas.
+    pub fn with_secrets_policy(mut self, policy: SecretsPolicy) -> Self {
+        self.policy = policy;
+        self
     }
 
     async fn final_without_tools(
@@ -1468,6 +1500,7 @@ impl Handler<AgentRun> for AgentRunHandler {
                         &p.task,
                         self.memory.as_ref(),
                         self.source.as_ref(),
+                        &self.policy,
                     )
                     .await
                     {
@@ -1502,11 +1535,7 @@ impl Handler<AgentRun> for AgentRunHandler {
                     steps.push(step);
                     messages.push(PromptMessage {
                         role: ChatRole::Assistant,
-                        content: format!(
-                            "{{\"tool\":\"{}\",\"args\":{}}}",
-                            name,
-                            serde_json::to_string(&args).unwrap_or_else(|_| "{}".into())
-                        ),
+                        content: tool_call_json(&name, &args),
                     });
                     messages.push(PromptMessage {
                         role: ChatRole::User,
@@ -1606,6 +1635,7 @@ pub struct ChatContextPreviewHandler {
     context: ChatContextResolver,
     source: Arc<dyn RepoTextSource>,
     memory: Option<Arc<dyn ContextFacade>>,
+    policy: SecretsPolicy,
 }
 
 impl ChatContextPreviewHandler {
@@ -1614,12 +1644,19 @@ impl ChatContextPreviewHandler {
             context: ChatContextResolver::new(source.clone()),
             source,
             memory: None,
+            policy: SecretsPolicy::default(),
         }
     }
 
     /// #130: el preview incluye el mismo contexto automático de memoria que el chat.
     pub fn with_memory(mut self, memory: Arc<dyn ContextFacade>) -> Self {
         self.memory = Some(memory);
+        self
+    }
+
+    /// Misma política de secretos que el chat (el recuento coincide con lo que se envía).
+    pub fn with_secrets_policy(mut self, policy: SecretsPolicy) -> Self {
+        self.policy = policy;
         self
     }
 }
@@ -1666,9 +1703,14 @@ impl Handler<ChatContextPreview> for ChatContextPreviewHandler {
         };
         let mut auto_previews = Vec::new();
         if let Some(repo) = p.repo.as_deref()
-            && let Some(pending) =
-                auto_pending_changes(self.context.source.as_ref(), repo, &p.text, &p.attachments)
-                    .await?
+            && let Some(pending) = auto_pending_changes(
+                self.context.source.as_ref(),
+                repo,
+                &p.text,
+                &p.attachments,
+                &self.policy,
+            )
+            .await?
         {
             auto_previews.push((ChatAttachmentKind::Unstaged, pending));
         }
@@ -1798,9 +1840,15 @@ impl Handler<ResolveAllConflicts> for ResolveAllConflictsHandler {
         let files = self.source.conflicted_files(&p.repo).await?;
         let mut out = Vec::with_capacity(files.len());
         for path in files {
+            // Auditoría #414: cancelar detiene el recorrido; no se reporta como fallo por fichero.
+            if ctx.is_cancelled() {
+                return fail("ai.cancelled", "Resolución de conflictos cancelada");
+            }
             match self.file_suggestion(&p.repo, &path, ctx).await {
                 Ok(item) => out.push(item),
-                Err(e) if e.code == "ai.not-configured" => return Err(e),
+                Err(e) if matches!(e.code.as_str(), "ai.not-configured" | "ai.cancelled") => {
+                    return Err(e);
+                }
                 Err(e) => out.push(ConflictFileSuggestionDto {
                     path,
                     confidence: Some(ConflictConfidenceDto::Low),
@@ -1866,7 +1914,7 @@ impl SaveChatPromptHandler {
 
 #[async_trait]
 impl Handler<SaveChatPrompt> for SaveChatPromptHandler {
-    async fn handle(&self, p: SaveChatPrompt, _ctx: &Ctx) -> AppResult<ChatPromptDto> {
+    async fn handle(&self, p: SaveChatPrompt, _ctx: &Ctx) -> AppResult<String> {
         if let Err((code, message)) = validate_prompt(&p.name, &p.body) {
             return fail(code, message);
         }
@@ -1889,13 +1937,7 @@ impl Handler<SaveChatPrompt> for SaveChatPromptHandler {
                 }))
             })
             .await?;
-        let id = saved.id.clone();
-        Ok(ChatPromptDto {
-            id: saved.id,
-            name: saved.name,
-            body: saved.body,
-            builtin: is_builtin(&id),
-        })
+        Ok(saved.id)
     }
 }
 
@@ -2246,6 +2288,16 @@ mod tests {
 
     const KEY: &str = "sk-or-v1-xxxxxxxxxxxx";
 
+    /// #415 (auditoría, hallazgo 11): el JSON de la llamada escapa el nombre de la herramienta.
+    #[test]
+    fn audit_415_la_llamada_a_herramienta_es_json_valido_con_comillas() {
+        let args = serde_json::json!({ "query": "a \"b\"" });
+        let raw = tool_call_json("se\"arch\\", &args);
+        let back: serde_json::Value = serde_json::from_str(&raw).expect("JSON válido");
+        assert_eq!(back["tool"], "se\"arch\\");
+        assert_eq!(back["args"], args);
+    }
+
     #[test]
     fn f_22_1_parsea_herramientas_y_final_y_acota_lecturas() {
         match parse_agent_action(r#"{"tool":"search","args":{"query":"rama"}}"#) {
@@ -2416,6 +2468,7 @@ mod tests {
             "revisa los cambios pendientes",
             &FakeFacade::default(),
             &source,
+            &SecretsPolicy::default(),
         ))
         .unwrap();
         assert!(out.text.contains("?? nuevo.ts"));
@@ -2700,7 +2753,7 @@ mod tests {
             )
             .unwrap()
         }
-        fn save_prompt(&self, msg: SaveChatPrompt) -> AppResult<ChatPromptDto> {
+        fn save_prompt(&self, msg: SaveChatPrompt) -> AppResult<String> {
             run(
                 &SaveChatPromptHandler::new(self.prompts.clone(), self.ids.clone()),
                 msg,
@@ -3444,6 +3497,50 @@ mod tests {
     }
 
     #[test]
+    fn audit_8_el_chat_y_su_preview_redactan_el_home_inyectado() {
+        let source = FakeSource {
+            status: "## main\n M app.ts".into(),
+            staged: "diff --git a/app.ts b/app.ts\n+const p = \"/home/ana/secreto/app.ts\";\n"
+                .into(),
+            ..FakeSource::default()
+        };
+        let s = setup_with(FakeAi::new(Ok("ok".into())), source);
+        s.configure("m", Some(KEY), true).unwrap();
+        let policy = SecretsPolicy::new("/home/ana");
+        run(
+            &ChatHandler::new(
+                s.store.clone(),
+                s.secrets.clone(),
+                s.registry.clone(),
+                s.source.clone(),
+            )
+            .with_secrets_policy(policy.clone()),
+            Chat {
+                intent: None,
+                repo: Some("/r/arka".into()),
+                messages: vec![user("Revisa mis cambios")],
+                attachments: vec![],
+            },
+        )
+        .unwrap();
+        let content = s.ai.requests()[0].0.messages[0].content.clone();
+        assert!(!content.contains("/home/ana"), "{content}");
+        assert!(content.contains("$HOME/secreto/app.ts"), "{content}");
+
+        let out = block_on(run_agent_tool(
+            "git",
+            &serde_json::json!({ "kind": "staged" }),
+            "/r",
+            "revisa",
+            &crate::memory::application::fakes::FakeFacade::default(),
+            s.source.as_ref(),
+            &policy,
+        ))
+        .unwrap();
+        assert!(!out.text.contains("/home/ana"), "{}", out.text);
+    }
+
+    #[test]
     fn f_22_1_la_herramienta_git_excluye_diffs_de_rutas_sensibles() {
         use crate::memory::application::fakes::FakeFacade;
         let source = sensitive_source();
@@ -3455,6 +3552,7 @@ mod tests {
                 "revisa",
                 &FakeFacade::default(),
                 &source,
+                &SecretsPolicy::default(),
             ))
             .unwrap();
             assert!(!out.text.contains("hunter2"), "{kind}: {}", out.text);
@@ -3472,6 +3570,7 @@ mod tests {
             "revisa",
             &FakeFacade::default(),
             &source,
+            &SecretsPolicy::default(),
         ))
         .unwrap();
         assert!(out.text.contains("diff --git a/app.ts"));
@@ -3507,7 +3606,12 @@ mod tests {
             status,
             ..FakeSource::default()
         };
-        let att = block_on(pending_changes_attachment(&source, "/r")).unwrap();
+        let att = block_on(pending_changes_attachment(
+            &source,
+            "/r",
+            &SecretsPolicy::default(),
+        ))
+        .unwrap();
         assert!(att.content.len() < 30_000, "{}", att.content.len());
         assert!(att.content.contains("[truncado]"));
     }
@@ -3757,11 +3861,16 @@ mod tests {
                 body: "Mira {{diff}}".into(),
             })
             .unwrap();
-        assert_eq!(
-            (created.id.as_str(), created.name.as_str()),
-            ("id-1", "Mi prompt")
-        );
-        assert!(!created.builtin);
+        assert_eq!(created, "id-1");
+        let find = |id: &str| {
+            s.prompts()
+                .prompts
+                .into_iter()
+                .find(|p| p.id == id)
+                .unwrap()
+        };
+        assert_eq!(find("id-1").name, "Mi prompt");
+        assert!(!find("id-1").builtin);
         assert_eq!(s.prompts().prompts.len(), 4);
         let edited = s
             .save_prompt(SaveChatPrompt {
@@ -3770,7 +3879,8 @@ mod tests {
                 body: "Nuevo".into(),
             })
             .unwrap();
-        assert_eq!(edited.name, "Editado");
+        assert_eq!(edited, "id-1");
+        assert_eq!(find("id-1").name, "Editado");
         assert_eq!(s.prompts().prompts.len(), 4);
         assert_eq!(
             s.save_prompt(SaveChatPrompt {
@@ -4264,6 +4374,33 @@ mod tests {
         assert_eq!(
             *source.calls.lock().unwrap(),
             ["/r:a.txt:None", "/r:b.txt:None"]
+        );
+    }
+
+    #[test]
+    fn audit_9_resolver_todo_se_detiene_al_cancelar_y_propaga_la_cancelacion() {
+        let s = setup_with(
+            FakeAi::new(Ok("resuelto\n---EXPLANATION---\nok".into())),
+            FakeSource::default(),
+        );
+        s.configure("m", Some(KEY), true).unwrap();
+        let source = conflict_source();
+        source
+            .conflicted
+            .lock()
+            .unwrap()
+            .extend(["a.txt".into(), "b.txt".into()]);
+        let handler = ResolveAllConflictsHandler::new(
+            Completion::new(s.store.clone(), s.secrets.clone(), s.registry.clone()),
+            source.clone(),
+        );
+        let ctx = Ctx::default();
+        ctx.cancel();
+        let e = run_with(&handler, ResolveAllConflicts { repo: "/r".into() }, &ctx).unwrap_err();
+        assert_eq!(e.code, "ai.cancelled");
+        assert!(
+            source.calls.lock().unwrap().is_empty(),
+            "no debe pedir el contexto de ningún fichero tras cancelar"
         );
     }
 }

@@ -33,7 +33,7 @@ use crate::graph_selection::{
     revert_order,
 };
 use crate::graph_stashes::{graph_row_for, stash_by_commit, stash_markers};
-use crate::history_filters::{active_filter_count, active_filters_label};
+use crate::history_filters::{active_filter_count, active_filters_label, reload_shows_skeleton};
 use crate::history_layout::{
     DRAWER_ESCAPE_IGNORE, DetailMode, Panels, drawer_escape_closes, history_layout,
 };
@@ -684,6 +684,10 @@ pub fn GraphView(
     let chips = RwSignal::new(Vec::<FilterChipDto>::new());
     let has_more = RwSignal::new(false);
     let loading = RwSignal::new(true);
+    // Audit-P1: el esqueleto solo tapa el grafo en la primera carga o al cambiar el filtro; una
+    // recarga por `tick` sustituye las filas sin desmontar `CommitGraph`.
+    let skeleton = RwSignal::new(true);
+    let last_filter = StoredValue::new(None::<HistoryFilterDto>);
     // #268: si la primera página falla se muestra el error, no «sin commits».
     let load_error = RwSignal::new(None::<ErrorDto>);
     let loading_more = StoredValue::new(false);
@@ -972,6 +976,7 @@ pub fn GraphView(
             }
             if replace {
                 loading.try_set(false);
+                skeleton.try_set(false);
             }
             loading_more.try_set_value(false);
         });
@@ -1011,9 +1016,16 @@ pub fn GraphView(
     });
 
     Effect::new(move |_| {
-        state.filter.track();
+        let filter = state.filter.get();
         state.tick.track();
+        let has_rows = rows.with_untracked(|r| !r.is_empty());
+        let shows =
+            last_filter.with_value(|prev| reload_shows_skeleton(prev.as_ref(), &filter, has_rows));
+        last_filter.set_value(Some(filter));
         loading.set(true);
+        if shows {
+            skeleton.set(true);
+        }
         loading_more.set_value(false);
         // F-31: el historial puede haber cambiado; las firmas se vuelven a pedir (el backend
         // responde desde su caché salvo que haya cambiado la configuración de confianza).
@@ -1333,7 +1345,7 @@ pub fn GraphView(
                 </FilterBar>
                 // Sin commits (repo recién creado) la fila WIP no tiene grafo donde ir.
                 <Show when=move || {
-                    has_wip() && !loading.get() && rows.with(Vec::is_empty)
+                    has_wip() && !skeleton.get() && rows.with(Vec::is_empty)
                         && load_error.with(Option::is_none)
                 }>
                     <button
@@ -1355,11 +1367,12 @@ pub fn GraphView(
                     </button>
                 </Show>
                 {move || {
-                    if loading.get() {
+                    if skeleton.get() {
                         view! { <Empty title=move || t("graph.loading") /> }.into_any()
                     } else if let Some(error) = load_error.get() {
                         let retry = move |()| {
                             loading.set(true);
+                            skeleton.set(true);
                             load(0, true);
                         };
                         view! {
@@ -1381,7 +1394,7 @@ pub fn GraphView(
                         ().into_any()
                     }
                 }}
-                <Show when=move || !loading.get() && !rows.with(Vec::is_empty)>
+                <Show when=move || !skeleton.get() && !rows.with(Vec::is_empty)>
                     <p id="graph-help" class="sr-only">
                         {move || t("graph.list_aria")}
                     </p>
@@ -1841,7 +1854,7 @@ pub fn GraphView(
                                             store.success(t("changes.discard_done"), None);
                                             wip_discard.try_set(None);
                                             store.refresh(&repo);
-                                            on_changed.run(());
+                                            on_changed.try_run(());
                                         }
                                         Err(e) => store.report(&e, &t("changed_files.discard_failed")),
                                     }

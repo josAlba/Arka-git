@@ -5,6 +5,7 @@
 
 pub mod shared;
 
+pub mod agent_memory;
 pub mod assistant;
 pub mod audit;
 pub mod github;

@@ -1,7 +1,9 @@
 //! F-19: vista de proyectos — grupos, filtros, acciones rápidas, fetch global, escaneo y
 //! estado perezoso con concurrencia limitada (F-19.1 a F-19.7).
 
+use std::cell::RefCell;
 use std::collections::HashSet;
+use std::rc::Rc;
 use std::time::Duration;
 
 use arka_contract::{
@@ -20,6 +22,7 @@ use super::wizards::{clone::CloneWizard, init::InitWizard, optimize::OptimizeWiz
 use crate::a11y::unique_id;
 use crate::components::heatmap::MiniHeat;
 use crate::components::ui::{Avatar, Callout, Dialog, Empty, Wizard};
+use crate::fetch_all::FetchAllRun;
 use crate::format::{basename, parent_dir};
 use crate::i18n::{t, tf, tp, ts};
 use crate::icons::Icon;
@@ -184,6 +187,7 @@ fn ProjectCard(
         let store = store;
         let target = path.get_value();
         let on_changed = on_changed;
+        let rebase = pull_rebase.get_untracked();
         spawn(async move {
             let result = match action {
                 "fetch" => {
@@ -202,7 +206,7 @@ fn ProjectCard(
                     let (fut, _cancel) = stream(
                         Pull {
                             repo: target.clone(),
-                            rebase: pull_rebase.get_untracked(),
+                            rebase,
                             ff_only: false,
                         },
                         move |line| {
@@ -223,7 +227,7 @@ fn ProjectCard(
                         Some(basename(&target).to_string()),
                     );
                     store.request_snapshot(&target, true);
-                    on_changed.run(());
+                    on_changed.try_run(());
                 }
                 Err(e) => store.report(
                     &e,
@@ -336,8 +340,10 @@ fn ProjectCard(
             CardMenuAction::Remove => {
                 let path = path.get_value();
                 spawn(async move {
-                    let _ = call(RemoveRecent { path }).await;
-                    on_changed.run(());
+                    if let Err(e) = call(RemoveRecent { path }).await {
+                        store.report(&e, &t("projects.remove_failed"));
+                    }
+                    on_changed.try_run(());
                 });
             }
         }
@@ -407,7 +413,7 @@ fn ProjectCard(
                         let path = path.get_value();
                         spawn(async move {
                             let _ = call(ToggleFavorite { path }).await;
-                            on_changed.run(());
+                            on_changed.try_run(());
                         });
                     }
                 >
@@ -646,8 +652,8 @@ fn GroupEditor(
         spawn(async move {
             match call(SaveProjectGroup { id, name: value }).await {
                 Ok(_) => {
-                    on_saved.run(());
-                    on_close.run(());
+                    on_saved.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => error.set(Some(e.message)),
             }
@@ -724,8 +730,8 @@ fn DeleteGroup(
                         t("projects.group_deleted"),
                         Some(toast_name.clone()),
                     );
-                    on_deleted.run(());
-                    on_close.run(());
+                    on_deleted.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => error.set(Some(e.message)),
             }
@@ -782,8 +788,8 @@ fn MoveToGroup(
         spawn(async move {
             match call(AssignProjectGroup { path, group_id }).await {
                 Ok(()) => {
-                    on_moved.run(());
-                    on_close.run(());
+                    on_moved.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => error.set(Some(e.message)),
             }
@@ -951,8 +957,8 @@ pub(crate) fn ScanFolderWizard(
                             )],
                         )),
                     );
-                    on_added.run(count);
-                    on_close.run(());
+                    on_added.try_run(count);
+                    on_close.try_run(());
                 }
                 Err(e) => {
                     error.try_set(Some(e.message));
@@ -1220,7 +1226,6 @@ pub fn Projects() -> impl IntoView {
     let fetch_done = RwSignal::new(0usize);
     let fetch_ok = RwSignal::new(0usize);
     let fetch_errors = RwSignal::new(Vec::<(String, String)>::new());
-    let fetch_guard = RwSignal::new(false);
 
     let groups_dto = move || groups.data.get().unwrap_or_default();
     let reload = Callback::new(move |()| {
@@ -1282,61 +1287,55 @@ pub fn Projects() -> impl IntoView {
         fetch_finished.set(false);
         fetch_total.set(total);
         fetch_done.set(0);
-        fetch_ok.set(0);
-        fetch_errors.set(Vec::new());
-        fetch_guard.set(false);
-        let next = RwSignal::new(0usize);
+        // A6 (#412): el progreso no vive en señales del componente; si la pantalla se desmonta,
+        // las tareas siguen y el resumen se avisa igual.
+        let run = Rc::new(RefCell::new(FetchAllRun::new(total)));
         for _ in 0..4.min(total) {
             let paths = paths.clone();
+            let run = Rc::clone(&run);
             spawn(async move {
                 loop {
-                    let index = next.get_untracked();
-                    if index >= paths.len() {
+                    let Some(index) = run.borrow_mut().take_next() else {
                         break;
-                    }
-                    next.set(index + 1);
+                    };
                     let path = paths[index].clone();
-                    match call(Fetch {
+                    let result = call(Fetch {
                         repo: path.clone(),
                         unattended: false,
                     })
-                    .await
-                    {
-                        Ok(()) => fetch_ok.update(|n| *n += 1),
-                        Err(e) => {
-                            fetch_errors
-                                .update(|v| v.push((basename(&path).to_string(), e.message)));
-                        }
-                    }
-                    fetch_done.update(|n| *n += 1);
+                    .await;
+                    let done = run
+                        .borrow_mut()
+                        .record(basename(&path), result.map_err(|e| e.message));
+                    fetch_done.try_set(done);
                 }
-                let complete = fetch_done.get_untracked() >= paths.len();
-                if complete && !fetch_guard.get_untracked() {
-                    fetch_guard.set(true);
-                    fetching.set(false);
-                    fetch_finished.set(true);
-                    store.refresh_project_snapshots();
-                    let errors = fetch_errors.get_untracked();
-                    if errors.is_empty() {
-                        store.success(
-                            t("projects.fetch_all_done"),
-                            Some(tp(
-                                "projects.fetch_repo_one",
-                                "projects.fetch_repo_many",
-                                fetch_ok.get_untracked(),
-                            )),
-                        );
-                    } else {
-                        store.toast(
-                            ToastKind::Error,
-                            tp(
-                                "projects.fetch_partial_title_one",
-                                "projects.fetch_partial_title_many",
-                                errors.len(),
-                            ),
-                            Some(t("projects.fetch_errors_hint")),
-                        );
-                    }
+                let Some(summary) = run.borrow_mut().summary() else {
+                    return;
+                };
+                fetch_ok.try_set(summary.ok);
+                fetch_errors.try_set(summary.errors.clone());
+                fetching.try_set(false);
+                fetch_finished.try_set(true);
+                store.refresh_project_snapshots();
+                if summary.errors.is_empty() {
+                    store.success(
+                        t("projects.fetch_all_done"),
+                        Some(tp(
+                            "projects.fetch_repo_one",
+                            "projects.fetch_repo_many",
+                            summary.ok,
+                        )),
+                    );
+                } else {
+                    store.toast(
+                        ToastKind::Error,
+                        tp(
+                            "projects.fetch_partial_title_one",
+                            "projects.fetch_partial_title_many",
+                            summary.errors.len(),
+                        ),
+                        Some(t("projects.fetch_errors_hint")),
+                    );
                 }
             });
         }

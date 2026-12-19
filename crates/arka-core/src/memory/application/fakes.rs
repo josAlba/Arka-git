@@ -6,14 +6,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use arka_contract::{ContextBundleDto, MemoryDoctorDto, SymbolEvolutionDto};
 use arka_contract::{
-    ContextEnrichmentDto, DecisionEvidenceDto, McpClientConfigDto, McpStatusDto,
-    MemoryDeletePreviewDto, MemorySearchDto, MemoryStatusDto, SymbolEvolutionStepDto,
+    McpClientConfigDto, McpStatusDto, MemoryDeletePreviewDto, MemorySearchDto, MemoryStatusDto,
 };
 use async_trait::async_trait;
 
 use super::ports::{
-    BackgroundIndexer, ContextEnricher, ContextFacade, HistorySource, McpControl, MemoryStore,
-    RepoSource, SearchPage, SourceFile,
+    BackgroundIndexer, ContextFacade, McpControl, MemoryStore, RepoSource, SearchPage, SourceFile,
 };
 use crate::memory::domain::types::{
     DeleteInfo, IndexMeta, JobProgress, Node, Snapshot, StoreDiagnostics, SymbolHit,
@@ -25,6 +23,8 @@ pub struct InMemoryMemoryStore {
     pub snapshots: Mutex<HashMap<String, Snapshot>>,
     pub metas: Mutex<HashMap<String, IndexMeta>>,
     pub jobs: Mutex<HashMap<String, JobProgress>>,
+    /// Veces que se cargó un snapshot completo (lo caro del índice).
+    pub snapshot_loads: AtomicUsize,
 }
 
 impl InMemoryMemoryStore {
@@ -48,6 +48,7 @@ impl InMemoryMemoryStore {
             snapshots: Mutex::new(snapshots),
             metas: Mutex::new(metas),
             jobs: Mutex::new(HashMap::new()),
+            snapshot_loads: AtomicUsize::new(0),
         }
     }
 }
@@ -75,6 +76,7 @@ impl MemoryStore for InMemoryMemoryStore {
         Ok(())
     }
     async fn load_snapshot(&self, repo: &str, rev: Option<&str>) -> AppResult<Option<Snapshot>> {
+        self.snapshot_loads.fetch_add(1, Ordering::SeqCst);
         Ok(self
             .snapshots
             .lock()
@@ -169,6 +171,8 @@ pub struct InMemorySource {
     pub dirty_checks: AtomicUsize,
     /// Rutas cambiadas que devuelve `changed_paths` (mutable entre llamadas).
     pub changed: Mutex<Vec<String>>,
+    /// Ediciones sin commitear: sustituyen el contenido de `files` al leer.
+    pub edits: Mutex<HashMap<String, String>>,
 }
 
 #[async_trait]
@@ -197,6 +201,9 @@ impl RepoSource for InMemorySource {
             .collect())
     }
     async fn read_text(&self, _repo: &str, path: &str) -> AppResult<String> {
+        if let Some(edited) = self.edits.lock().ok().and_then(|e| e.get(path).cloned()) {
+            return Ok(edited);
+        }
         self.files
             .get(path)
             .cloned()
@@ -207,43 +214,7 @@ impl RepoSource for InMemorySource {
     }
 }
 
-#[derive(Default)]
-pub struct NullHistory;
-
-#[async_trait]
-impl HistorySource for NullHistory {
-    async fn symbol_steps(
-        &self,
-        _repo: &str,
-        _path: &str,
-        _symbol: &str,
-        _limit: u32,
-    ) -> AppResult<Vec<SymbolEvolutionStepDto>> {
-        Ok(Vec::new())
-    }
-    async fn decision_evidence(
-        &self,
-        _repo: &str,
-        _topic: &str,
-    ) -> AppResult<Vec<DecisionEvidenceDto>> {
-        Ok(Vec::new())
-    }
-}
-
-#[derive(Default)]
-pub struct NullEnricher;
-
-#[async_trait]
-impl ContextEnricher for NullEnricher {
-    async fn enrich(
-        &self,
-        _repo: &str,
-        _task: &str,
-        _limit: usize,
-    ) -> AppResult<Vec<ContextEnrichmentDto>> {
-        Ok(Vec::new())
-    }
-}
+pub use super::null::{NullEnricher, NullHistory};
 
 #[derive(Default)]
 pub struct ManualIndexer {
@@ -512,7 +483,7 @@ impl CommitInsightStore for InMemoryInsightStore {
 pub struct FakeInsightModel {
     pub configured: bool,
     pub reply: String,
-    pub prompts: Mutex<Vec<crate::assistant::domain::Prompt>>,
+    pub prompts: Mutex<Vec<crate::shared::ai::Prompt>>,
 }
 
 impl FakeInsightModel {
@@ -536,7 +507,7 @@ impl InsightModel for FakeInsightModel {
     }
     async fn complete(
         &self,
-        prompt: crate::assistant::domain::Prompt,
+        prompt: crate::shared::ai::Prompt,
         _ctx: &Ctx,
     ) -> AppResult<(String, String)> {
         self.prompts.lock().unwrap().push(prompt);
@@ -563,5 +534,235 @@ impl BackgroundCommitReviewer for ManualReviewer {
     }
     fn progress(&self, repo: &str) -> Option<ReviewProgress> {
         self.progress.lock().unwrap().get(repo).cloned()
+    }
+}
+
+// ───────────────────────────── F-21.34 ─────────────────────────────
+
+use super::ports::{KnowledgeSink, NoteOutbox, OutboxCounts, OutboxEntry, SinkStatus};
+use crate::memory::domain::external_note::ExternalNote;
+
+/// Fila de la bandeja en memoria.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutboxRow {
+    pub note: ExternalNote,
+    /// `pending`, `published` o `failed`.
+    pub status: String,
+    pub attempts: u32,
+    pub next_at: i64,
+    pub error: Option<String>,
+}
+
+/// Bandeja de salida en memoria.
+#[derive(Default)]
+pub struct InMemoryOutbox {
+    pub enabled: Mutex<HashMap<(String, String), bool>>,
+    /// Por (repo, destino), en orden de llegada.
+    pub rows: Mutex<HashMap<(String, String), Vec<OutboxRow>>>,
+}
+
+impl InMemoryOutbox {
+    pub fn rows_of(&self, repo: &str, target: &str) -> Vec<OutboxRow> {
+        self.rows
+            .lock()
+            .unwrap()
+            .get(&(repo.to_string(), target.to_string()))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn with_row(&self, repo: &str, target: &str, sha: &str, f: impl FnOnce(&mut OutboxRow)) {
+        if let Some(row) = self
+            .rows
+            .lock()
+            .unwrap()
+            .get_mut(&(repo.to_string(), target.to_string()))
+            .and_then(|rows| rows.iter_mut().find(|r| r.note.sha == sha))
+        {
+            f(row);
+        }
+    }
+}
+
+#[async_trait]
+impl NoteOutbox for InMemoryOutbox {
+    async fn publish_enabled(&self, repo: &str, target: &str) -> AppResult<bool> {
+        Ok(*self
+            .enabled
+            .lock()
+            .unwrap()
+            .get(&(repo.to_string(), target.to_string()))
+            .unwrap_or(&false))
+    }
+    async fn set_publish_enabled(&self, repo: &str, target: &str, enabled: bool) -> AppResult<()> {
+        self.enabled
+            .lock()
+            .unwrap()
+            .insert((repo.to_string(), target.to_string()), enabled);
+        Ok(())
+    }
+    async fn enqueue(
+        &self,
+        repo: &str,
+        target: &str,
+        note: &ExternalNote,
+        now: i64,
+    ) -> AppResult<()> {
+        let mut rows = self.rows.lock().unwrap();
+        let list = rows
+            .entry((repo.to_string(), target.to_string()))
+            .or_default();
+        list.retain(|r| r.note.sha != note.sha);
+        list.push(OutboxRow {
+            note: note.clone(),
+            status: "pending".into(),
+            attempts: 0,
+            next_at: now,
+            error: None,
+        });
+        Ok(())
+    }
+    async fn due(
+        &self,
+        repo: &str,
+        target: &str,
+        now: i64,
+        limit: u32,
+    ) -> AppResult<Vec<OutboxEntry>> {
+        Ok(self
+            .rows_of(repo, target)
+            .into_iter()
+            .filter(|r| r.status == "pending" && r.next_at <= now)
+            .take(limit as usize)
+            .map(|r| OutboxEntry {
+                note: r.note,
+                attempts: r.attempts,
+            })
+            .collect())
+    }
+    async fn mark_published(
+        &self,
+        repo: &str,
+        target: &str,
+        sha: &str,
+        _now: i64,
+    ) -> AppResult<()> {
+        self.with_row(repo, target, sha, |r| {
+            r.status = "published".into();
+            r.error = None;
+        });
+        Ok(())
+    }
+    async fn mark_failed(
+        &self,
+        repo: &str,
+        target: &str,
+        sha: &str,
+        attempts: u32,
+        next_at: Option<i64>,
+        error: &str,
+    ) -> AppResult<()> {
+        self.with_row(repo, target, sha, |r| {
+            r.attempts = attempts;
+            r.error = Some(error.into());
+            match next_at {
+                Some(at) => r.next_at = at,
+                None => r.status = "failed".into(),
+            }
+        });
+        Ok(())
+    }
+    async fn retry_failed(&self, repo: &str, target: &str, now: i64) -> AppResult<u32> {
+        let mut count = 0;
+        if let Some(rows) = self
+            .rows
+            .lock()
+            .unwrap()
+            .get_mut(&(repo.to_string(), target.to_string()))
+        {
+            for r in rows.iter_mut().filter(|r| r.status == "failed") {
+                r.status = "pending".into();
+                r.attempts = 0;
+                r.next_at = now;
+                count += 1;
+            }
+        }
+        Ok(count)
+    }
+    async fn counts(&self, repo: &str, target: &str) -> AppResult<OutboxCounts> {
+        let rows = self.rows_of(repo, target);
+        let count = |s: &str| rows.iter().filter(|r| r.status == s).count() as u32;
+        Ok(OutboxCounts {
+            pending: count("pending"),
+            published: count("published"),
+            failed: count("failed"),
+        })
+    }
+    async fn known(
+        &self,
+        repo: &str,
+        target: &str,
+    ) -> AppResult<std::collections::BTreeSet<String>> {
+        Ok(self
+            .rows_of(repo, target)
+            .into_iter()
+            .map(|r| r.note.sha)
+            .collect())
+    }
+    async fn last_error(&self, repo: &str, target: &str) -> AppResult<Option<String>> {
+        Ok(self
+            .rows_of(repo, target)
+            .into_iter()
+            .filter(|r| r.status != "published")
+            .filter_map(|r| r.error)
+            .next_back())
+    }
+}
+
+/// Destino falso: estado configurable y registro de lo publicado.
+pub struct FakeSink {
+    pub status: Mutex<SinkStatus>,
+    pub published: Mutex<Vec<(String, ExternalNote)>>,
+    /// Si es `Some`, cada publicación falla con este mensaje.
+    pub fail_with: Mutex<Option<String>>,
+}
+
+impl FakeSink {
+    pub fn available() -> Self {
+        Self {
+            status: Mutex::new(SinkStatus::Available {
+                host: Some("127.0.0.1:7437".into()),
+            }),
+            published: Mutex::new(Vec::new()),
+            fail_with: Mutex::new(None),
+        }
+    }
+    pub fn not_detected() -> Self {
+        let sink = Self::available();
+        *sink.status.lock().unwrap() = SinkStatus::NotDetected;
+        sink
+    }
+    pub fn set_status(&self, status: SinkStatus) {
+        *self.status.lock().unwrap() = status;
+    }
+    pub fn fail(&self, message: Option<&str>) {
+        *self.fail_with.lock().unwrap() = message.map(str::to_string);
+    }
+}
+
+#[async_trait]
+impl KnowledgeSink for FakeSink {
+    async fn status(&self) -> SinkStatus {
+        self.status.lock().unwrap().clone()
+    }
+    async fn publish(&self, repo: &str, note: &ExternalNote) -> AppResult<()> {
+        if let Some(message) = self.fail_with.lock().unwrap().clone() {
+            return Err(DomainError::new("memory.engram.publish", message));
+        }
+        self.published
+            .lock()
+            .unwrap()
+            .push((repo.to_string(), note.clone()));
+        Ok(())
     }
 }

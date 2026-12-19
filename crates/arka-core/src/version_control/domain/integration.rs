@@ -277,11 +277,19 @@ pub struct MergeTreePreview {
 }
 
 impl MergeTreePreview {
-    /// La primera línea es el árbol resultante; las siguientes, rutas en conflicto.
+    /// El primer registro es el árbol resultante; los siguientes, rutas en conflicto.
     /// Con `--no-messages` git no imprime nada más. Se deduplican conservando el orden.
+    ///
+    /// Con `-z` (#415) los registros terminan en `NUL` y las rutas llegan tal cual (espacios,
+    /// comillas, tildes o saltos de línea); sin `-z`, una por línea.
     pub fn parse(output: &str) -> Self {
+        let records: Vec<&str> = if output.contains('\0') {
+            output.split('\0').collect()
+        } else {
+            output.lines().map(str::trim).collect()
+        };
         let mut conflicted_files: Vec<String> = Vec::new();
-        for path in output.lines().skip(1).map(str::trim) {
+        for path in records.into_iter().skip(1) {
             if path.is_empty() || conflicted_files.iter().any(|p| p == path) {
                 continue;
             }
@@ -415,5 +423,25 @@ mod tests {
                 .is_empty()
         );
         assert!(MergeTreePreview::parse("").conflicted_files.is_empty());
+    }
+
+    /// #415 (auditoría, hallazgo 4): `merge-tree -z` con rutas raras, sin recortes ni comillas.
+    #[test]
+    fn audit_415_parsea_merge_tree_con_z() {
+        let output = "2a1675367548fe49ffde80d55e0a18dd4a065be3\0 lead.txt \0comillas \"x\".rs\0tildes ñ.md\0salto\nlinea.rs\0 lead.txt \0";
+        assert_eq!(
+            MergeTreePreview::parse(output).conflicted_files,
+            [
+                " lead.txt ",
+                "comillas \"x\".rs",
+                "tildes ñ.md",
+                "salto\nlinea.rs"
+            ]
+        );
+        assert!(
+            MergeTreePreview::parse("4b25785\0")
+                .conflicted_files
+                .is_empty()
+        );
     }
 }

@@ -196,7 +196,7 @@ pub fn CloneWizard(
             if let Ok(v) = call(ValidateCloneUrl { url: u }).await {
                 if v.valid
                     && let Some(name) = &v.suggested_name
-                    && dir.get_untracked().is_empty()
+                    && dir.try_with_untracked(String::is_empty) == Some(true)
                 {
                     dir.set(name.clone());
                 }
@@ -251,7 +251,7 @@ pub fn CloneWizard(
                     store.success(t("wizard.clone_done"), Some(r.path.clone()));
                     crate::notify::notify(store, t("wizard.clone_done"), r.path.clone());
                     store.open_repo(&r.path);
-                    on_close.run(());
+                    on_close.try_run(());
                 }
                 Err(e) => {
                     status.try_set(Status::Error);

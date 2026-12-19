@@ -5,7 +5,7 @@ use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 use arka_core::audit::domain::AuditOrigin;
-use arka_core::github::application::GitHubGateway;
+use arka_core::github::application::{GitHubReader, GitHubWriter};
 use arka_core::github::domain::{
     CreateRepositoryOptions, CreatedItem, CreatedRepository, ForgeStatus, Issue, IssueDetail,
     IssueDraft, Notification, PullRequest, PullRequestDetail, PullRequestDraft, RemoteRepository,
@@ -141,8 +141,8 @@ impl GhCli {
                 cwd: cwd.map(str::to_string),
                 code: out.code,
                 duration: started.elapsed(),
-                stdout: out.stdout.clone(),
-                stderr: out.stderr.clone(),
+                stdout: crate::audit::audit_excerpt(&out.stdout),
+                stderr: crate::audit::audit_excerpt(&out.stderr),
             });
         }
         out
@@ -476,7 +476,7 @@ pub fn map_gh_error(stderr: &str, code: i32) -> DomainError {
 }
 
 #[async_trait]
-impl GitHubGateway for GhCli {
+impl GitHubReader for GhCli {
     async fn status(&self) -> AppResult<ForgeStatus> {
         let version_out = self
             .run(None, args(&["--version"]), None, LOCAL_TIMEOUT)
@@ -546,6 +546,99 @@ impl GitHubGateway for GhCli {
         parser::parse_pull_request_detail(&out)
     }
 
+    async fn list_issues(&self, repo: &str) -> AppResult<Vec<Issue>> {
+        let out = self
+            .exec(
+                Some(repo),
+                args(&[
+                    "issue",
+                    "list",
+                    "--state",
+                    "open",
+                    "--limit",
+                    "50",
+                    "--json",
+                    "number,title,author,labels,assignees,url,updatedAt",
+                ]),
+                None,
+                None,
+            )
+            .await?;
+        parser::parse_issues(&out)
+    }
+
+    async fn issue(&self, repo: &str, number: u32) -> AppResult<IssueDetail> {
+        let number = number.to_string();
+        let out = self
+            .exec(
+                Some(repo),
+                args(&[
+                    "issue",
+                    "view",
+                    &number,
+                    "--json",
+                    "number,title,author,labels,assignees,url,updatedAt,body",
+                ]),
+                None,
+                None,
+            )
+            .await?;
+        parser::parse_issue_detail(&out)
+    }
+
+    async fn list_own_repositories(
+        &self,
+        owner: Option<&str>,
+        limit: u32,
+    ) -> AppResult<Vec<RemoteRepository>> {
+        let limit = limit.clamp(1, 100).to_string();
+        let mut command = args(&["repo", "list"]);
+        if let Some(owner) = owner.map(str::trim).filter(|o| !o.is_empty()) {
+            command.push(owner.to_string());
+        }
+        command.extend(args(&[
+            "--limit",
+            &limit,
+            "--json",
+            "name,nameWithOwner,owner,description,url,sshUrl,isPrivate,updatedAt,primaryLanguage",
+        ]));
+        let out = self.exec(None, command, None, None).await?;
+        parser::parse_repositories(&out)
+    }
+
+    async fn list_owners(&self) -> AppResult<Vec<String>> {
+        let user = self.current_login().await?;
+        // Las organizaciones son best-effort: un token sin `read:org` no debe romper «Mis repos».
+        let orgs = self
+            .exec(
+                None,
+                args(&["api", "user/orgs", "--jq", ".[].login"]),
+                None,
+                None,
+            )
+            .await
+            .unwrap_or_default();
+        let mut owners = vec![user];
+        for owner in parser::parse_owners(&orgs) {
+            if !owners.iter().any(|o| o.eq_ignore_ascii_case(&owner)) {
+                owners.push(owner);
+            }
+        }
+        Ok(owners)
+    }
+
+    async fn list_notifications(&self, all: bool) -> AppResult<Vec<Notification>> {
+        // `gh api` acepta la query dentro del endpoint; así no dependemos de `-f`.
+        let endpoint = format!("notifications?all={all}&per_page=50");
+        let out = self
+            .exec(None, args(&["api", &endpoint]), None, None)
+            .await?;
+        parser::parse_notifications(&out)
+    }
+}
+
+#[async_trait]
+impl GitHubWriter for GhCli {
     async fn create_pull_request(
         &self,
         repo: &str,
@@ -585,46 +678,6 @@ impl GitHubGateway for GhCli {
         self.exec(Some(repo), args(&["pr", "checkout", &number]), None, None)
             .await
             .map(|_| ())
-    }
-
-    async fn list_issues(&self, repo: &str) -> AppResult<Vec<Issue>> {
-        let out = self
-            .exec(
-                Some(repo),
-                args(&[
-                    "issue",
-                    "list",
-                    "--state",
-                    "open",
-                    "--limit",
-                    "50",
-                    "--json",
-                    "number,title,author,labels,assignees,url,updatedAt",
-                ]),
-                None,
-                None,
-            )
-            .await?;
-        parser::parse_issues(&out)
-    }
-
-    async fn issue(&self, repo: &str, number: u32) -> AppResult<IssueDetail> {
-        let number = number.to_string();
-        let out = self
-            .exec(
-                Some(repo),
-                args(&[
-                    "issue",
-                    "view",
-                    &number,
-                    "--json",
-                    "number,title,author,labels,assignees,url,updatedAt,body",
-                ]),
-                None,
-                None,
-            )
-            .await?;
-        parser::parse_issue_detail(&out)
     }
 
     async fn create_issue_branch(
@@ -683,47 +736,6 @@ impl GitHubGateway for GhCli {
         Ok(parser::parse_created(&out))
     }
 
-    async fn list_own_repositories(
-        &self,
-        owner: Option<&str>,
-        limit: u32,
-    ) -> AppResult<Vec<RemoteRepository>> {
-        let limit = limit.clamp(1, 100).to_string();
-        let mut command = args(&["repo", "list"]);
-        if let Some(owner) = owner.map(str::trim).filter(|o| !o.is_empty()) {
-            command.push(owner.to_string());
-        }
-        command.extend(args(&[
-            "--limit",
-            &limit,
-            "--json",
-            "name,nameWithOwner,owner,description,url,sshUrl,isPrivate,updatedAt,primaryLanguage",
-        ]));
-        let out = self.exec(None, command, None, None).await?;
-        parser::parse_repositories(&out)
-    }
-
-    async fn list_owners(&self) -> AppResult<Vec<String>> {
-        let user = self.current_login().await?;
-        // Las organizaciones son best-effort: un token sin `read:org` no debe romper «Mis repos».
-        let orgs = self
-            .exec(
-                None,
-                args(&["api", "user/orgs", "--jq", ".[].login"]),
-                None,
-                None,
-            )
-            .await
-            .unwrap_or_default();
-        let mut owners = vec![user];
-        for owner in parser::parse_owners(&orgs) {
-            if !owners.iter().any(|o| o.eq_ignore_ascii_case(&owner)) {
-                owners.push(owner);
-            }
-        }
-        Ok(owners)
-    }
-
     async fn create_repository(
         &self,
         options: &CreateRepositoryOptions,
@@ -759,15 +771,6 @@ impl GitHubGateway for GhCli {
             url: repository.url,
             pushed: local_path.is_some(),
         })
-    }
-
-    async fn list_notifications(&self, all: bool) -> AppResult<Vec<Notification>> {
-        // `gh api` acepta la query dentro del endpoint; así no dependemos de `-f`.
-        let endpoint = format!("notifications?all={all}&per_page=50");
-        let out = self
-            .exec(None, args(&["api", &endpoint]), None, None)
-            .await?;
-        parser::parse_notifications(&out)
     }
 
     async fn mark_notification_read(&self, id: &str) -> AppResult<()> {

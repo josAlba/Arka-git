@@ -97,8 +97,8 @@ pub fn BisectStartWizard(
             {
                 Ok(()) => {
                     store.success(t("bisect.started"), Some(t("bisect.started_hint")));
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("bisect.start_failed")),
             }
@@ -233,8 +233,8 @@ fn BisectAbortWizard(
             {
                 Ok(()) => {
                     store.success(t("bisect.aborted"), None);
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(&e, &t("bisect.reset_failed")),
             }

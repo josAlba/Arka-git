@@ -4,6 +4,7 @@
 //! desacoplado; nunca se abre el editor de git. El plan y el progreso se guardan en
 //! `.git/arka-rebase.json` para poder continuar, saltar o abortar tras un conflicto.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use arka_contract::{MergeCommitDto, RebaseActionDto, RebaseCommitDto, RepoOperation};
@@ -370,14 +371,100 @@ impl GitIntegration {
             state.index += 1;
             self.save_state(repo, &state).await?;
         }
-        self.git
-            .exec(repo, &git_args!["switch", "-C", state.branch.as_str()])
-            .await?;
+        self.move_branch(repo, &state).await?;
         self.clear_state(repo).await?;
         Ok(OperationOutcome::done(format!(
             "Rebase completado: «{}» reescrita con los commits elegidos.",
             state.branch
         )))
+    }
+
+    /// Lleva la rama del rebase al resultado (HEAD desacoplado) y la vuelve a activar.
+    ///
+    /// #415: compare-and-swap con la punta original; si la rama se movió durante el rebase
+    /// (otro worktree, un fetch con `--update-head-ok`, otra herramienta…) no se pisa: el
+    /// resultado queda en HEAD y se explica cómo recuperarlo.
+    async fn move_branch(&self, repo: &str, state: &RebaseState) -> AppResult<()> {
+        let Some(expected) = state.original_tip.as_deref() else {
+            return self
+                .git
+                .exec(repo, &git_args!["switch", "-C", state.branch.as_str()])
+                .await
+                .map(drop);
+        };
+        let new_tip = self
+            .git
+            .exec(repo, &git_args!["rev-parse", "--verify", "HEAD^{commit}"])
+            .await?
+            .trim()
+            .to_string();
+        let refname = format!("refs/heads/{}", state.branch);
+        let moved = self
+            .git
+            .exec(
+                repo,
+                &git_args![
+                    "update-ref",
+                    "-m",
+                    format!("rebase (Arka): {}", state.branch),
+                    refname,
+                    new_tip.as_str(),
+                    expected
+                ],
+            )
+            .await;
+        if moved.is_err() {
+            self.clear_state(repo).await?;
+            let short = &new_tip[..new_tip.len().min(12)];
+            return fail(
+                "rebase.branch-moved",
+                format!(
+                    "La rama «{}» cambió mientras se hacía el rebase y no se ha tocado. \
+                     El resultado está en HEAD (commit {short}, sin rama): créale una rama \
+                     para conservarlo o cambia a «{}» para descartarlo.",
+                    state.branch, state.branch
+                ),
+            );
+        }
+        self.git
+            .exec(repo, &git_args!["switch", state.branch.as_str()])
+            .await
+            .map(drop)
+    }
+
+    /// Mensajes completos de los commits del plan en una sola llamada a git (antes, un
+    /// `git show` por paso). `None` si la salida no casa con lo pedido.
+    async fn plan_messages(
+        &self,
+        repo: &str,
+        hashes: &[&str],
+    ) -> AppResult<Option<HashMap<String, String>>> {
+        if hashes.is_empty() {
+            return Ok(Some(HashMap::new()));
+        }
+        let mut args = git_args!["log", "--no-walk=unsorted", "--format=%H%x1f%B%x1e"];
+        for h in hashes {
+            args.push(safe_ref(h)?.to_string());
+        }
+        args.push("--".into());
+        let out = self.git.exec(repo, &args).await?;
+        let records: Vec<(&str, &str)> = out
+            .split('\x1e')
+            .map(|r| r.trim_start_matches('\n'))
+            .filter(|r| !r.is_empty())
+            .filter_map(|r| r.split_once('\x1f'))
+            .collect();
+        if records.len() != hashes.len() {
+            return Ok(None);
+        }
+        // `--no-walk=unsorted` respeta el orden de los argumentos (sin duplicados).
+        Ok(Some(
+            hashes
+                .iter()
+                .zip(records)
+                .map(|(h, (_, body))| (h.to_string(), body.trim_end().to_string()))
+                .collect(),
+        ))
     }
 
     /// Efecto posterior al cherry-pick de un paso (reword/squash/fixup).
@@ -393,9 +480,15 @@ impl GitIntegration {
         };
         let args = match step.action {
             RebaseActionDto::Pick | RebaseActionDto::Drop => return Ok(()),
+            // Mensaje nuevo: se ejecutan los hooks (`pre-commit`, `commit-msg`), como hace
+            // `git rebase -i` en reword/squash. Si fallan, el error se propaga y el paso se puede
+            // reintentar con «continuar».
             RebaseActionDto::Reword | RebaseActionDto::Squash => {
-                git_args!["commit", "--amend", "--no-verify", "-F", "-"]
+                git_args!["commit", "--amend", "-F", "-"]
             }
+            // Amend intermedio que conserva el mensaje ya validado: el secuenciador de git
+            // también lo hace sin hooks (`-n`), y ejecutarlos aquí bloquearía el rebase por un
+            // commit que no cambia de mensaje.
             RebaseActionDto::Fixup => {
                 git_args!["commit", "--amend", "--no-verify", "--no-edit"]
             }
@@ -463,6 +556,10 @@ struct RebaseState {
     branch: String,
     index: usize,
     steps: Vec<SavedStep>,
+    /// #415: punta de la rama al empezar. Al terminar, la rama solo se mueve si sigue ahí
+    /// (`update-ref` con valor esperado); `None` en estados guardados por versiones anteriores.
+    #[serde(default)]
+    original_tip: Option<String>,
 }
 
 fn parse_merge_commits(output: &str) -> Vec<MergeCommitDto> {
@@ -565,6 +662,7 @@ impl IntegrationGateway for GitIntegration {
                     "merge-tree",
                     "--write-tree",
                     "--name-only",
+                    "-z",
                     "--no-messages",
                     target,
                     source
@@ -575,7 +673,7 @@ impl IntegrationGateway for GitIntegration {
         let conflicted_files = if tree.code <= 1
             && tree
                 .stdout
-                .lines()
+                .split(['\0', '\n'])
                 .next()
                 .is_some_and(|l| l.len() >= 40 && l.chars().all(|c| c.is_ascii_hexdigit()))
         {
@@ -657,10 +755,32 @@ impl IntegrationGateway for GitIntegration {
                 "El rebase necesita una rama. Cambia a una rama antes de continuar.",
             )
         })?;
+        let original_tip = self
+            .git
+            .exec(
+                repo,
+                &git_args![
+                    "rev-parse",
+                    "--verify",
+                    format!("refs/heads/{branch}^{{commit}}")
+                ],
+            )
+            .await?
+            .trim()
+            .to_string();
+        let mut wanted: Vec<&str> = Vec::new();
+        for step in plan.steps().iter().filter(|s| !s.action.is_drop()) {
+            if !wanted.contains(&step.hash.as_str()) {
+                wanted.push(step.hash.as_str());
+            }
+        }
+        let messages = self.plan_messages(repo, &wanted).await?;
         let mut steps = Vec::with_capacity(plan.steps().len());
         for step in plan.steps() {
             let original = if step.action.is_drop() {
                 String::new()
+            } else if let Some(message) = messages.as_ref().and_then(|m| m.get(&step.hash)) {
+                message.clone()
             } else {
                 self.full_message(repo, &step.hash).await?
             };
@@ -676,6 +796,7 @@ impl IntegrationGateway for GitIntegration {
             branch,
             index: 0,
             steps,
+            original_tip: Some(original_tip),
         };
         self.save_state(repo, &state).await?;
         if let Err(e) = self
@@ -778,11 +899,7 @@ impl IntegrationGateway for GitIntegration {
                 let mut commit = opts.clone();
                 commit.input = Some(m.to_string());
                 self.git
-                    .exec_with(
-                        Some(repo),
-                        &git_args!["commit", "--no-verify", "-F", "-"],
-                        &commit,
-                    )
+                    .exec_with(Some(repo), &git_args!["commit", "-F", "-"], &commit)
                     .await?;
             }
         } else {
@@ -964,10 +1081,16 @@ mod tests {
                 message: None,
                 amend_message: Some("uno\n\ndos".into()),
             }],
+            original_tip: Some("abc".into()),
         };
         let raw = serde_json::to_string(&state).unwrap();
         let back: RebaseState = serde_json::from_str(&raw).unwrap();
         assert_eq!(back.branch, "feature/x");
         assert_eq!(back.steps[0].action, RebaseActionDto::Squash);
+        assert_eq!(back.original_tip.as_deref(), Some("abc"));
+        // Un estado guardado por una versión anterior (sin punta original) sigue leyéndose.
+        let old: RebaseState =
+            serde_json::from_str(r#"{"branch":"b","index":0,"steps":[]}"#).unwrap();
+        assert_eq!(old.original_tip, None);
     }
 }

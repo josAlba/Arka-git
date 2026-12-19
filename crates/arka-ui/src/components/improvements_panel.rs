@@ -163,7 +163,7 @@ pub fn ImprovementsDialog(
                 }
                 Err(e) if e.code == "ai.not-configured" => {
                     store.set_ai_wizard(true);
-                    on_close.run(());
+                    on_close.try_run(());
                 }
                 Err(e) => {
                     plan_error.try_set(Some(e.message));
@@ -202,7 +202,7 @@ pub fn ImprovementsDialog(
                 }
                 Err(e) if e.code == "ai.not-configured" => {
                     store.set_ai_wizard(true);
-                    on_close.run(());
+                    on_close.try_run(());
                 }
                 Err(e) => {
                     store.report(&e, &t("improve.failed"));
@@ -278,7 +278,9 @@ pub fn ImprovementsDialog(
                 Ok(()) => {
                     applied.update(|l| l.push(f.id.clone()));
                     store.success(t("improve.applied"), Some(location(&f)));
-                    store.refresh(&repo.get_value());
+                    if let Some(repo) = repo.try_get_value() {
+                        store.refresh(&repo);
+                    }
                     phase.try_set(Phase::Results);
                 }
                 Err(e) => store.report(&e, &t("improve.apply_failed")),
@@ -309,7 +311,7 @@ pub fn ImprovementsDialog(
                     drafted.update(|l| l.push(f.id.clone()));
                     store.success(t("improve.drafted"), Some(location(&f)));
                     if let Some(cb) = on_drafted {
-                        cb.run(());
+                        cb.try_run(());
                     }
                 }
                 Err(e) => store.report(&e, &t("review.draft_failed")),

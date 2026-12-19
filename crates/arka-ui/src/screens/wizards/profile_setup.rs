@@ -59,8 +59,8 @@ pub fn ProfileSetupWizard(
                         t("wizard.profile_created"),
                         Some(t("wizard.profile_created_hint")),
                     );
-                    on_saved.run(());
-                    on_close.run(());
+                    on_saved.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => {
                     error.set(Some(e.message));

@@ -358,7 +358,7 @@ pub fn ConflictEditor(
                         t("conflict.file_updated"),
                         Some(t("conflict.file_updated_hint")),
                     );
-                    on_changed.run(());
+                    on_changed.try_run(());
                 }
                 Err(e) => store.report(&e, &t("conflict.save_failed")),
             }
@@ -389,7 +389,7 @@ pub fn ConflictEditor(
             match call(MarkConflictResolved { repo, path }).await {
                 Ok(()) => {
                     store.success(t("conflict.resolved"), Some(t("conflict.resolved_hint")));
-                    on_changed.run(());
+                    on_changed.try_run(());
                 }
                 Err(e) => store.report(&e, &t("conflict.mark_failed")),
             }

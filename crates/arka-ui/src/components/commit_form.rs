@@ -203,15 +203,17 @@ pub fn CommitForm(
                     body.try_set(String::new());
                     amend.try_set(false);
                     skip_hooks.try_set(false);
-                    on_committed.run(());
+                    on_committed.try_run(());
                     // #362: mismas reglas que el botón «Publicar» de la barra.
                     if push {
                         store.send_repo_command(&tab, RepoCommand::Push);
                     }
                 }
-                Err(e) => {
-                    store.report_retry(&e, &t("changes.commit_failed"), retry_commit.get_value())
-                }
+                Err(e) => store.report_retry(
+                    &e,
+                    &t("changes.commit_failed"),
+                    retry_commit.try_get_value().flatten(),
+                ),
             }
             busy.try_set(false);
         });

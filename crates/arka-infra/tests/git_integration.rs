@@ -14,7 +14,7 @@ use arka_core::identity::application::ports::{GitIdentity, IdentityConfigGateway
 use arka_core::shared::Ctx;
 use arka_core::version_control::application::ports::{
     BranchGateway, CommitHistoryReader, PatchApplication, PatchGateway, RemoteGateway,
-    RepositoryMaintenance, WorkingTreeGateway, WorktreeGateway,
+    RepositoryMaintenanceReader, RepositoryMaintenanceWriter, WorkingTreeGateway, WorktreeGateway,
 };
 use arka_core::version_control::domain::{
     HunkSelection, PatchDirection, WorktreePathState, build_selection_patch, parse_file_diff,
@@ -702,6 +702,120 @@ async fn descartar_cambios_y_unstage() {
 
     let e = wt.discard(dir, &["../fuera".into()]).await.unwrap_err();
     assert_eq!(e.code, "vc.path-outside-repo");
+}
+
+/// Un worktree o repositorio anidado sin seguimiento no se borra (`git clean -f -d` lo salta):
+/// el resto se descarta y el error lo dice en vez de dar por hecho que todo se ha descartado.
+#[tokio::test]
+async fn descartar_no_finge_exito_con_repositorios_anidados() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, "f.txt", "1\n", "init").await;
+    sb.sh(dir, &["worktree", "add", "-q", "anidado", "-b", "otra"])
+        .await;
+    write(dir, "f.txt", "2\n");
+    write(dir, "nuevo.txt", "x\n");
+    let wt = GitWorkingTree::new(sb.git.clone());
+
+    let e = wt
+        .discard(
+            dir,
+            &["f.txt".into(), "nuevo.txt".into(), "anidado/".into()],
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, "vc.discard-nested-repo");
+    assert!(e.message.contains("anidado/"), "{}", e.message);
+
+    assert_eq!(
+        std::fs::read_to_string(sb.dir.join("f.txt")).unwrap(),
+        "1\n"
+    );
+    assert!(!sb.dir.join("nuevo.txt").exists());
+    assert!(
+        sb.dir.join("anidado").join(".git").exists(),
+        "el worktree sigue intacto"
+    );
+}
+
+/// A1 (#412): las rutas del usuario son literales, no pathspecs glob. Descartar `[x]` no toca `x`.
+#[tokio::test]
+async fn audit_a1_descartar_y_preparar_tratan_las_rutas_como_literales() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, "x", "x0\n", "init").await;
+    sb.commit_file(dir, "[x]", "c0\n", "corchetes").await;
+    write(dir, "x", "x1\n");
+    write(dir, "[x]", "c1\n");
+    write(dir, "y", "nuevo\n");
+    write(dir, "[y]", "nuevo\n");
+    let wt = GitWorkingTree::new(sb.git.clone());
+
+    wt.stage(dir, &["[x]".into()]).await.expect("stage");
+    let st = wt.status(dir).await.unwrap();
+    assert_eq!(
+        st.files.iter().find(|f| f.path == "x"),
+        Some(&change("x", FileState::Unmodified, FileState::Modified)),
+        "{:?}",
+        st.files
+    );
+    wt.unstage(dir, &["[x]".into()]).await.expect("unstage");
+    wt.stage(dir, &["x".into()]).await.expect("stage x");
+    wt.unstage(dir, &["[x]".into()]).await.expect("unstage [x]");
+    let st = wt.status(dir).await.unwrap();
+    assert_eq!(
+        st.files.iter().find(|f| f.path == "x"),
+        Some(&change("x", FileState::Modified, FileState::Unmodified)),
+        "unstage de [x] no debe sacar x del índice: {:?}",
+        st.files
+    );
+
+    wt.discard(dir, &["[x]".into(), "[y]".into()])
+        .await
+        .expect("discard");
+    assert_eq!(std::fs::read_to_string(sb.dir.join("[x]")).unwrap(), "c0\n");
+    assert_eq!(std::fs::read_to_string(sb.dir.join("x")).unwrap(), "x1\n");
+    assert!(!sb.dir.join("[y]").exists());
+    assert!(sb.dir.join("y").exists(), "descartar [y] no borra y");
+}
+
+/// A1 (#412): con nombres que contienen `*` (no válidos en Windows), descartar `*.log` sin
+/// seguimiento no borra `a.log` ni `b.log`, y revertir `t*` no revierte `t1`.
+#[cfg(unix)]
+#[tokio::test]
+async fn audit_a1_descartar_asterisco_no_borra_lo_que_coincide_con_el_patron() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    sb.commit_file(dir, "t*", "e0\n", "init").await;
+    sb.commit_file(dir, "t1", "u0\n", "t1").await;
+    write(dir, "t*", "e1\n");
+    write(dir, "t1", "u1\n");
+    write(dir, "*.log", "log\n");
+    write(dir, "a.log", "a\n");
+    write(dir, "b.log", "b\n");
+    let wt = GitWorkingTree::new(sb.git.clone());
+
+    wt.stage(dir, &["t*".into()]).await.expect("stage");
+    let st = wt.status(dir).await.unwrap();
+    assert_eq!(
+        st.files.iter().find(|f| f.path == "t1"),
+        Some(&change("t1", FileState::Unmodified, FileState::Modified)),
+        "{:?}",
+        st.files
+    );
+    wt.unstage(dir, &["t*".into()]).await.expect("unstage");
+
+    wt.discard(dir, &["*.log".into(), "t*".into()])
+        .await
+        .expect("discard");
+    assert!(!sb.dir.join("*.log").exists());
+    assert!(sb.dir.join("a.log").exists(), "a.log sigue");
+    assert!(sb.dir.join("b.log").exists(), "b.log sigue");
+    assert_eq!(std::fs::read_to_string(sb.dir.join("t*")).unwrap(), "e0\n");
+    assert_eq!(std::fs::read_to_string(sb.dir.join("t1")).unwrap(), "u1\n");
 }
 
 /// Construye y aplica un patch parcial contra el adaptador real de git.
@@ -2042,6 +2156,17 @@ async fn f_17_4_estado_y_ejecucion_del_mantenimiento() {
     assert!(status.supported, "git moderno soporta maintenance");
     assert!(!status.enabled, "el sandbox no registra el repo");
     assert!(status.tasks.is_empty(), "{status:?}");
+
+    // Con claves `maintenance.*` en la configuración, `git config --get-regexp` sale con 0.
+    sb.sh(repo, &["config", "maintenance.auto", "false"]).await;
+    sb.sh(repo, &["config", "maintenance.gc.schedule", "weekly"])
+        .await;
+    let configured = maintenance
+        .maintenance_status(repo)
+        .await
+        .expect("maintenance status con configuración");
+    assert!(!configured.enabled);
+    assert_eq!(configured.tasks.len(), 1, "{configured:?}");
 
     let progress = Arc::new(Mutex::new(Vec::<String>::new()));
     let p = progress.clone();

@@ -12,7 +12,7 @@ use arka_contract::{
 };
 use async_trait::async_trait;
 
-use super::ports::GitHubGateway;
+use super::ports::{GitHubReader, GitHubWriter};
 use crate::github::domain::{
     CreateRepositoryOptions, CreatedItem, CreatedRepository, ForgeStatus, Issue, IssueBranchDraft,
     IssueDetail, IssueDraft, Notification, PullRequest, PullRequestDetail, PullRequestDraft,
@@ -179,11 +179,11 @@ fn created(item: CreatedItem) -> GhCreatedDto {
 
 /// F-13.1: estado de `gh`.
 pub struct StatusQueryHandler {
-    gateway: Arc<dyn GitHubGateway>,
+    gateway: Arc<dyn GitHubReader>,
 }
 
 impl StatusQueryHandler {
-    pub fn new(gateway: Arc<dyn GitHubGateway>) -> Self {
+    pub fn new(gateway: Arc<dyn GitHubReader>) -> Self {
         Self { gateway }
     }
 }
@@ -197,11 +197,11 @@ impl Handler<GhStatus> for StatusQueryHandler {
 
 /// F-13.2: PRs abiertas.
 pub struct PullRequestsQueryHandler {
-    gateway: Arc<dyn GitHubGateway>,
+    gateway: Arc<dyn GitHubReader>,
 }
 
 impl PullRequestsQueryHandler {
-    pub fn new(gateway: Arc<dyn GitHubGateway>) -> Self {
+    pub fn new(gateway: Arc<dyn GitHubReader>) -> Self {
         Self { gateway }
     }
 }
@@ -222,11 +222,11 @@ impl Handler<GhPullRequests> for PullRequestsQueryHandler {
 
 /// F-13.2: detalle de una PR.
 pub struct PullRequestQueryHandler {
-    gateway: Arc<dyn GitHubGateway>,
+    gateway: Arc<dyn GitHubReader>,
 }
 
 impl PullRequestQueryHandler {
-    pub fn new(gateway: Arc<dyn GitHubGateway>) -> Self {
+    pub fn new(gateway: Arc<dyn GitHubReader>) -> Self {
         Self { gateway }
     }
 }
@@ -242,11 +242,11 @@ impl Handler<GhPullRequest> for PullRequestQueryHandler {
 
 /// F-13.5: issues abiertas.
 pub struct IssuesQueryHandler {
-    gateway: Arc<dyn GitHubGateway>,
+    gateway: Arc<dyn GitHubReader>,
 }
 
 impl IssuesQueryHandler {
-    pub fn new(gateway: Arc<dyn GitHubGateway>) -> Self {
+    pub fn new(gateway: Arc<dyn GitHubReader>) -> Self {
         Self { gateway }
     }
 }
@@ -267,11 +267,11 @@ impl Handler<GhIssues> for IssuesQueryHandler {
 
 /// F-13.5: detalle de una issue.
 pub struct IssueQueryHandler {
-    gateway: Arc<dyn GitHubGateway>,
+    gateway: Arc<dyn GitHubReader>,
 }
 
 impl IssueQueryHandler {
-    pub fn new(gateway: Arc<dyn GitHubGateway>) -> Self {
+    pub fn new(gateway: Arc<dyn GitHubReader>) -> Self {
         Self { gateway }
     }
 }
@@ -287,11 +287,11 @@ impl Handler<GhIssue> for IssueQueryHandler {
 
 /// F-13.6/F-01.4: repositorios para «Mis repos».
 pub struct RepositoriesQueryHandler {
-    gateway: Arc<dyn GitHubGateway>,
+    gateway: Arc<dyn GitHubReader>,
 }
 
 impl RepositoriesQueryHandler {
-    pub fn new(gateway: Arc<dyn GitHubGateway>) -> Self {
+    pub fn new(gateway: Arc<dyn GitHubReader>) -> Self {
         Self { gateway }
     }
 }
@@ -317,11 +317,11 @@ impl Handler<GhRepositories> for RepositoriesQueryHandler {
 
 /// F-13.6: propietarios disponibles (usuario y organizaciones).
 pub struct OwnersQueryHandler {
-    gateway: Arc<dyn GitHubGateway>,
+    gateway: Arc<dyn GitHubReader>,
 }
 
 impl OwnersQueryHandler {
-    pub fn new(gateway: Arc<dyn GitHubGateway>) -> Self {
+    pub fn new(gateway: Arc<dyn GitHubReader>) -> Self {
         Self { gateway }
     }
 }
@@ -335,11 +335,11 @@ impl Handler<GhOwners> for OwnersQueryHandler {
 
 /// F-13.1: centro de notificaciones (por defecto, hilos sin leer).
 pub struct NotificationsQueryHandler {
-    gateway: Arc<dyn GitHubGateway>,
+    gateway: Arc<dyn GitHubReader>,
 }
 
 impl NotificationsQueryHandler {
-    pub fn new(gateway: Arc<dyn GitHubGateway>) -> Self {
+    pub fn new(gateway: Arc<dyn GitHubReader>) -> Self {
         Self { gateway }
     }
 }
@@ -361,11 +361,11 @@ impl Handler<GhNotifications> for NotificationsQueryHandler {
 
 /// F-01.3/F-13.6: valida y crea el repositorio remoto.
 pub struct CreateRepositoryHandler {
-    gateway: Arc<dyn GitHubGateway>,
+    gateway: Arc<dyn GitHubWriter>,
 }
 
 impl CreateRepositoryHandler {
-    pub fn new(gateway: Arc<dyn GitHubGateway>) -> Self {
+    pub fn new(gateway: Arc<dyn GitHubWriter>) -> Self {
         Self { gateway }
     }
 }
@@ -392,11 +392,11 @@ impl Handler<GhCreateRepository> for CreateRepositoryHandler {
 
 /// F-13.3: valida el borrador y crea la PR.
 pub struct CreatePullRequestHandler {
-    gateway: Arc<dyn GitHubGateway>,
+    gateway: Arc<dyn GitHubWriter>,
 }
 
 impl CreatePullRequestHandler {
-    pub fn new(gateway: Arc<dyn GitHubGateway>) -> Self {
+    pub fn new(gateway: Arc<dyn GitHubWriter>) -> Self {
         Self { gateway }
     }
 }
@@ -422,11 +422,11 @@ impl Handler<GhCreatePullRequest> for CreatePullRequestHandler {
 
 /// F-13.4: checkout de la PR.
 pub struct CheckoutPullRequestHandler {
-    gateway: Arc<dyn GitHubGateway>,
+    gateway: Arc<dyn GitHubWriter>,
 }
 
 impl CheckoutPullRequestHandler {
-    pub fn new(gateway: Arc<dyn GitHubGateway>) -> Self {
+    pub fn new(gateway: Arc<dyn GitHubWriter>) -> Self {
         Self { gateway }
     }
 }
@@ -442,11 +442,11 @@ impl Handler<GhCheckoutPullRequest> for CheckoutPullRequestHandler {
 
 /// F-13.5: validación y creación de issues.
 pub struct CreateIssueHandler {
-    gateway: Arc<dyn GitHubGateway>,
+    gateway: Arc<dyn GitHubWriter>,
 }
 
 impl CreateIssueHandler {
-    pub fn new(gateway: Arc<dyn GitHubGateway>) -> Self {
+    pub fn new(gateway: Arc<dyn GitHubWriter>) -> Self {
         Self { gateway }
     }
 }
@@ -462,11 +462,11 @@ impl Handler<GhCreateIssue> for CreateIssueHandler {
 
 /// F-13.5: valida y crea la rama local desde una issue.
 pub struct CreateIssueBranchHandler {
-    gateway: Arc<dyn GitHubGateway>,
+    gateway: Arc<dyn GitHubWriter>,
 }
 
 impl CreateIssueBranchHandler {
-    pub fn new(gateway: Arc<dyn GitHubGateway>) -> Self {
+    pub fn new(gateway: Arc<dyn GitHubWriter>) -> Self {
         Self { gateway }
     }
 }
@@ -484,11 +484,11 @@ impl Handler<GhCreateIssueBranch> for CreateIssueBranchHandler {
 
 /// F-13.1: marca un hilo como leído.
 pub struct MarkNotificationReadHandler {
-    gateway: Arc<dyn GitHubGateway>,
+    gateway: Arc<dyn GitHubWriter>,
 }
 
 impl MarkNotificationReadHandler {
-    pub fn new(gateway: Arc<dyn GitHubGateway>) -> Self {
+    pub fn new(gateway: Arc<dyn GitHubWriter>) -> Self {
         Self { gateway }
     }
 }
@@ -503,11 +503,11 @@ impl Handler<GhMarkNotificationRead> for MarkNotificationReadHandler {
 
 /// F-13.1: marca todas las notificaciones como leídas.
 pub struct MarkAllNotificationsReadHandler {
-    gateway: Arc<dyn GitHubGateway>,
+    gateway: Arc<dyn GitHubWriter>,
 }
 
 impl MarkAllNotificationsReadHandler {
-    pub fn new(gateway: Arc<dyn GitHubGateway>) -> Self {
+    pub fn new(gateway: Arc<dyn GitHubWriter>) -> Self {
         Self { gateway }
     }
 }
@@ -932,6 +932,42 @@ mod tests {
                 .unwrap()
                 .iter()
                 .all(|n| !n.unread)
+        );
+    }
+
+    /// Auditoría #417 (ISP): las queries de GitHub se construyen con el puerto de solo lectura;
+    /// no pueden crear PRs, issues ni repositorios ni marcar notificaciones.
+    #[test]
+    fn audit_isp_las_queries_de_github_solo_reciben_el_lector() {
+        let reader: Arc<dyn GitHubReader> = Arc::new(FakeGitHub::ready());
+        assert!(run(&StatusQueryHandler::new(reader.clone()), GhStatus).is_ok());
+        let repo = || "/r".to_string();
+        assert!(
+            run(
+                &PullRequestsQueryHandler::new(reader.clone()),
+                GhPullRequests { repo: repo() },
+            )
+            .is_ok()
+        );
+        assert!(
+            run(
+                &IssuesQueryHandler::new(reader.clone()),
+                GhIssues { repo: repo() },
+            )
+            .is_ok()
+        );
+        assert!(run(&OwnersQueryHandler::new(reader.clone()), GhOwners).is_ok());
+        assert!(
+            run(
+                &NotificationsQueryHandler::new(reader.clone()),
+                GhNotifications { all: false },
+            )
+            .is_ok()
+        );
+        let _ = (
+            PullRequestQueryHandler::new(reader.clone()),
+            IssueQueryHandler::new(reader.clone()),
+            RepositoriesQueryHandler::new(reader),
         );
     }
 

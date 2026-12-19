@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use arka_core::assistant::application::ports::{CommitContext, RepoTextSource};
-use arka_core::github::application::GitHubGateway;
+use arka_core::github::application::GitHubReader;
 use arka_core::github::domain::PullRequestDetail;
 use arka_core::shared::{AppResult, DomainError};
 use async_trait::async_trait;
@@ -16,11 +16,11 @@ use crate::git::GitRepoTextSource;
 #[derive(Clone)]
 pub struct ChatRepoTextSource {
     git: GitRepoTextSource,
-    github: Arc<dyn GitHubGateway>,
+    github: Arc<dyn GitHubReader>,
 }
 
 impl ChatRepoTextSource {
-    pub fn new(git: GitRepoTextSource, github: Arc<dyn GitHubGateway>) -> Self {
+    pub fn new(git: GitRepoTextSource, github: Arc<dyn GitHubReader>) -> Self {
         Self { git, github }
     }
 

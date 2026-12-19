@@ -59,27 +59,44 @@ pub fn effective_budget(request: &ContextRequest) -> u64 {
 /// El perfil de cliente solo cambia el presupuesto; si el presupuesto coincide, la caché se reutiliza.
 /// HEAD, `dirty` y las rutas cambiadas afectan a la selección y a los extractos, así que la invalidan.
 pub fn cache_key(input: &ContextInput) -> String {
-    let mut changed: Vec<&str> = input
+    let changed = input
         .snapshot
         .nodes
         .iter()
         .filter(|n| n.attrs.get("changed").is_some_and(|v| v == "true"))
         .map(|n| n.path.as_str())
-        .chain(input.changed_paths.iter().map(String::as_str))
-        .collect();
+        .chain(input.changed_paths.iter().map(String::as_str));
+    request_cache_key(
+        &input.snapshot.rev,
+        &input.request,
+        input.dirty,
+        input.head_rev.as_deref(),
+        changed,
+    )
+}
+
+/// Clave de caché a partir de la revisión indexada, sin necesidad de cargar el snapshot.
+pub fn request_cache_key<'a>(
+    indexed_rev: &str,
+    request: &ContextRequest,
+    dirty: bool,
+    head_rev: Option<&str>,
+    changed_paths: impl Iterator<Item = &'a str>,
+) -> String {
+    let mut changed: Vec<&str> = changed_paths.collect();
     changed.sort_unstable();
     changed.dedup();
     format!(
         "{}|{}|{}|{:?}|{:?}|{}|{}|{}|{}|{}",
-        input.snapshot.rev,
-        input.request.repo,
-        effective_budget(&input.request),
-        input.request.intent,
-        input.request.scope,
-        input.request.task.trim(),
-        input.request.symbol.as_deref().unwrap_or(""),
-        input.dirty as u8,
-        input.head_rev.as_deref().unwrap_or(""),
+        indexed_rev,
+        request.repo,
+        effective_budget(request),
+        request.intent,
+        request.scope,
+        request.task.trim(),
+        request.symbol.as_deref().unwrap_or(""),
+        dirty as u8,
+        head_rev.unwrap_or(""),
         changed.join(",")
     )
 }

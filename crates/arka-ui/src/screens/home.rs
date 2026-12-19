@@ -311,6 +311,7 @@ fn RepoRow(repo: RecentRepositoryDto, index: usize, data: HomeData) -> impl Into
         }
         busy.set(Some(action));
         let target = path.get_value();
+        let rebase = data.pull_rebase.get_untracked();
         spawn(async move {
             let result = if action == "fetch" {
                 call(Fetch {
@@ -321,7 +322,7 @@ fn RepoRow(repo: RecentRepositoryDto, index: usize, data: HomeData) -> impl Into
             } else {
                 call(Pull {
                     repo: target.clone(),
-                    rebase: data.pull_rebase.get_untracked(),
+                    rebase,
                     ff_only: false,
                 })
                 .await
@@ -516,7 +517,9 @@ fn RepoRow(repo: RecentRepositoryDto, index: usize, data: HomeData) -> impl Into
                             menu_open.set(false);
                             let path = path.get_value();
                             spawn(async move {
-                                let _ = call(RemoveRecent { path }).await;
+                                if let Err(e) = call(RemoveRecent { path }).await {
+                                    store.report(&e, &t("projects.remove_failed"));
+                                }
                                 data.recents.reload();
                             });
                         }>

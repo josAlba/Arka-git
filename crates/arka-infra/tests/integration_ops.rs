@@ -449,6 +449,56 @@ async fn f_06_rebase_conflicto_continuar() {
     );
 }
 
+/// #415 (auditoría, hallazgo 7): si la rama se mueve mientras el rebase está parado en un
+/// conflicto, al continuar no se pisa (compare-and-swap con la punta original).
+#[tokio::test]
+async fn audit_415_el_rebase_no_pisa_una_rama_movida_durante_el_conflicto() {
+    let sb = Sandbox::new().await;
+    sb.commit_file("a.txt", "base", "base").await;
+    sb.sh(&["switch", "-q", "-c", "feature"]).await;
+    sb.commit_file("a.txt", "feature", "feature").await;
+    let hash = sb.sh(&["rev-parse", "HEAD"]).await.trim().to_string();
+    sb.sh(&["switch", "-q", "main"]).await;
+    sb.commit_file("a.txt", "main", "main").await;
+    sb.sh(&["switch", "-q", "feature"]).await;
+
+    let integration = sb.integration();
+    let plan = plan(&[(hash.as_str(), RebaseAction::Pick)]);
+    let out = integration
+        .rebase(sb.root(), "main", &plan, None, None)
+        .await
+        .expect("rebase");
+    assert!(out.in_progress);
+
+    // Otra herramienta mueve la rama mientras tanto.
+    let base = sb.sh(&["rev-parse", "main~1"]).await.trim().to_string();
+    sb.sh(&["update-ref", "refs/heads/feature", &base]).await;
+
+    write(sb.root(), "a.txt", "resuelto");
+    sb.sh(&["add", "a.txt"]).await;
+    let err = integration
+        .continue_operation(sb.root())
+        .await
+        .expect_err("la rama movida no se pisa");
+    assert_eq!(err.code, "rebase.branch-moved", "{}", err.message);
+    assert_eq!(
+        sb.sh(&["rev-parse", "feature"]).await.trim(),
+        base,
+        "la rama conserva el valor que le dio la otra herramienta"
+    );
+    // El resultado del rebase sigue accesible en HEAD.
+    assert_eq!(sb.subjects("main..HEAD").await, ["feature"]);
+    // El estado de Arka se limpió: no queda un rebase «colgado».
+    assert_eq!(
+        sb.working_tree()
+            .status(sb.root())
+            .await
+            .expect("status")
+            .operation,
+        None
+    );
+}
+
 #[tokio::test]
 async fn f_06_rebase_conflicto_abortar_y_saltar() {
     let sb = Sandbox::new().await;
@@ -642,4 +692,71 @@ async fn f_06_las_estrategias_y_tipos_serializan_para_la_ui() {
         serde_json::to_string(&RebaseActionDto::Squash).unwrap(),
         r#""squash""#
     );
+}
+
+/// Instala un hook `commit-msg` que rechaza cualquier mensaje.
+#[cfg(unix)]
+fn reject_commit_messages(sb: &Sandbox) {
+    use std::os::unix::fs::PermissionsExt;
+    let hook = sb.dir.join(".git/hooks/commit-msg");
+    std::fs::write(&hook, "#!/bin/sh\necho 'mensaje rechazado' >&2\nexit 1\n").expect("hook");
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+}
+
+/// Auditoría #413: el revert con mensaje propio respeta los hooks (sin `--no-verify` implícito).
+#[cfg(unix)]
+#[tokio::test]
+async fn audit_413_revert_con_mensaje_respeta_los_hooks() {
+    let sb = Sandbox::new().await;
+    sb.commit_file("base.txt", "base", "base").await;
+    sb.commit_file("y.txt", "y", "Y").await;
+    let y = sb.sh(&["rev-parse", "HEAD"]).await.trim().to_string();
+    reject_commit_messages(&sb);
+
+    let err = sb
+        .integration()
+        .revert(sb.root(), &[y], false, Some("Revierte Y"), None, None)
+        .await
+        .expect_err("el hook debe bloquear el commit");
+    assert_eq!(err.code, "git.hook-failed", "{err:?}");
+    assert_eq!(sb.subjects("HEAD").await[0], "Y");
+}
+
+/// Auditoría #413: el reword del rebase interactivo respeta los hooks como `git rebase -i`; el
+/// fixup (amend intermedio sin mensaje nuevo) no los ejecuta, igual que el secuenciador de git.
+#[cfg(unix)]
+#[tokio::test]
+async fn audit_413_reword_respeta_los_hooks_y_fixup_no_los_ejecuta() {
+    let sb = Sandbox::new().await;
+    sb.commit_file("base.txt", "base", "base").await;
+    sb.sh(&["switch", "-q", "-c", "feature"]).await;
+    sb.commit_file("a.txt", "A", "A").await;
+    sb.commit_file("b.txt", "B", "B").await;
+    let hashes: Vec<String> = sb
+        .sh(&["rev-list", "--reverse", "main..feature"])
+        .await
+        .lines()
+        .map(str::to_string)
+        .collect();
+    reject_commit_messages(&sb);
+    let integration = sb.integration();
+
+    let fixup = plan(&[
+        (hashes[0].as_str(), RebaseAction::Pick),
+        (hashes[1].as_str(), RebaseAction::Fixup),
+    ]);
+    let out = integration
+        .rebase(sb.root(), "main", &fixup, None, None)
+        .await
+        .expect("fixup sin hooks");
+    assert!(!out.in_progress, "{}", out.message);
+    assert_eq!(sb.subjects("main..HEAD").await, ["A"]);
+
+    let head = sb.sh(&["rev-parse", "HEAD"]).await.trim().to_string();
+    let reword = RebasePlan::new(vec![RebaseStep::reword(head, "A reworded")]).expect("plan");
+    let err = integration
+        .rebase(sb.root(), "main", &reword, None, None)
+        .await
+        .expect_err("el hook debe bloquear el reword");
+    assert_eq!(err.code, "git.hook-failed", "{err:?}");
 }

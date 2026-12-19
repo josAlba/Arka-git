@@ -11,7 +11,9 @@ use arka_contract::{
 use async_trait::async_trait;
 
 use super::handlers::repo_size_dto;
-use super::ports::{RepositoryMaintenance, WorktreeGateway, progress_of};
+use super::ports::{
+    RepositoryMaintenanceReader, RepositoryMaintenanceWriter, WorktreeGateway, progress_of,
+};
 use crate::shared::{AppResult, Clock, Ctx, DocumentStore, DocumentStoreExt, Handler};
 use crate::version_control::domain::{
     FsckFinding, FsckFindingKind, FsckReport, MaintenanceStatus, RemoteName, RepositorySizeHistory,
@@ -68,13 +70,13 @@ fn maintenance_dto(status: &MaintenanceStatus) -> MaintenanceStatusDto {
 
 /// F-17.2: tamaño, remotos, ramas obsoletas y worktrees huérfanos en una sola lectura.
 pub struct RepoHealthQueryHandler {
-    maintenance: Arc<dyn RepositoryMaintenance>,
+    maintenance: Arc<dyn RepositoryMaintenanceReader>,
     worktrees: Arc<dyn WorktreeGateway>,
 }
 
 impl RepoHealthQueryHandler {
     pub fn new(
-        maintenance: Arc<dyn RepositoryMaintenance>,
+        maintenance: Arc<dyn RepositoryMaintenanceReader>,
         worktrees: Arc<dyn WorktreeGateway>,
     ) -> Self {
         Self {
@@ -112,14 +114,14 @@ impl Handler<VcRepoHealth> for RepoHealthQueryHandler {
 
 /// F-17.2: mide el tamaño actual y guarda la muestra del día (una por día y repositorio).
 pub struct RecordRepoSizeSampleHandler {
-    maintenance: Arc<dyn RepositoryMaintenance>,
+    maintenance: Arc<dyn RepositoryMaintenanceReader>,
     store: Arc<SizeHistoryStore>,
     clock: Arc<dyn Clock>,
 }
 
 impl RecordRepoSizeSampleHandler {
     pub fn new(
-        maintenance: Arc<dyn RepositoryMaintenance>,
+        maintenance: Arc<dyn RepositoryMaintenanceReader>,
         store: Arc<SizeHistoryStore>,
         clock: Arc<dyn Clock>,
     ) -> Self {
@@ -183,11 +185,11 @@ impl Handler<VcRepoSizeHistory> for RepoSizeHistoryQueryHandler {
 
 /// F-17.2: poda las referencias obsoletas de un remoto concreto (siempre con confirmación en UI).
 pub struct PruneRemoteHandler {
-    maintenance: Arc<dyn RepositoryMaintenance>,
+    maintenance: Arc<dyn RepositoryMaintenanceWriter>,
 }
 
 impl PruneRemoteHandler {
-    pub fn new(maintenance: Arc<dyn RepositoryMaintenance>) -> Self {
+    pub fn new(maintenance: Arc<dyn RepositoryMaintenanceWriter>) -> Self {
         Self { maintenance }
     }
 }
@@ -213,11 +215,11 @@ impl Handler<PruneRemote> for PruneRemoteHandler {
 
 /// F-17.3: ejecuta `git fsck` y devuelve un informe legible (roto, dangling, avisos).
 pub struct FsckQueryHandler {
-    maintenance: Arc<dyn RepositoryMaintenance>,
+    maintenance: Arc<dyn RepositoryMaintenanceReader>,
 }
 
 impl FsckQueryHandler {
-    pub fn new(maintenance: Arc<dyn RepositoryMaintenance>) -> Self {
+    pub fn new(maintenance: Arc<dyn RepositoryMaintenanceReader>) -> Self {
         Self { maintenance }
     }
 }
@@ -244,11 +246,11 @@ impl Handler<VcFsck> for FsckQueryHandler {
 
 /// F-17.4: estado del mantenimiento programado.
 pub struct MaintenanceStatusQueryHandler {
-    maintenance: Arc<dyn RepositoryMaintenance>,
+    maintenance: Arc<dyn RepositoryMaintenanceReader>,
 }
 
 impl MaintenanceStatusQueryHandler {
-    pub fn new(maintenance: Arc<dyn RepositoryMaintenance>) -> Self {
+    pub fn new(maintenance: Arc<dyn RepositoryMaintenanceReader>) -> Self {
         Self { maintenance }
     }
 }
@@ -264,11 +266,11 @@ impl Handler<VcMaintenanceStatus> for MaintenanceStatusQueryHandler {
 
 /// F-17.4: `git maintenance run` una vez.
 pub struct RunMaintenanceHandler {
-    maintenance: Arc<dyn RepositoryMaintenance>,
+    maintenance: Arc<dyn RepositoryMaintenanceWriter>,
 }
 
 impl RunMaintenanceHandler {
-    pub fn new(maintenance: Arc<dyn RepositoryMaintenance>) -> Self {
+    pub fn new(maintenance: Arc<dyn RepositoryMaintenanceWriter>) -> Self {
         Self { maintenance }
     }
 }
@@ -287,11 +289,11 @@ impl Handler<RunMaintenance> for RunMaintenanceHandler {
 
 /// F-17.4: programa el mantenimiento automático del sistema.
 pub struct StartMaintenanceHandler {
-    maintenance: Arc<dyn RepositoryMaintenance>,
+    maintenance: Arc<dyn RepositoryMaintenanceWriter>,
 }
 
 impl StartMaintenanceHandler {
-    pub fn new(maintenance: Arc<dyn RepositoryMaintenance>) -> Self {
+    pub fn new(maintenance: Arc<dyn RepositoryMaintenanceWriter>) -> Self {
         Self { maintenance }
     }
 }
@@ -308,11 +310,11 @@ impl Handler<StartMaintenance> for StartMaintenanceHandler {
 
 /// F-17.4: detiene la programación automática.
 pub struct StopMaintenanceHandler {
-    maintenance: Arc<dyn RepositoryMaintenance>,
+    maintenance: Arc<dyn RepositoryMaintenanceWriter>,
 }
 
 impl StopMaintenanceHandler {
-    pub fn new(maintenance: Arc<dyn RepositoryMaintenance>) -> Self {
+    pub fn new(maintenance: Arc<dyn RepositoryMaintenanceWriter>) -> Self {
         Self { maintenance }
     }
 }
@@ -327,11 +329,11 @@ impl Handler<StopMaintenance> for StopMaintenanceHandler {
 
 /// #329: limpia un `index.lock` huérfano (el adaptador comprueba que no haya git vivo).
 pub struct ClearStaleLockHandler {
-    maintenance: Arc<dyn RepositoryMaintenance>,
+    maintenance: Arc<dyn RepositoryMaintenanceWriter>,
 }
 
 impl ClearStaleLockHandler {
-    pub fn new(maintenance: Arc<dyn RepositoryMaintenance>) -> Self {
+    pub fn new(maintenance: Arc<dyn RepositoryMaintenanceWriter>) -> Self {
         Self { maintenance }
     }
 }
@@ -420,6 +422,46 @@ mod tests {
         );
         assert_eq!(health.orphan_worktrees.len(), 1);
         assert_eq!(health.orphan_worktrees[0].path, "/repo-viejo");
+    }
+
+    /// Auditoría #417 (ISP): las queries de mantenimiento se construyen con un puerto de solo
+    /// lectura; no pueden podar, optimizar ni tocar la programación del repositorio.
+    #[test]
+    fn audit_isp_las_queries_de_mantenimiento_solo_reciben_el_lector() {
+        let reader: Arc<dyn RepositoryMaintenanceReader> = Arc::new(FakeMaintenance {
+            remotes: vec!["origin".into()],
+            ..Default::default()
+        });
+        let health = run(
+            &RepoHealthQueryHandler::new(reader.clone(), Arc::new(FakeWorktrees::default())),
+            VcRepoHealth { repo: "/r".into() },
+        )
+        .unwrap();
+        assert_eq!(health.remotes, ["origin"]);
+        assert!(
+            run(
+                &FsckQueryHandler::new(reader.clone()),
+                VcFsck { repo: "/r".into() }
+            )
+            .is_ok()
+        );
+        assert!(
+            run(
+                &MaintenanceStatusQueryHandler::new(reader.clone()),
+                VcMaintenanceStatus { repo: "/r".into() },
+            )
+            .is_ok()
+        );
+        assert!(
+            run(
+                &crate::version_control::application::handlers::RepoSizeQueryHandler::new(reader),
+                arka_contract::VcRepoSize {
+                    repo: "/r".into(),
+                    baseline_bytes: None,
+                },
+            )
+            .is_ok()
+        );
     }
 
     #[test]

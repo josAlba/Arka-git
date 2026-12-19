@@ -1,5 +1,6 @@
 //! Casos de uso de `version_control` (un handler por mensaje, constitución IV-V).
 
+use crate::shared::{GitRevision, RepoRelativePath};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
@@ -20,8 +21,9 @@ use async_trait::async_trait;
 
 use super::ports::{
     BranchGateway, CommitHistoryReader, FileHistoryReader, ForcePushPreview, LogEntry, LostCommit,
-    OperationOutcome, PatchApplication, PatchGateway, RemoteGateway, RepositoryMaintenance,
-    StashGateway, TagGateway, WorkingTreeGateway, WorktreeGateway, progress_of,
+    OperationOutcome, PatchApplication, PatchGateway, RemoteGateway, RepositoryMaintenanceReader,
+    RepositoryMaintenanceWriter, StashGateway, TagGateway, WorkingTreeGateway, WorktreeGateway,
+    progress_of,
 };
 use super::worktrees::WorktreeColorStore;
 use crate::shared::{AppResult, Ctx, Handler, fail};
@@ -214,13 +216,14 @@ impl Handler<VcHistory> for HistoryQueryHandler {
         // #332: cada recarga abre una generación; una página antigua que termine después no
         // repuebla la caché con la sesión obsoleta.
         let (mut session, generation) = {
-            let mut cache = self.cache.lock().unwrap();
+            // #415: un pánico previo con el lock tomado no debe tumbar el historial para siempre.
+            let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
             if p.skip == 0 {
                 (None, cache.restart(&p.repo, filter.value()))
             } else {
                 (
                     cache.take(&p.repo, filter.value()),
-                    cache.generation(&p.repo),
+                    cache.generation(&p.repo, filter.value()),
                 )
             }
         };
@@ -299,7 +302,10 @@ impl Handler<VcHistory> for HistoryQueryHandler {
             },
         };
         if let Some(s) = session {
-            self.cache.lock().unwrap().store(s);
+            self.cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .store(s);
         }
         Ok(page)
     }
@@ -568,11 +574,11 @@ pub(crate) fn repo_size_dto(size: &RepositorySize, baseline_bytes: Option<u64>) 
 
 /// F-17.1: tamaño actual del repositorio (y ahorro si se compara con un total anterior).
 pub struct RepoSizeQueryHandler {
-    maintenance: Arc<dyn RepositoryMaintenance>,
+    maintenance: Arc<dyn RepositoryMaintenanceReader>,
 }
 
 impl RepoSizeQueryHandler {
-    pub fn new(maintenance: Arc<dyn RepositoryMaintenance>) -> Self {
+    pub fn new(maintenance: Arc<dyn RepositoryMaintenanceReader>) -> Self {
         Self { maintenance }
     }
 }
@@ -681,18 +687,12 @@ paths_command!(
 
 /// La ruta debe ser relativa, no vacía y no escapar del repositorio.
 pub(crate) fn safe_diff_path(path: &str) -> AppResult<()> {
-    use std::path::{Component, Path};
-    let invalid = path.trim().is_empty()
-        || path.starts_with('-')
-        || path.contains(['\n', '\r'])
-        || Path::new(path).is_absolute()
-        || Path::new(path)
-            .components()
-            .any(|c| matches!(c, Component::ParentDir));
-    if invalid {
-        return fail("vc.path-outside-repo", format!("Ruta no válida: {path}"));
-    }
-    Ok(())
+    RepoRelativePath::parse(
+        path,
+        "vc.path-outside-repo",
+        format!("Ruta no válida: {path}"),
+    )
+    .map(|_| ())
 }
 
 /// F-04.2/F-04.3: aplica solo los hunks/líneas marcados; el backend recalcula el diff actual.
@@ -776,12 +776,8 @@ impl Handler<Commit> for CommitHandler {
 
 /// Una referencia de git no vacía que no se pueda confundir con una opción.
 fn safe_ref<'a>(raw: &'a str, message: &str) -> AppResult<&'a str> {
-    let r = raw.trim();
-    if r.is_empty() || r.starts_with('-') {
-        fail("vc.invalid-ref", message)
-    } else {
-        Ok(r)
-    }
+    GitRevision::parse(raw, "vc.invalid-ref", message)?;
+    Ok(raw.trim())
 }
 
 /// F-05: cambiar de rama o commit.
@@ -1192,11 +1188,11 @@ impl Handler<PushTags> for PushTagsHandler {
 
 /// F-17.1: optimiza el almacén de objetos (`git gc --prune=now`) con progreso en streaming.
 pub struct OptimizeRepositoryHandler {
-    maintenance: Arc<dyn RepositoryMaintenance>,
+    maintenance: Arc<dyn RepositoryMaintenanceWriter>,
 }
 
 impl OptimizeRepositoryHandler {
-    pub fn new(maintenance: Arc<dyn RepositoryMaintenance>) -> Self {
+    pub fn new(maintenance: Arc<dyn RepositoryMaintenanceWriter>) -> Self {
         Self { maintenance }
     }
 }
@@ -1825,6 +1821,35 @@ mod tests {
         assert_eq!(page.rows.len(), 50);
     }
 
+    /// #415 (auditoría, hallazgo 10): la caché del historial tolera un mutex envenenado.
+    #[test]
+    fn audit_415_el_historial_sobrevive_a_una_cache_envenenada() {
+        let h = Arc::new(FakeHistory {
+            entries: linear_entries(200),
+            ..FakeHistory::new()
+        });
+        let handler = Arc::new(HistoryQueryHandler::new(h.clone()));
+        let poisoner = handler.clone();
+        let _ = std::thread::spawn(move || {
+            let _guard = poisoner.cache.lock().unwrap();
+            panic!("pánico con la caché tomada");
+        })
+        .join();
+        assert!(handler.cache.is_poisoned());
+        let page = run(
+            handler.as_ref(),
+            vc_history(HistoryFilterDto::default(), 0, 50),
+        )
+        .unwrap();
+        assert_eq!(page.rows.len(), 50);
+        let page = run(
+            handler.as_ref(),
+            vc_history(HistoryFilterDto::default(), 50, 50),
+        )
+        .unwrap();
+        assert_eq!(page.rows[0].hash, "c50");
+    }
+
     #[test]
     fn f_02_1_un_salto_continua_desde_lo_ya_cargado() {
         let h = Arc::new(FakeHistory {
@@ -2093,6 +2118,27 @@ mod tests {
         assert!(page.has_more);
         assert_eq!(page.rows[0].short_hash, "c1");
         assert_eq!(fake.calls(), ["history:dir/a b.txt:4"]);
+    }
+
+    /// Auditoría #414: la ruta se valida con `RepoRelativePath` igual en todos los SO.
+    #[test]
+    fn audit_6_las_rutas_de_diff_usan_las_reglas_comunes() {
+        for bad in [
+            "a\\..\\..\\b",
+            "C:\\x",
+            "\\\\srv\\x",
+            "a\0b",
+            "-p",
+            "/etc/x",
+            "a\nb",
+        ] {
+            assert_eq!(
+                safe_diff_path(bad).unwrap_err().code,
+                "vc.path-outside-repo",
+                "{bad:?}"
+            );
+        }
+        assert!(safe_diff_path("dir/a b.txt").is_ok());
     }
 
     #[test]

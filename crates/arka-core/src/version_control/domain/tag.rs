@@ -1,5 +1,6 @@
 //! F-10: value object `TagName` y parseo puro de `git for-each-ref refs/tags`.
 
+use crate::shared::git_ref::ref_name_violation;
 use crate::shared::{AppResult, fail};
 
 /// Una etiqueta con los metadatos que muestra la barra lateral.
@@ -24,7 +25,7 @@ pub struct TagName(String);
 impl TagName {
     pub fn new(raw: &str) -> AppResult<Self> {
         let v = raw.trim();
-        match violation(v) {
+        match ref_name_violation(v) {
             Some(reason) => fail(
                 "tag.invalid-name",
                 format!("Nombre de tag no válido: {reason}"),
@@ -36,41 +37,6 @@ impl TagName {
     pub fn value(&self) -> &str {
         &self.0
     }
-}
-
-fn is_forbidden(c: char) -> bool {
-    c.is_whitespace()
-        || matches!(c, '~' | '^' | ':' | '?' | '*' | '[' | '\\')
-        || (c as u32) <= 0x1f
-        || c == '\u{7f}'
-}
-
-fn violation(v: &str) -> Option<&'static str> {
-    if v.is_empty() {
-        return Some("no puede estar vacío");
-    }
-    if v == "@" {
-        return Some("no puede ser \"@\"");
-    }
-    if v.starts_with('-') {
-        return Some("no puede empezar por \"-\"");
-    }
-    if v.starts_with('/') || v.ends_with('/') {
-        return Some("no puede empezar ni terminar por \"/\"");
-    }
-    if v.ends_with('.') || v.ends_with(".lock") {
-        return Some("no puede terminar en \".\" ni \".lock\"");
-    }
-    if v.contains("..") || v.contains("@{") || v.contains("//") {
-        return Some("no puede contener \"..\", \"@{\" ni \"//\"");
-    }
-    if v.chars().any(is_forbidden) {
-        return Some("contiene espacios o caracteres no permitidos (~ ^ : ? * [ \\)");
-    }
-    if v.split('/').any(|c| c.starts_with('.')) {
-        return Some("ningún segmento puede empezar por \".\"");
-    }
-    None
 }
 
 /// Parsea `git for-each-ref --format=%(refname:short)%1f%(objecttype)%1f%(objectname)%1f%(*objectname)%1f%(creatordate:iso-strict)%1f%(contents:subject)`.

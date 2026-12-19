@@ -103,7 +103,7 @@ pub fn ModelSwitcher(
         models.set(Vec::new());
         spawn(async move {
             let list = call(ListModels { kind: k }).await.unwrap_or_default();
-            if kind.get_untracked() == Some(k) {
+            if kind.try_get_untracked().flatten() == Some(k) {
                 models.try_set(list);
             }
             loading.try_set(false);

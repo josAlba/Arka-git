@@ -5,6 +5,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use arka_contract::*;
+use arka_core::agent_memory::application as agent_memory;
 use arka_core::assistant::application::{self as assistant, AiProviderRegistry};
 use arka_core::assistant::domain::{AiSettingsState, ChatHistoryState, PromptLibrary};
 use arka_core::audit::application as audit;
@@ -17,7 +18,11 @@ use arka_core::integrations::application as forge;
 use arka_core::integrations::domain::ForgeAccount;
 use arka_core::memory::application as memory;
 use arka_core::memory::application::commit_review::{
-    CommitReviewQueries, CommitReviewQueue, CommitReviewService,
+    CancelCommitReviewHandler, CommitNotesHandler, CommitReviewPlanHandler, CommitReviewService,
+    CommitReviewStatusHandler, CommitTimelineHandler, ReviewCommitsHandler, SetCommitReviewHandler,
+};
+use arka_core::memory::application::external_publish::{
+    EngramPublishStatusHandler, NotePublisher, PublishCommitNotesHandler, SetEngramPublishHandler,
 };
 use arka_core::memory::application::handlers::MemoryService;
 use arka_core::memory::application::ports::McpControl;
@@ -25,6 +30,7 @@ use arka_core::memory::application::ports::{BackgroundCommitReviewer, ReviewJob}
 use arka_core::review::application as review;
 use arka_core::review::domain::ReviewBook;
 use arka_core::settings::application as settings;
+use arka_core::shared::ai::SecretsPolicy;
 use arka_core::shared::{AppResult, Bus, Ctx, DocumentStore, Handler};
 use arka_core::ssh::application as ssh;
 use arka_core::ssh::domain::{SshConnection, SshRepository};
@@ -241,6 +247,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let home = std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
         .unwrap_or_default();
+    // Auditoría #414: misma política de secretos (con el home real) para todo lo que va a la IA.
+    let secrets_policy = SecretsPolicy::new(home.clone());
     // #327: rusqlite es síncrono; cada consulta va al pool bloqueante y no a los workers async.
     // #337: un registro de memoria corrupto o inaccesible no tumba la app: la memoria queda
     // en solo lectura y el motivo se registra (sin datos sensibles).
@@ -261,6 +269,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     let memory_history = Arc::new(GitHistorySource::new(git.clone()));
     let memory_enricher = Arc::new(EngramEnricher::from_env());
     let lazy_mcp = Arc::new(LazyMcp::new(data_dir.to_path_buf()));
+    let tool_probe = Arc::new(arka_infra::SystemToolProbe);
+    let engram = Arc::new(arka_infra::EngramHttp::from_env());
     let memory_service = Arc::new(
         MemoryService::new(
             memory_store.clone(),
@@ -274,17 +284,28 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .with_insights(memory_store.clone()),
     );
     // F-21.33: la IA revisa los commits y deja notas en la memoria (ADR-0012).
-    let commit_review = Arc::new(CommitReviewService::new(
-        Arc::new(GitCommitLog::new(git.clone())),
+    // F-21.34: publicación opcional de las notas en Engram (ADR-0015). Reutiliza el cliente de F-44.
+    let note_publisher = Arc::new(NotePublisher::new(
         memory_store.clone(),
-        Arc::new(assistant::Completion::new(
-            ai_store.clone(),
-            secrets.clone(),
-            registry.clone(),
-        )),
+        memory_store.clone(),
+        Arc::new(arka_infra::EngramSink::new((*engram).clone())),
         clock.clone(),
         home.clone(),
     ));
+    let commit_review = Arc::new(
+        CommitReviewService::new(
+            Arc::new(GitCommitLog::new(git.clone())),
+            memory_store.clone(),
+            Arc::new(assistant::Completion::new(
+                ai_store.clone(),
+                secrets.clone(),
+                registry.clone(),
+            )),
+            clock.clone(),
+            home.clone(),
+        )
+        .with_publisher(note_publisher.clone()),
+    );
     let commit_worker = Arc::new(CommitReviewWorker::new(commit_review.clone()));
     {
         // Cada indexación correcta (también tras un commit o un merge) mira si hay commits nuevos.
@@ -302,7 +323,8 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
     )
     .with_source(text_source.clone())
     .with_memory(memory_service.clone())
-    .with_clock(clock.clone());
+    .with_clock(clock.clone())
+    .with_secrets_policy(secrets_policy.clone());
     let f41_patches = review_git.clone();
 
     Bus::new()
@@ -332,6 +354,18 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<SystemVolumes, _>(system::VolumesQueryHandler::new(Arc::new(
             SystemVolumesProbe,
         )))
+        // F-43: software de terceros (detección e instalación sin shell).
+        .register::<ThirdPartyTools, _>(system::ThirdPartyToolsHandler::new(tool_probe.clone()))
+        .register::<InstallThirdPartyTool, _>(system::InstallThirdPartyToolHandler::new(
+            tool_probe,
+            Arc::new(arka_infra::ProcessToolInstaller),
+        ))
+        // F-44.1: memoria de agentes en Engram (API HTTP local).
+        .register::<EngramStatus, _>(agent_memory::EngramStatusHandler::new(engram.clone()))
+        .register::<EngramObservations, _>(agent_memory::EngramObservationsHandler::new(
+            engram.clone(),
+        ))
+        .register::<EngramStart, _>(agent_memory::EngramStartHandler::new(engram))
         // Auditoría de comandos (F-15)
         .register::<AuditLogEntries, _>(audit::AuditLogQueryHandler::new(audit_log.clone()))
         .register::<ClearAuditLog, _>(audit::ClearAuditLogHandler::new(audit_log))
@@ -757,17 +791,22 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
                 registry.clone(),
                 text_source.clone(),
             )
-            .with_memory(memory_service.clone()),
+            .with_memory(memory_service.clone())
+            .with_secrets_policy(secrets_policy.clone()),
         )
         .register::<ChatContextPreview, _>(
             assistant::ChatContextPreviewHandler::new(text_source.clone())
-                .with_memory(memory_service.clone()),
+                .with_memory(memory_service.clone())
+                .with_secrets_policy(secrets_policy.clone()),
         )
-        .register::<AgentRun, _>(assistant::AgentRunHandler::new(
-            assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone()),
-            memory_service.clone(),
-            text_source.clone(),
-        ))
+        .register::<AgentRun, _>(
+            assistant::AgentRunHandler::new(
+                assistant::Completion::new(ai_store.clone(), secrets.clone(), registry.clone()),
+                memory_service.clone(),
+                text_source.clone(),
+            )
+            .with_secrets_policy(secrets_policy),
+        )
         .register::<RenderChatPrompt, _>(assistant::RenderChatPromptHandler::new(
             text_source.clone(),
         ))
@@ -952,23 +991,31 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         // F-21: memoria del repositorio y MCP
         .register::<MemoryStatus, _>(memory::StatusHandler::new(memory_service.clone()))
         .register::<MemoryModuleMap, _>(memory::ModuleMapHandler::new(memory_service.clone()))
-        .register::<MemoryCommitNotes, _>(CommitReviewQueries::new(commit_review.clone()))
-        .register::<MemoryCommitTimeline, _>(CommitReviewQueries::new(commit_review.clone()))
-        .register::<MemoryCommitReviewPlan, _>(CommitReviewQueries::new(commit_review.clone()))
-        .register::<MemoryCommitReviewStatus, _>(CommitReviewQueue::new(
+        .register::<MemoryCommitNotes, _>(CommitNotesHandler::new(commit_review.clone()))
+        .register::<MemoryCommitTimeline, _>(CommitTimelineHandler::new(commit_review.clone()))
+        .register::<MemoryCommitReviewPlan, _>(CommitReviewPlanHandler::new(commit_review.clone()))
+        .register::<MemoryCommitReviewStatus, _>(CommitReviewStatusHandler::new(
             commit_review.clone(),
             commit_worker.clone(),
         ))
-        .register::<MemorySetCommitReview, _>(CommitReviewQueue::new(
+        .register::<MemorySetCommitReview, _>(SetCommitReviewHandler::new(
             commit_review.clone(),
             commit_worker.clone(),
         ))
-        .register::<MemoryReviewCommits, _>(CommitReviewQueue::new(
+        .register::<MemoryReviewCommits, _>(ReviewCommitsHandler::new(
             commit_review.clone(),
             commit_worker.clone(),
         ))
-        .register::<MemoryCancelCommitReview, _>(CommitReviewQueue::new(
-            commit_review.clone(),
+        .register::<MemoryEngramPublishStatus, _>(EngramPublishStatusHandler::new(
+            note_publisher.clone(),
+            commit_worker.clone(),
+        ))
+        .register::<MemorySetEngramPublish, _>(SetEngramPublishHandler::new(note_publisher.clone()))
+        .register::<MemoryPublishCommitNotes, _>(PublishCommitNotesHandler::new(
+            note_publisher.clone(),
+            commit_worker.clone(),
+        ))
+        .register::<MemoryCancelCommitReview, _>(CancelCommitReviewHandler::new(
             commit_worker.clone(),
         ))
         .register::<MemorySearch, _>(memory::SearchHandler::new(memory_service.clone()))
@@ -1058,7 +1105,11 @@ impl LazyMcp {
         let facade = self.facade.get().cloned().ok_or_else(|| {
             arka_core::shared::DomainError::new("mcp.not-ready", "MCP aún no está listo")
         })?;
-        let server = Arc::new(McpServer::new(facade, self.data_dir.clone()));
+        // F-44.2: las herramientas `mem_*` de Engram viajan con el MCP de Arka.
+        let server = Arc::new(
+            McpServer::new(facade, self.data_dir.clone())
+                .with_engram(Arc::new(arka_infra::EngramMcpBridge::default())),
+        );
         *self.server.lock().unwrap_or_else(|e| e.into_inner()) = Some(server.clone());
         Ok(server)
     }
@@ -1119,7 +1170,10 @@ struct OpenRepositoryAndMemory {
 impl Handler<OpenRepository> for OpenRepositoryAndMemory {
     async fn handle(&self, msg: OpenRepository, ctx: &Ctx) -> AppResult<RecentRepositoryDto> {
         let out = self.inner.handle(msg, ctx).await?;
-        self.memory.auto_index(&out.path).await;
+        // #415: abrir el repo no falla por la memoria, pero el motivo queda registrado.
+        if let Err(e) = self.memory.auto_index(&out.path).await {
+            eprintln!("Arka: indexación automática ({}): {}", e.code, e.message);
+        }
         Ok(out)
     }
 }

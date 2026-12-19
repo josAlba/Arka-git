@@ -3,10 +3,10 @@
 use std::sync::Arc;
 
 use arka_contract::{
-    ActiveProfileDto, AppliedRuleDto, ApplyProfile, AutoApplyIdentity, CurrentIdentity,
-    CurrentIdentityDto, DeleteProfile, DeleteRule, GlobalIdentityDto, IdDto, IdentityProfileDto,
-    IdentityScope, ImportGlobalIdentity, ListProfiles, ProfileRuleDto, ProfilesDto, SaveProfile,
-    SaveRule, SetGlobalProfile, SyncGlobalIdentity, SyncGlobalResultDto,
+    AppliedRuleDto, ApplyProfile, AutoApplyIdentity, CurrentIdentity, CurrentIdentityDto,
+    DeleteProfile, DeleteRule, GlobalIdentityDto, IdDto, IdentityProfileDto, IdentityScope,
+    ImportGlobalIdentity, ListProfiles, ProfileRuleDto, ProfilesDto, SaveProfile, SaveRule,
+    SetGlobalProfile, SyncGlobalIdentity, SyncGlobalResultDto,
 };
 use async_trait::async_trait;
 
@@ -481,7 +481,7 @@ impl SetGlobalProfileHandler {
 
 #[async_trait]
 impl Handler<SetGlobalProfile> for SetGlobalProfileHandler {
-    async fn handle(&self, p: SetGlobalProfile, _ctx: &Ctx) -> AppResult<ActiveProfileDto> {
+    async fn handle(&self, p: SetGlobalProfile, _ctx: &Ctx) -> AppResult<()> {
         let profiles = load(self.store.as_ref()).await?;
         let Some(profile) = profiles.get(&p.profile_id) else {
             return unknown_profile();
@@ -490,10 +490,7 @@ impl Handler<SetGlobalProfile> for SetGlobalProfileHandler {
         mutate(self.store.as_ref(), |current| {
             Ok((current.set_active(&p.profile_id)?, ()))
         })
-        .await?;
-        Ok(ActiveProfileDto {
-            active_profile_id: Some(p.profile_id),
-        })
+        .await
     }
 }
 
@@ -979,7 +976,7 @@ mod tests {
         store: &Arc<InMemoryDocumentStore<ProfilesSnapshot>>,
         git: &Arc<FakeGitIdentity>,
         profile_id: &str,
-    ) -> AppResult<ActiveProfileDto> {
+    ) -> AppResult<()> {
         run(
             &SetGlobalProfileHandler::new(store.clone(), git.clone()),
             SetGlobalProfile {
@@ -1007,8 +1004,7 @@ mod tests {
             Arc::new(FakeGitIdentity::new()),
         );
         let id = save(&s, &ids, dto()).unwrap().id;
-        let active = set_global(&s, &git, &id).unwrap();
-        assert_eq!(active.active_profile_id.as_deref(), Some(id.as_str()));
+        set_global(&s, &git, &id).unwrap();
         let written = git.global_written.lock().unwrap();
         assert_eq!(written.len(), 1);
         assert_eq!(written[0].email, "ana@empresa.com");

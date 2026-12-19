@@ -59,27 +59,49 @@ impl HistorySession {
     }
 }
 
+/// `(repo, filtro)` cuya generación se recuerda individualmente.
+const MAX_GENERATIONS: usize = 32;
+
 /// Caché LRU acotada de prefijos de historial.
 #[derive(Default)]
 pub(crate) struct HistoryCache {
     sessions: VecDeque<HistorySession>,
-    /// #332: generación vigente por repositorio; cada recarga (`skip == 0`) la incrementa.
-    generations: HashMap<String, u64>,
+    /// #332: generación vigente por `(repo, filtro)`; cada recarga (`skip == 0`) abre una
+    /// nueva, tomada de un contador global y creciente.
+    generations: VecDeque<(String, HistoryFilterDto, u64)>,
+    /// Mayor generación olvidada por repositorio al desalojar de `generations`: un filtro
+    /// olvidado sigue rechazando páginas obsoletas (de forma conservadora).
+    forgotten: HashMap<String, u64>,
+    last_generation: u64,
 }
 
 impl HistoryCache {
-    /// Generación vigente de `repo` (0 si nunca se recargó).
-    pub fn generation(&self, repo: &str) -> u64 {
-        self.generations.get(repo).copied().unwrap_or(0)
+    /// Generación vigente de `(repo, filtro)` (0 si nunca se recargó).
+    pub fn generation(&self, repo: &str, filter: &HistoryFilterDto) -> u64 {
+        self.generations
+            .iter()
+            .find(|(r, f, _)| r == repo && f == filter)
+            .map(|(_, _, generation)| *generation)
+            .unwrap_or_else(|| self.forgotten.get(repo).copied().unwrap_or(0))
     }
 
     /// Recarga (`skip == 0`): descarta el prefijo cacheado de `(repo, filtro)` y abre una
-    /// generación nueva. Las páginas en vuelo de generaciones anteriores ya no se guardan.
+    /// generación nueva. Las páginas en vuelo de generaciones anteriores de ese mismo
+    /// `(repo, filtro)` ya no se guardan; las de otros filtros siguen valiendo.
     pub fn restart(&mut self, repo: &str, filter: &HistoryFilterDto) -> u64 {
         self.take(repo, filter);
-        let generation = self.generations.entry(repo.to_string()).or_insert(0);
-        *generation += 1;
-        *generation
+        self.last_generation += 1;
+        self.generations
+            .retain(|(r, f, _)| !(r == repo && f == filter));
+        self.generations
+            .push_back((repo.to_string(), filter.clone(), self.last_generation));
+        while self.generations.len() > MAX_GENERATIONS {
+            if let Some((r, _, generation)) = self.generations.pop_front() {
+                let floor = self.forgotten.entry(r).or_insert(0);
+                *floor = (*floor).max(generation);
+            }
+        }
+        self.last_generation
     }
 
     /// Saca la sesión de su `(repo, filtro)` para continuarla sin bloquear la caché.
@@ -94,7 +116,7 @@ impl HistoryCache {
     /// Vuelve a guardar la sesión y aplica las cotas de memoria.
     /// Una sesión de una generación anterior (respuesta tardía a una recarga) se descarta.
     pub fn store(&mut self, session: HistorySession) {
-        if session.generation < self.generation(&session.repo) {
+        if session.generation < self.generation(&session.repo, &session.filter) {
             return;
         }
         self.sessions
@@ -191,10 +213,52 @@ mod tests {
         let mut s = session("/a", default.clone(), 1);
         s.generation = a;
         cache.store(s);
-        assert_eq!(cache.generation("/b"), 0);
-        assert_eq!(cache.generation("/a"), a);
+        assert_eq!(cache.generation("/b", &default), 0);
+        assert_eq!(cache.generation("/a", &default), a);
         cache.restart("/a", &default);
         assert!(cache.take("/a", &default).is_none());
+    }
+
+    fn by_author(name: &str) -> HistoryFilterDto {
+        HistoryFilterDto {
+            author: Some(name.into()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn audit_p12_recargar_un_filtro_no_invalida_la_pagina_en_vuelo_de_otro() {
+        let mut cache = HistoryCache::default();
+        let default = HistoryFilterDto::default();
+        let ana = by_author("ana");
+        let mut s = session("/a", ana.clone(), 1);
+        s.generation = cache.restart("/a", &ana);
+        cache.store(s);
+        let continued = cache.take("/a", &ana).expect("sesión");
+        // Otra pestaña recarga el historial sin filtro del mismo repositorio.
+        cache.restart("/a", &default);
+        cache.store(continued);
+        assert!(
+            cache.take("/a", &ana).is_some(),
+            "la página de otro filtro sigue siendo válida"
+        );
+    }
+
+    #[test]
+    fn audit_p12_un_filtro_olvidado_sigue_rechazando_paginas_obsoletas() {
+        let mut cache = HistoryCache::default();
+        let ana = by_author("ana");
+        let mut s = session("/a", ana.clone(), 1);
+        s.generation = cache.restart("/a", &ana);
+        cache.store(s);
+        let stale = cache.take("/a", &ana).expect("sesión");
+        cache.restart("/a", &ana);
+        // Muchos filtros distintos (p. ej. al teclear) desalojan el registro de `ana`.
+        for i in 0..100 {
+            cache.restart("/a", &by_author(&format!("autor{i}")));
+        }
+        cache.store(stale);
+        assert!(cache.take("/a", &ana).is_none());
     }
 
     #[test]

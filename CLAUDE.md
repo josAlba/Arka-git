@@ -35,7 +35,8 @@ cargo tauri build                                     # instaladores del SO actu
 ## Reglas
 1. TDD: test rojo → verde → refactor. Sin código de producción sin test.
 2. `arka-core` no hace E/S ni depende de infraestructura (lo comprueba `crates/arka-core/tests/architecture.rs`).
-3. Commands devuelven `()`/id; queries devuelven DTOs y no mutan. Un handler por mensaje.
+3. Commands devuelven `()`, un id o el resultado de la operación, nunca un read model
+   ([ADR-0014](docs/adr/0014-salida-de-los-commands.md)); queries devuelven DTOs y no mutan. Un handler por mensaje.
 4. Procesos externos con `tokio::process::Command` y args en array. Nunca a través de un shell.
 5. Claves de IA solo en el llavero del sistema. Nunca en logs ni en la UI.
 6. Acciones destructivas en UI = wizard con resumen y confirmación. Mantén las clases CSS que usa el modo smoke.

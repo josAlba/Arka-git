@@ -12,6 +12,8 @@ pub enum RepoView {
     GitHub,
     /// F-21: índice de contexto (memoria) y servidor MCP.
     Memory,
+    /// F-44.1: memoria de agentes en Engram.
+    Engram,
     /// F-17: salud, fsck y mantenimiento del repositorio.
     Health,
     /// F-25: reflog con restauración y «Deshacer».
@@ -144,6 +146,7 @@ mod tests {
             RepoView::Changes,
             RepoView::Activity,
             RepoView::Memory,
+            RepoView::Engram,
             RepoView::Health,
             RepoView::Reflog,
             RepoView::Submodules,

@@ -14,7 +14,7 @@ use super::ssh_keys::SshKeysSection;
 use super::updates_card::UpdatesCard;
 use crate::ai_setup::card_actions;
 use crate::autofetch::AUTO_FETCH_OPTIONS;
-use crate::components::ui::{Avatar, Callout, Dialog, Field, Toggle, ViewHeader};
+use crate::components::ui::{Avatar, Callout, ConfirmDanger, Dialog, Field, Toggle, ViewHeader};
 use crate::format::{email_looks_valid, lane_color};
 use crate::i18n::{set_language, t, tf};
 use crate::icons::Icon;
@@ -36,6 +36,8 @@ enum Section {
     /// F-39: configuración de git y herramientas externas.
     GitConfig,
     Signatures,
+    /// F-43: software de terceros (git, gh, engram).
+    ThirdParty,
     /// F-25.5: operaciones avanzadas (limpieza del reflog).
     Advanced,
 }
@@ -977,12 +979,12 @@ fn RemoveAiKeyDialog(
                     store.success(
                         tf(
                             "settings.ai_key_removed",
-                            &[("provider", label.get_value())],
+                            &[("provider", label.try_get_value().unwrap_or_default())],
                         ),
                         None,
                     );
-                    on_removed.run(());
-                    on_close.run(());
+                    on_removed.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => {
                     store.report(&e, &t("common.error"));
@@ -1050,8 +1052,8 @@ fn ProfileEditor(
         spawn(async move {
             match call(SaveProfile { profile }).await {
                 Ok(_) => {
-                    on_saved.run(());
-                    on_close.run(());
+                    on_saved.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => {
                     error.try_set(Some(e.message));
@@ -1191,8 +1193,8 @@ fn DeleteProfileDialog(
             match call(DeleteProfile { id }).await {
                 Ok(()) => {
                     store.success(t("settings.profile_deleted"), Some(label));
-                    on_deleted.run(());
-                    on_close.run(());
+                    on_deleted.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => {
                     store.report(&e, &t("settings.profile_delete_failed"));
@@ -1276,8 +1278,8 @@ fn SyncGlobalDialog(
                             result.profile.label, result.profile.email
                         )),
                     );
-                    on_synced.run(());
-                    on_close.run(());
+                    on_synced.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => {
                     store.report(&e, &t("settings.sync_failed"));
@@ -1360,6 +1362,17 @@ fn Profiles() -> impl IntoView {
         });
     };
     let on_saved = Callback::new(move |()| data.reload());
+    // Regla 6 (#412): borrar una regla se confirma antes y el error se avisa: `(tipo, patrón)`.
+    let pending_rule_delete = RwSignal::new(None::<(RuleKind, String)>);
+    let delete_rule = Callback::new(move |(kind, pattern): (RuleKind, String)| {
+        pending_rule_delete.set(None);
+        spawn(async move {
+            match call(DeleteRule { kind, pattern }).await {
+                Ok(()) => data.reload(),
+                Err(e) => store.report(&e, &t("settings.rules_delete_failed")),
+            }
+        });
+    });
     let apply = Callback::new(move |profile_id: String| {
         let Some(repo) = action_repo(store) else {
             store.toast(
@@ -1393,7 +1406,7 @@ fn Profiles() -> impl IntoView {
                         t("settings.profile_global_updated"),
                         Some(t("settings.profile_global_updated_hint")),
                     );
-                    store.open_repos.with_untracked(|repos| {
+                    store.open_repos.try_with_untracked(|repos| {
                         for repo in repos {
                             store.touch_identity(repo);
                         }
@@ -1658,13 +1671,7 @@ fn Profiles() -> impl IntoView {
                                 class="btn ghost sm"
                                 title=move || t("settings.rules_delete")
                                 aria-label=move || tf("settings.rules_delete_hint", &[("pattern", pattern_label.clone())])
-                                on:click=move |_| {
-                                    let pattern = pattern.clone();
-                                    spawn(async move {
-                                        let _ = call(DeleteRule { kind, pattern }).await;
-                                        data.reload();
-                                    });
-                                }
+                                on:click=move |_| pending_rule_delete.set(Some((kind, pattern.clone())))
                             >
                                 <Icon name="close" />
                             </button>
@@ -1823,6 +1830,22 @@ fn Profiles() -> impl IntoView {
                 />
             })
         }}
+        {move || {
+            pending_rule_delete
+                .get()
+                .map(|(kind, pattern)| {
+                    let shown = pattern.clone();
+                    view! {
+                        <ConfirmDanger
+                            title=t("settings.rules_delete_confirm_title")
+                            warning=tf("settings.rules_delete_confirm_warning", &[("pattern", shown)])
+                            confirm_label=t("settings.rules_delete")
+                            on_cancel=move |()| pending_rule_delete.set(None)
+                            on_confirm=move |()| delete_rule.run((kind, pattern.clone()))
+                        />
+                    }
+                })
+        }}
     }
 }
 
@@ -1934,6 +1957,7 @@ pub fn Settings() -> impl IntoView {
                 "ssh-keys" => Section::SshKeys,
                 "git-config" => Section::GitConfig,
                 "signatures" => Section::Signatures,
+                "third-party" => Section::ThirdParty,
                 "advanced" => Section::Advanced,
                 _ => Section::General,
             });
@@ -1949,6 +1973,7 @@ pub fn Settings() -> impl IntoView {
         (Section::SshKeys, "key"),
         (Section::GitConfig, "file-text"),
         (Section::Signatures, "shield-check"),
+        (Section::ThirdParty, "package"),
         (Section::Advanced, "warn"),
     ];
     view! {
@@ -1974,6 +1999,7 @@ pub fn Settings() -> impl IntoView {
                                     Section::SshKeys => t("settings.ssh_keys_section"),
                                     Section::GitConfig => t("settings.git_config_section"),
                                     Section::Signatures => t("settings.signatures"),
+                                    Section::ThirdParty => t("settings.third_party"),
                                     Section::Advanced => t("settings.advanced"),
                                 }}
                             </button>
@@ -1993,6 +2019,9 @@ pub fn Settings() -> impl IntoView {
                     Section::SshKeys => view! { <SshKeysSection /> }.into_any(),
                     Section::GitConfig => view! { <GitConfigSection /> }.into_any(),
                     Section::Signatures => view! { <SignaturesSection /> }.into_any(),
+                    Section::ThirdParty => {
+                        view! { <super::third_party::ThirdPartySection /> }.into_any()
+                    }
                     Section::Advanced => view! { <AdvancedSection /> }.into_any(),
                 }}
                 </div>

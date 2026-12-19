@@ -5,6 +5,8 @@ use std::sync::Arc;
 use arka_contract::*;
 use futures::executor::block_on;
 
+use crate::agent_memory::application as agent_memory;
+use crate::agent_memory::application::fakes::FakeEngram;
 use crate::assistant::application::fakes::{
     FakeAi, FakeConflicts as FakeAiConflicts, FakeSource, MemorySecrets, SeqChatIds,
 };
@@ -22,10 +24,14 @@ use crate::integrations::application as forge;
 use crate::integrations::application::fakes::FakeForgeApi;
 use crate::memory::application as memory;
 use crate::memory::application::commit_review::{
-    CommitReviewQueries, CommitReviewQueue, CommitReviewService,
+    CancelCommitReviewHandler, CommitNotesHandler, CommitReviewPlanHandler, CommitReviewService,
+    CommitReviewStatusHandler, CommitTimelineHandler, ReviewCommitsHandler, SetCommitReviewHandler,
+};
+use crate::memory::application::external_publish::{
+    EngramPublishStatusHandler, NotePublisher, PublishCommitNotesHandler, SetEngramPublishHandler,
 };
 use crate::memory::application::fakes::{
-    FakeCommitLog, FakeInsightModel, InMemoryInsightStore, ManualReviewer,
+    FakeCommitLog, FakeInsightModel, FakeSink, InMemoryInsightStore, InMemoryOutbox, ManualReviewer,
 };
 use crate::memory::application::fakes::{
     FakeFacade, FakeMcp, InMemoryMemoryStore, InMemorySource, ManualIndexer, NullEnricher,
@@ -41,7 +47,7 @@ use crate::shared::{Bus, Ctx, FixedClock, InMemoryDocumentStore};
 use crate::ssh::application as ssh;
 use crate::ssh::application::fakes::{FakeSshGateway, FakeSshKeys, SeqSshIds};
 use crate::system::application as system;
-use crate::system::application::fakes::FakeVolumes;
+use crate::system::application::fakes::{FakeInstaller, FakeTools, FakeVolumes};
 use crate::updates::application as updates;
 use crate::updates::application::fakes::FakeUpdater;
 use crate::updates::domain::InstallKind;
@@ -61,6 +67,9 @@ use crate::workspace::domain::ProjectGroups;
 fn bus() -> Bus {
     let updater = Arc::new(FakeUpdater::new("", InstallKind::Development));
     let clock = Arc::new(FixedClock::at("2026-11-29T10:00:00Z"));
+    // F-43 / F-44: software de terceros y Engram.
+    let tool_probe = Arc::new(FakeTools::new(crate::system::domain::Os::Linux));
+    let engram = Arc::new(FakeEngram::default());
     let review_compare = Arc::new(FakeCompare::default());
     let review_git = Arc::new(FakeReviewGit::default());
     let review_store = Arc::new(InMemoryDocumentStore::new(ReviewBook::default()));
@@ -123,13 +132,24 @@ fn bus() -> Bus {
         Arc::new(FakeMcp::default()),
         "/home/ci".into(),
     ));
-    let commit_review = Arc::new(CommitReviewService::new(
-        Arc::new(FakeCommitLog::default()),
-        Arc::new(InMemoryInsightStore::default()),
-        Arc::new(FakeInsightModel::new(false, "")),
+    let insight_store = Arc::new(InMemoryInsightStore::default());
+    let note_publisher = Arc::new(NotePublisher::new(
+        insight_store.clone(),
+        Arc::new(InMemoryOutbox::default()),
+        Arc::new(FakeSink::not_detected()),
         clock.clone(),
         "/home/ci".into(),
     ));
+    let commit_review = Arc::new(
+        CommitReviewService::new(
+            Arc::new(FakeCommitLog::default()),
+            insight_store,
+            Arc::new(FakeInsightModel::new(false, "")),
+            clock.clone(),
+            "/home/ci".into(),
+        )
+        .with_publisher(note_publisher.clone()),
+    );
     let commit_worker = Arc::new(ManualReviewer::default());
 
     let ssh_store = Arc::new(InMemoryDocumentStore::new(Vec::new()));
@@ -198,6 +218,16 @@ fn bus() -> Bus {
         .register::<SystemVolumes, _>(system::VolumesQueryHandler::new(Arc::new(
             FakeVolumes::default(),
         )))
+        .register::<ThirdPartyTools, _>(system::ThirdPartyToolsHandler::new(tool_probe.clone()))
+        .register::<InstallThirdPartyTool, _>(system::InstallThirdPartyToolHandler::new(
+            tool_probe.clone(),
+            Arc::new(FakeInstaller::default()),
+        ))
+        .register::<EngramStatus, _>(agent_memory::EngramStatusHandler::new(engram.clone()))
+        .register::<EngramObservations, _>(agent_memory::EngramObservationsHandler::new(
+            engram.clone(),
+        ))
+        .register::<EngramStart, _>(agent_memory::EngramStartHandler::new(engram.clone()))
         .register::<AuditLogEntries, _>(audit::AuditLogQueryHandler::new(audit_trail.clone()))
         .register::<ClearAuditLog, _>(audit::ClearAuditLogHandler::new(audit_trail))
         .register::<GetSettings, _>(settings::GetSettingsHandler::new(app_settings.clone()))
@@ -759,23 +789,31 @@ fn bus() -> Bus {
         ))
         .register::<MemoryStatus, _>(memory::StatusHandler::new(memory_service.clone()))
         .register::<MemoryModuleMap, _>(memory::ModuleMapHandler::new(memory_service.clone()))
-        .register::<MemoryCommitNotes, _>(CommitReviewQueries::new(commit_review.clone()))
-        .register::<MemoryCommitTimeline, _>(CommitReviewQueries::new(commit_review.clone()))
-        .register::<MemoryCommitReviewPlan, _>(CommitReviewQueries::new(commit_review.clone()))
-        .register::<MemoryCommitReviewStatus, _>(CommitReviewQueue::new(
+        .register::<MemoryCommitNotes, _>(CommitNotesHandler::new(commit_review.clone()))
+        .register::<MemoryCommitTimeline, _>(CommitTimelineHandler::new(commit_review.clone()))
+        .register::<MemoryCommitReviewPlan, _>(CommitReviewPlanHandler::new(commit_review.clone()))
+        .register::<MemoryCommitReviewStatus, _>(CommitReviewStatusHandler::new(
             commit_review.clone(),
             commit_worker.clone(),
         ))
-        .register::<MemorySetCommitReview, _>(CommitReviewQueue::new(
+        .register::<MemorySetCommitReview, _>(SetCommitReviewHandler::new(
             commit_review.clone(),
             commit_worker.clone(),
         ))
-        .register::<MemoryReviewCommits, _>(CommitReviewQueue::new(
+        .register::<MemoryReviewCommits, _>(ReviewCommitsHandler::new(
             commit_review.clone(),
             commit_worker.clone(),
         ))
-        .register::<MemoryCancelCommitReview, _>(CommitReviewQueue::new(
-            commit_review.clone(),
+        .register::<MemoryEngramPublishStatus, _>(EngramPublishStatusHandler::new(
+            note_publisher.clone(),
+            commit_worker.clone(),
+        ))
+        .register::<MemorySetEngramPublish, _>(SetEngramPublishHandler::new(note_publisher.clone()))
+        .register::<MemoryPublishCommitNotes, _>(PublishCommitNotesHandler::new(
+            note_publisher.clone(),
+            commit_worker.clone(),
+        ))
+        .register::<MemoryCancelCommitReview, _>(CancelCommitReviewHandler::new(
             commit_worker.clone(),
         ))
         .register::<MemorySearch, _>(memory::SearchHandler::new(memory_service.clone()))
@@ -826,7 +864,7 @@ fn todos_los_mensajes_del_nucleo_tienen_handler() {
         OpenBlob::TYPE,
     ];
     let registered = bus().registered();
-    assert_eq!(registered.len(), 308 - app_only.len());
+    assert_eq!(registered.len(), 316 - app_only.len());
     assert!(app_only.iter().all(|t| !registered.contains(t)));
 }
 

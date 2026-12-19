@@ -39,6 +39,7 @@ impl GitRefCompare {
                     "--left-right",
                     side,
                     "--name-only",
+                    "-z",
                     "-M",
                     format!("--max-count={limit}"),
                     format!("--format={COMPARE_LOG_FORMAT}"),

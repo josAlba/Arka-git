@@ -141,8 +141,8 @@ pub fn CommitActionWizard(
                     } else {
                         store.success(act.label(), Some(out.message));
                     }
-                    on_done.run(());
-                    on_close.run(());
+                    on_done.try_run(());
+                    on_close.try_run(());
                 }
                 Err(e) => store.report(
                     &e,

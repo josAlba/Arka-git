@@ -40,6 +40,8 @@ use chrono::Utc;
 use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::runtime::{Builder, Runtime};
+
+use crate::engram_gateway::EngramMcpBridge;
 use uuid::Uuid;
 
 const HOST: &str = "127.0.0.1";
@@ -49,6 +51,13 @@ const MAX_HEADER_BYTES: usize = 64 * 1024;
 const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 const DEFAULT_REPO_MAP_BUDGET: u64 = 24_000;
 const TOML_START: &str = "# >>> arka-git MCP";
+/// F-44.2: cómo debe usar el agente la memoria de Engram expuesta por Arka.
+const ENGRAM_GUIDANCE: &str = "\n\nMemoria persistente (Engram) incluida: las herramientas mem_* son las de Engram y no \
+hace falta configurar Engram aparte. Al empezar, consulta mem_context o mem_search. Cuando descubras algo que merezca \
+recordarse (una decisión y su porqué, un bug corregido y su causa, un patrón, una configuración no obvia), guárdalo en \
+el momento con mem_save (título corto, tipo y contenido con **What**, **Why**, **Where** y **Learned**). Al cerrar \
+una tarea importante, usa mem_session_summary. Engram resuelve el proyecto a partir del repositorio: pasa «repo» si \
+trabajas en uno distinto del último configurado.";
 const TOML_END: &str = "# <<< arka-git MCP";
 
 const KNOWN_CLIENTS: [(&str, &str); 3] = [
@@ -374,6 +383,12 @@ impl McpServer {
         *lock(&self.inner.home) = home.into();
         self
     }
+
+    /// F-44.2: expone las herramientas `mem_*` de Engram (si está instalado) en este servidor.
+    pub fn with_engram(self, bridge: Arc<EngramMcpBridge>) -> Self {
+        *lock(&self.inner.engram) = Some(bridge);
+        self
+    }
 }
 
 impl arka_core::memory::application::McpControl for McpServer {
@@ -440,6 +455,8 @@ struct Inner {
     runtime: Option<Runtime>,
     running: AtomicBool,
     state: Mutex<State>,
+    /// F-44.2: puente opcional a `engram mcp`.
+    engram: Mutex<Option<Arc<EngramMcpBridge>>>,
 }
 
 impl Inner {
@@ -457,6 +474,7 @@ impl Inner {
             runtime,
             running: AtomicBool::new(false),
             state: Mutex::new(State::new()),
+            engram: Mutex::new(None),
         }
     }
 
@@ -734,7 +752,7 @@ impl Inner {
     }
 
     fn route(&self, request: &HttpRequest) -> HttpResponse {
-        let (path, query) = split_target(&request.target);
+        let (path, _query) = split_target(&request.target);
         // `/health` es público y no revela datos; no exige token ni cabeceras de sesión.
         if request.method == "GET" && path == "/health" {
             return json_response(200, json!({"ok": true}));
@@ -743,7 +761,7 @@ impl Inner {
             return json_response(403, json!({"error": "forbidden", "message": message}));
         }
         match (request.method.as_str(), path) {
-            ("POST", "/mcp") => self.route_mcp(request, query),
+            ("POST", "/mcp") => self.route_mcp(request),
             ("POST", _) => json_response(
                 404,
                 json!({"error": "not_found", "message": "Ruta no encontrada"}),
@@ -759,13 +777,13 @@ impl Inner {
         }
     }
 
-    fn route_mcp(&self, request: &HttpRequest, query: &str) -> HttpResponse {
+    /// Auditoría #413: el token solo se acepta en `Authorization: Bearer` (nunca en la URL).
+    fn route_mcp(&self, request: &HttpRequest) -> HttpResponse {
         let candidate = request
             .headers
             .get("authorization")
             .and_then(|value| bearer_token(value))
-            .map(str::to_string)
-            .or_else(|| query_param(query, "token"));
+            .map(str::to_string);
         if !self.token_matches(candidate.as_deref()) {
             let mut response = json_response(
                 401,
@@ -858,11 +876,11 @@ impl Inner {
                     "name": "arka-git",
                     "version": env!("CARGO_PKG_VERSION")
                 },
-                "instructions": "Servidor MCP local de solo lectura de Arka Git. Cada herramienta recibe el repositorio en sus argumentos."
+                "instructions": self.instructions()
             })),
             "notifications/initialized" | "notifications/cancelled" => return None,
             "ping" => Ok(json!({})),
-            "tools/list" => Ok(json!({"tools": tool_definitions()})),
+            "tools/list" => Ok(json!({"tools": self.tools()})),
             "tools/call" => self.call_tool(&params),
             "resources/list" => Ok(json!({
                 "resources": [
@@ -919,6 +937,9 @@ impl Inner {
                 "«arguments» debe ser un objeto JSON".to_string(),
             ));
         }
+        if EngramMcpBridge::handles(name) {
+            return Ok(self.call_engram(name, &args));
+        }
         match self.run_tool(name, &args) {
             Ok(text) => Ok(json!({
                 "content": [{"type": "text", "text": text}],
@@ -931,6 +952,58 @@ impl Inner {
                 }],
                 "isError": true
             })),
+        }
+    }
+
+    fn engram(&self) -> Option<Arc<EngramMcpBridge>> {
+        lock(&self.engram).clone()
+    }
+
+    /// Catálogo de Engram si hay puente, runtime y Engram instalado.
+    fn engram_catalog(&self) -> Option<crate::engram_gateway::BridgeCatalog> {
+        let bridge = self.engram()?;
+        self.runtime.as_ref()?.block_on(bridge.catalog())
+    }
+
+    /// Herramientas de Arka más las `mem_*` de Engram cuando está disponible.
+    fn tools(&self) -> Vec<Value> {
+        let mut tools = tool_definitions();
+        if let Some(catalog) = self.engram_catalog() {
+            tools.extend(catalog.tools);
+        }
+        tools
+    }
+
+    fn instructions(&self) -> String {
+        let mut text = String::from(
+            "Servidor MCP local de Arka Git. Sus herramientas de contexto son de solo lectura y \
+             reciben el repositorio en sus argumentos.",
+        );
+        if let Some(catalog) = self.engram_catalog() {
+            text.push_str(ENGRAM_GUIDANCE);
+            if let Some(engram) = catalog.instructions.filter(|i| !i.trim().is_empty()) {
+                text.push_str("\n\n--- Instrucciones de Engram ---\n");
+                text.push_str(&engram);
+            }
+        }
+        text
+    }
+
+    /// F-44.2: reenvía una herramienta `mem_*` a Engram; los fallos vuelven como `isError`.
+    fn call_engram(&self, name: &str, args: &Value) -> Value {
+        let error = |message: String| json!({"content": [{"type": "text", "text": message}], "isError": true});
+        let Some(bridge) = self.engram() else {
+            return error(format!(
+                "engram.disabled: la memoria de Engram no está activada en este servidor ({name})"
+            ));
+        };
+        let Some(runtime) = self.runtime.as_ref() else {
+            return error("mcp.runtime: el runtime del servidor MCP no está disponible".into());
+        };
+        let repo = self.last_repo().ok();
+        match runtime.block_on(bridge.call(name, args, repo.as_deref())) {
+            Ok(result) => result,
+            Err(e) => error(format!("{}: {}", e.code, e.message)),
         }
     }
 
@@ -1305,14 +1378,6 @@ fn origin_allowed(origin: &str, _port: Option<u16>) -> bool {
 fn bearer_token(value: &str) -> Option<&str> {
     let (scheme, token) = value.split_once(' ')?;
     scheme.eq_ignore_ascii_case("bearer").then(|| token.trim())
-}
-
-fn query_param(query: &str, key: &str) -> Option<String> {
-    query
-        .split('&')
-        .filter_map(|pair| pair.split_once('='))
-        .find(|(name, _)| *name == key)
-        .map(|(_, value)| percent_decode(value))
 }
 
 fn percent_decode(value: &str) -> String {
@@ -1793,29 +1858,38 @@ fn backup_path(path: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
+/// Escribe un archivo privado (0600 en Unix) de forma atómica: temporal nuevo en la misma carpeta,
+/// `sync_all` y `rename`, así un fallo a mitad nunca deja `~/.claude.json` truncado. Si el
+/// destino es un enlace simbólico se escribe en el archivo real y el enlace se conserva.
 fn write_private(path: &Path, bytes: &[u8]) -> AppResult<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| io_error("mcp.write-dir", parent, e))?;
-    }
+    let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let parent = target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent).map_err(|e| io_error("mcp.write-dir", parent, e))?;
+    let name = target
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let tmp = parent.join(format!(".{name}.{}.tmp", uuid::Uuid::new_v4()));
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        let mut file = fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(path)
-            .map_err(|e| io_error("mcp.write", path, e))?;
-        file.write_all(bytes)
-            .map_err(|e| io_error("mcp.write", path, e))?;
-        file.flush().map_err(|e| io_error("mcp.write", path, e))?;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600))
-            .map_err(|e| io_error("mcp.permissions", path, e))?;
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
     }
-    #[cfg(not(unix))]
-    {
-        fs::write(path, bytes).map_err(|e| io_error("mcp.write", path, e))?;
+    let written = options
+        .open(&tmp)
+        .and_then(|mut file| {
+            file.write_all(bytes)?;
+            file.sync_all()
+        })
+        .and_then(|()| fs::rename(&tmp, &target));
+    if let Err(e) = written {
+        let _ = fs::remove_file(&tmp);
+        return Err(io_error("mcp.write", &target, e));
     }
     Ok(())
 }
@@ -2080,6 +2154,64 @@ mod tests {
         assert_eq!(value, json!({"ok": true}));
     }
 
+    /// Auditoría #413: el token solo vale en `Authorization: Bearer`; en la URL acabaría en logs
+    /// e historiales.
+    #[test]
+    fn audit_413_el_token_en_la_query_string_no_autoriza() {
+        let fixture = fixture();
+        let port = start(&fixture);
+        let token = session_token(&fixture);
+        let body = json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}).to_string();
+        let request = format!(
+            "POST /mcp?token={token} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let (status, _) = raw(port, &request);
+        assert_eq!(status, 401);
+    }
+
+    /// Auditoría #413: `write_private` sustituye el archivo de forma atómica (temporal 0600 en la
+    /// misma carpeta + rename) y no deja temporales. Si el destino es un enlace simbólico (dotfiles
+    /// gestionados con stow, p. ej.), se escribe en el archivo real y el enlace se conserva.
+    #[test]
+    fn audit_413_write_private_es_atomico_y_privado() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("sub").join("config.json");
+        write_private(&path, b"uno").expect("primera");
+        write_private(&path, b"dos").expect("segunda");
+        assert_eq!(fs::read(&path).expect("leer"), b"dos");
+        let entries: Vec<_> = fs::read_dir(path.parent().expect("padre"))
+            .expect("dir")
+            .map(|e| e.expect("entrada").file_name())
+            .collect();
+        assert_eq!(entries, [std::ffi::OsString::from("config.json")]);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&path).expect("meta").permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "{mode:o}");
+            let real = dir.path().join("dotfiles").join("claude.json");
+            fs::create_dir_all(real.parent().expect("padre")).expect("dotfiles");
+            fs::write(&real, b"{}").expect("real");
+            let link = dir.path().join("enlace.json");
+            std::os::unix::fs::symlink(&real, &link).expect("symlink");
+            write_private(&link, b"nuevo").expect("sobre enlace");
+            assert_eq!(fs::read(&real).expect("leer"), b"nuevo");
+            assert!(
+                fs::symlink_metadata(&link)
+                    .expect("meta")
+                    .file_type()
+                    .is_symlink()
+            );
+            assert_eq!(
+                fs::read_dir(real.parent().expect("padre"))
+                    .expect("dir")
+                    .count(),
+                1
+            );
+        }
+    }
+
     #[test]
     fn f_21_5_token_invalido_devuelve_401() {
         let fixture = fixture();
@@ -2171,6 +2303,96 @@ mod tests {
         ] {
             assert!(names.contains(&expected), "falta {expected}");
         }
+    }
+
+    fn tool_names(port: u16, token: &str) -> Vec<String> {
+        let (_, body) = rpc(port, Some(token), "tools/list", json!({}));
+        let value: Value = serde_json::from_str(&body).expect("json");
+        value["result"]["tools"]
+            .as_array()
+            .expect("tools")
+            .iter()
+            .filter_map(|tool| tool["name"].as_str().map(str::to_string))
+            .collect()
+    }
+
+    #[test]
+    fn f_44_2_sin_engram_tools_list_no_cambia_y_mem_da_error_claro() {
+        let fixture = fixture();
+        let fixture = Fixture {
+            server: fixture.server.with_engram(Arc::new(EngramMcpBridge::new(
+                "arka-engram-inexistente-123",
+                Vec::new(),
+            ))),
+            ..fixture
+        };
+        let port = start(&fixture);
+        let token = session_token(&fixture);
+
+        let names = tool_names(port, &token);
+        assert_eq!(names.len(), tool_definitions().len());
+        assert!(names.iter().all(|n| !n.starts_with("mem_")));
+
+        let (_, body) = rpc(port, Some(&token), "initialize", json!({}));
+        let value: Value = serde_json::from_str(&body).expect("json");
+        let instructions = value["result"]["instructions"].as_str().unwrap();
+        assert!(!instructions.contains("Engram"));
+
+        let (status, body) = rpc(
+            port,
+            Some(&token),
+            "tools/call",
+            json!({"name": "mem_save", "arguments": {"title": "x", "content": "y"}}),
+        );
+        assert_eq!(status, 200);
+        let value: Value = serde_json::from_str(&body).expect("json");
+        assert_eq!(value["result"]["isError"], true);
+        let text = value["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.starts_with("engram.not-installed"), "{text}");
+    }
+
+    #[test]
+    fn f_44_2_sin_puente_mem_tambien_es_error_de_herramienta() {
+        let fixture = fixture();
+        let port = start(&fixture);
+        let token = session_token(&fixture);
+        let (_, body) = rpc(
+            port,
+            Some(&token),
+            "tools/call",
+            json!({"name": "mem_search", "arguments": {"query": "x"}}),
+        );
+        let value: Value = serde_json::from_str(&body).expect("json");
+        assert_eq!(value["result"]["isError"], true);
+    }
+
+    #[test]
+    fn f_44_2_con_engram_real_expone_mem_save_e_instrucciones() {
+        let Some(binary) = crate::binary::locate_program("engram") else {
+            return;
+        };
+        let data = tempfile::tempdir().unwrap();
+        let env = vec![(
+            "ENGRAM_DATA_DIR".to_string(),
+            data.path().to_string_lossy().into_owned(),
+        )];
+        let fixture = fixture();
+        let fixture = Fixture {
+            server: fixture
+                .server
+                .with_engram(Arc::new(EngramMcpBridge::new(binary, env))),
+            ..fixture
+        };
+        let port = start(&fixture);
+        let token = session_token(&fixture);
+        let names = tool_names(port, &token);
+        assert!(names.iter().any(|n| n == "repo_map"));
+        assert!(names.iter().any(|n| n == "mem_save"));
+        assert!(names.iter().any(|n| n == "mem_search"));
+        let (_, body) = rpc(port, Some(&token), "initialize", json!({}));
+        let value: Value = serde_json::from_str(&body).expect("json");
+        let instructions = value["result"]["instructions"].as_str().unwrap();
+        assert!(instructions.contains("mem_save"));
     }
 
     #[test]

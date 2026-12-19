@@ -149,6 +149,16 @@ pub fn page_max_width(rows: &[GraphRowDto]) -> u32 {
     rows.iter().map(|r| r.width).max().unwrap_or(1).max(1)
 }
 
+/// Audit-P3: huella del contenido de una fila del grafo. Con la clave `(hash, huella)` una
+/// recarga reutiliza las filas que no cambian aunque se desplacen, y vuelve a pintar las que
+/// cambian sin cambiar de hash (refs, «sin subir», worktrees…). No depende de la posición.
+pub fn graph_row_fingerprint(row: &GraphRowDto) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    format!("{row:?}").hash(&mut hasher);
+    hasher.finish()
+}
+
 /// Color estable de un worktree (F-16.6).
 ///
 /// Es la función que deben usar también las pestañas de terminal de F-18 (#35): reciben
@@ -1236,6 +1246,22 @@ mod head_anchor_tests {
             unpushed: false,
             remote_only: false,
         }
+    }
+
+    #[test]
+    fn audit_p3_la_huella_de_la_fila_cambia_con_su_contenido() {
+        let base = row(0, 1, Vec::new());
+        assert_eq!(
+            graph_row_fingerprint(&base),
+            graph_row_fingerprint(&base.clone())
+        );
+        let pushed = GraphRowDto {
+            unpushed: true,
+            ..base.clone()
+        };
+        assert_ne!(graph_row_fingerprint(&base), graph_row_fingerprint(&pushed));
+        let tagged = row(0, 1, vec![head()]);
+        assert_ne!(graph_row_fingerprint(&base), graph_row_fingerprint(&tagged));
     }
 
     fn head() -> RefLabelDto {
