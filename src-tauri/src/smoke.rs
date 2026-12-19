@@ -81,7 +81,7 @@ const STEPS: &[Step] = &[
         name: "02a-asistente",
         action: "arkaClick('.panels-group .tool'); setTimeout(() => arkaClick('.panels-group .tool'), 3500)",
         expect: (
-            ".assistant-panel.open:has(.assistant-tabs) .assistant-context-ring",
+            ".assistant-panel.open:has(.assistant-tabs):has(.typing-layer) .assistant-context-ring",
             1,
         ),
     },
@@ -111,8 +111,13 @@ const STEPS: &[Step] = &[
         expect: (".heat-cell", 300),
     },
     Step {
+        name: "05b-apariencia",
+        action: "arkaClick('.tab[aria-label=\"Ajustes\"]')",
+        expect: (".visual-settings .segmented-option", 6),
+    },
+    Step {
         name: "06-ajustes-ia",
-        action: "arkaClick('.tab[aria-label=\"Ajustes\"]'); setTimeout(() => arkaClick('.side-item','Inteligencia'), 600)",
+        action: "arkaClick('.side-item','Inteligencia')",
         expect: (".provider-card", 3),
     },
     Step {

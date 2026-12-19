@@ -1222,6 +1222,7 @@ pub fn AssistantPanel(
     // #227: modo del composer (chat con contexto, investigar o plan).
     let mode = RwSignal::new(ComposerMode::default());
     let input_ref = NodeRef::<Textarea>::new();
+    let sparks = crate::appearance::Sparks::new();
 
     let branches = use_async(move || {
         call(VcBranches {
@@ -2471,6 +2472,7 @@ pub fn AssistantPanel(
                         .collect_view()}
                 </div>
                 <div class="assistant-box">
+                    {sparks.layer()}
                     <div class="assistant-chips">{chips}</div>
                     <textarea
                         class="textarea assistant-input" disabled=move || switching.get()
@@ -2483,7 +2485,12 @@ pub fn AssistantPanel(
                             ComposerMode::Plan => t("assistant.placeholder_plan"),
                         }
                         prop:value=move || draft.get()
-                        on:input=move |e| draft.set(event_target_value(&e))
+                        on:input=move |e| {
+                            if wasm_bindgen::JsCast::dyn_ref::<web_sys::InputEvent>(&e).is_some_and(|input| input.input_type().starts_with("insert") && !input.is_composing()) {
+                                sparks.emit();
+                            }
+                            draft.set(event_target_value(&e));
+                        }
                         on:keydown=move |e| {
                             let key = e.key();
                             let pressed = ComposerKey {

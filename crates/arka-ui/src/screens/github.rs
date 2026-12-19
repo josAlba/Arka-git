@@ -1520,7 +1520,17 @@ pub fn GitHubView(
                     number,
                 })
                 .await
-                .map(Some),
+                .map(|detail| {
+                    if let Some(repo) = path.try_get_value() {
+                        for c in &detail.commits {
+                            crate::store::save_pref(
+                                &format!("arka.review.pr:{repo}:{}", c.oid),
+                                &number.to_string(),
+                            );
+                        }
+                    }
+                    Some(detail)
+                }),
                 None => Ok(None),
             }
         }

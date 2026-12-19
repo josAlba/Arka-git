@@ -99,6 +99,54 @@ pub const DICT: &[Entry] = &[
         "Descartar notificación",
         "Dismiss notification"
     ),
+    entry!("visual.glass", "Modo cristal", "Glass mode"),
+    entry!("visual.opacity", "Opacidad del fondo", "Background opacity"),
+    entry!("visual.typing", "Efectos al escribir", "Typing effects"),
+    entry!(
+        "visual.help",
+        "Los iconos aparecen sobre el editor del asistente. Se ocultan con movimiento reducido.",
+        "Icons appear above the assistant editor. Reduced motion hides them."
+    ),
+    entry!("visual.style", "Estilo", "Style"),
+    entry!("visual.intensity", "Intensidad", "Intensity"),
+    entry!("visual.packages", "Paquetes", "Packages"),
+    entry!("visual.pixel", "Píxel", "Pixel"),
+    entry!("visual.low", "Suave", "Low"),
+    entry!("visual.medium", "Media", "Medium"),
+    entry!("visual.high", "Alta", "High"),
+    entry!(
+        "visual.search",
+        "Buscar por mensaje, autor o hash",
+        "Search by message, author or hash"
+    ),
+    entry!("visual.more", "Cargar más commits", "Load more commits"),
+    entry!(
+        "visual.none",
+        "Sin commits que mostrar",
+        "No commits to show"
+    ),
+    entry!("visual.unlinked", "Sin PR identificada", "No identified PR"),
+    entry!("visual.recent", "Commits recientes", "Recent commits"),
+    entry!("visual.done", "Commits revisados", "Reviewed commits"),
+    entry!("visual.choose", "Elegir commit", "Choose commit"),
+    entry!(
+        "visual.unique",
+        "{n} commits exclusivos",
+        "{n} unique commits"
+    ),
+    entry!(
+        "visual.refs",
+        "Elegir rama o etiqueta",
+        "Choose branch or tag"
+    ),
+    entry!(
+        "visual.root",
+        "El commit inicial no tiene padre para comparar",
+        "The initial commit has no parent for comparison"
+    ),
+    entry!("visual.single", "1 commit exclusivo", "1 unique commit"),
+    entry!("visual.list", "Lista", "List"),
+    entry!("visual.grid", "Tarjetas", "Cards"),
     entry!("app.settings", "Ajustes", "Settings"),
     entry!("app.profile", "Perfil e identidad", "Profile and identity"),
     entry!("app.profile_menu_edit", "Editar perfil", "Edit profile"),
@@ -10661,18 +10709,13 @@ pub const DICT: &[Entry] = &[
     entry!("review.title", "Revisión", "Review"),
     entry!(
         "review.subtitle",
-        "Revisa los cambios de una PR o una rama, marca lo revisado y comenta líneas.",
-        "Review the changes of a PR or a branch, mark what you reviewed and comment on lines."
+        "Elige un commit para revisar sus archivos o retoma una revisión por PR.",
+        "Pick a commit to review its files or resume a review by PR."
     ),
     entry!(
         "review.loading",
         "Cargando la revisión…",
         "Loading the review…"
-    ),
-    entry!(
-        "review.empty",
-        "Elige una PR en GitHub o «Revisar rama» en la barra lateral",
-        "Pick a PR in GitHub or «Review branch» in the sidebar"
     ),
     entry!("review.base", "Base", "Base"),
     entry!("review.head", "Rama revisada", "Reviewed branch"),
@@ -10879,11 +10922,11 @@ pub const DICT: &[Entry] = &[
     entry!("compare.title", "Comparar", "Compare"),
     entry!(
         "compare.subtitle",
-        "Qué commits y archivos tiene cada lado desde su ancestro común.",
-        "Which commits and files each side has since their common ancestor."
+        "Elige dos ramas, etiquetas o commits. Verás qué aporta cada lado y qué archivos cambian.",
+        "Choose two branches, tags or commits to see unique commits and changed files."
     ),
-    entry!("compare.base", "Base", "Base"),
-    entry!("compare.compared", "Comparada", "Compared"),
+    entry!("compare.base", "Base de referencia", "Reference base"),
+    entry!("compare.compared", "Cambios de", "Changes from"),
     entry!(
         "compare.ref_placeholder",
         "Rama, tag o commit",
@@ -12654,8 +12697,8 @@ pub const DICT: &[Entry] = &[
     entry!("notes.title", "Notas de commit", "Commit notes"),
     entry!(
         "notes.subtitle",
-        "Anotaciones de refs/notes/commits: no cambian los commits.",
-        "Annotations from refs/notes/commits: they do not change the commits."
+        "Guarda contexto junto a un commit sin modificar su historial.",
+        "Keep context with a commit without changing its history."
     ),
     entry!(
         "notes.push_warning_title",

@@ -12,7 +12,8 @@ use arka_contract::{
 };
 use leptos::prelude::*;
 
-use crate::compare::{default_base, default_compared, ref_suggestions};
+use super::commit_picker::{Choice, CommitPicker, record};
+use crate::compare::ref_suggestions;
 use crate::components::improvements_panel::ImprovementsDialog;
 use crate::components::model_switcher::ModelSwitcher;
 use crate::components::ui::{Callout, CommandPreview, ConfirmDanger, Empty, ViewHeader, Wizard};
@@ -299,6 +300,8 @@ pub fn ReviewView(
     let path = StoredValue::new(repo);
     let tab = StoredValue::new(request_repo);
     let target = RwSignal::new(None::<ReviewTargetDto>);
+    let commit = RwSignal::new(None::<Choice>);
+    let marking = RwSignal::new(0u32);
     let review = RwSignal::new(None::<ReviewDto>);
     let error = RwSignal::new(None::<String>);
     let loading = RwSignal::new(false);
@@ -343,6 +346,9 @@ pub fn ReviewView(
                         .flatten()
                         .filter(|p| dto.files.iter().any(|f| &f.path == p));
                     selected.try_set(keep.or_else(|| dto.files.first().map(|f| f.path.clone())));
+                    if let Some(c) = commit.try_get_untracked().flatten() {
+                        record(&repo, &c, dto.total > 0 && dto.total == dto.reviewed);
+                    }
                     review.try_set(Some(dto));
                 }
                 Err(e) => {
@@ -356,7 +362,11 @@ pub fn ReviewView(
                 published_error.try_set(None);
                 return;
             }
-            match call(ReviewPrComments { repo, target: tgt }).await {
+            let comments = call(ReviewPrComments { repo, target: tgt }).await;
+            if seq.try_with_value(|n| *n) != Some(id) {
+                return;
+            }
+            match comments {
                 Ok(list) => {
                     published.try_set(list);
                     published_error.try_set(None);
@@ -370,6 +380,10 @@ pub fn ReviewView(
     });
 
     let open_target = Callback::new(move |tgt: ReviewTargetDto| {
+        review.set(None);
+        published.set(Vec::new());
+        published_error.set(None);
+        filter.set(ReviewFilter::All);
         base_input.set(tgt.base.clone());
         head_input.set(tgt.head.clone());
         suggestions.set(Vec::new());
@@ -380,7 +394,7 @@ pub fn ReviewView(
         load.run(());
     });
 
-    // Petición de la pestaña GitHub o de la barra lateral; si no hay, la rama actual frente a main.
+    // Mantener las entradas explícitas desde GitHub y la barra lateral.
     let branches = use_async(move || {
         call(VcBranches {
             repo: path.get_value(),
@@ -392,21 +406,28 @@ pub fn ReviewView(
     Effect::new(move |_| {
         if let Some(pending) = request.get() {
             request.set(None);
+            commit.set(None);
             open_target.run(pending);
-            return;
-        }
-        if target.with_untracked(Option::is_some) {
-            return;
-        }
-        let Some(data) = branches.data.get() else {
-            return;
-        };
-        if let Some(base) = default_base(&data)
-            && let Some(head) = default_compared(&data, &base)
-        {
-            open_target.run(branch_target(&base, &head));
         }
     });
+    let choose = Callback::new(move |c: Choice| {
+        let Some(parent) = &c.parent else {
+            return;
+        };
+        let tgt = branch_target(parent, &c.hash);
+        commit.set(Some(c));
+        open_target.run(tgt);
+    });
+    let back = move |_: web_sys::MouseEvent| {
+        seq.update_value(|n| *n += 1);
+        target.set(None);
+        review.set(None);
+        error.set(None);
+        selected.set(None);
+        loading.set(false);
+        commit.set(None);
+        composer.set(None);
+    };
 
     let hashes = Memo::new(move |_| {
         review.with(|r| {
@@ -451,6 +472,8 @@ pub fn ReviewView(
                 r.reviewed = apply_mark(&mut r.files, &file, reviewed);
             }
         });
+        marking.update(|n| *n += 1);
+        let id = seq.get_value();
         spawn(async move {
             let r = call(MarkReviewFile {
                 repo: path.get_value(),
@@ -460,9 +483,22 @@ pub fn ReviewView(
                 reviewed,
             })
             .await;
+            marking.try_update(|n| *n -= 1);
+            if seq.try_get_value() != Some(id) {
+                return;
+            }
             if let Err(e) = r {
                 store.report(&e, &t("review.mark_failed"));
                 load.try_run(());
+            } else if marking.try_get_untracked() == Some(0)
+                && let Some(c) = commit.try_get_untracked().flatten()
+                && let Some(repo) = path.try_get_value()
+                && let Some(done) = review.try_with_untracked(|r| {
+                    r.as_ref()
+                        .is_some_and(|d| d.total > 0 && d.total == d.reviewed)
+                })
+            {
+                record(&repo, &c, done);
             }
         });
     };
@@ -576,6 +612,16 @@ pub fn ReviewView(
 
     let header = move || {
         let tgt = target.get()?;
+        if let Some(c) = commit.get() {
+            return Some(
+                view! {<div class="review-target">
+                    <Icon name="commit" /><code>{c.hash.chars().take(7).collect::<String>()}</code>
+                    <span class="ellipsis" title=c.summary.clone()>{c.summary.clone()}</span>
+                    {c.pr.map(|n|view!{<span class="badge">{format!("PR #{n}")}</span>})}
+                </div>}
+                .into_any(),
+            );
+        }
         Some(match tgt.pr {
             Some(n) => view! {
                 <div class="review-target">
@@ -916,6 +962,11 @@ pub fn ReviewView(
                 class="review-head"
             >
                 {header}
+                <Show when=move ||target.with(Option::is_some)>
+                    <button class="btn review-back" disabled=move || { marking.get() > 0 || ai_busy.get() } on:click=back>
+                        <Icon name="commit" />{move ||t("visual.choose")}
+                    </button>
+                </Show>
             </ViewHeader>
 
             {move || error.get().map(|message| view! { <Callout kind="danger">{message}</Callout> })}
@@ -926,7 +977,7 @@ pub fn ReviewView(
             }}
             {move || {
                 (!loading.get() && review.with(Option::is_none) && error.with(Option::is_none) && target.with(Option::is_none))
-                    .then(|| view! { <Empty title=move || t("review.empty") icon="eye" /> })
+                    .then(|| view! { <CommitPicker repo=path.get_value() reviewing=true choose=choose /> })
             }}
 
             <Show when=move || review.with(Option::is_some)>

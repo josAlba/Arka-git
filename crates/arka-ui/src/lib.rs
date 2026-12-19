@@ -93,6 +93,8 @@ mod a11y;
 #[cfg(target_arch = "wasm32")]
 mod app;
 #[cfg(target_arch = "wasm32")]
+mod appearance;
+#[cfg(target_arch = "wasm32")]
 mod components;
 #[cfg(target_arch = "wasm32")]
 mod icons;
@@ -113,6 +115,7 @@ mod util;
 #[cfg(target_arch = "wasm32")]
 pub fn start() {
     console_error_panic_hook::set_once();
+    appearance::install();
     // Ventana del asistente: la misma app, montando solo el chat del repositorio.
     let search = web_sys::window()
         .and_then(|w| w.location().search().ok())

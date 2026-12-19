@@ -7,7 +7,7 @@
 use arka_contract::{CommitNoteDto, PushNotes, VcBranches, VcNotes};
 use leptos::prelude::*;
 
-use crate::archive_notes::{filter_notes, note_preview, push_notes_command};
+use crate::archive_notes::{filter_notes, push_notes_command};
 use crate::components::commit_notes::{NoteEditorWizard, RemoveNoteWizard};
 use crate::components::ui::{Callout, CommandPreview, Empty, ViewHeader, Wizard};
 use crate::i18n::{t, tf, ts};
@@ -51,6 +51,8 @@ pub fn RepoNotesView(
                 .unwrap_or_default()
         })
     };
+    let cards = RwSignal::new(true);
+    let picking = RwSignal::new(false);
     let query = RwSignal::new(String::new());
     let action = RwSignal::new(None::<NoteAction>);
     let reload = Callback::new(move |()| notes.reload());
@@ -78,14 +80,14 @@ pub fn RepoNotesView(
                     .into_any();
                 }
                 view! {
-                    <ul class="notes-list" aria-label=move || t("notes.list_aria")>
+                    <ul class="notes-list" class:cards=move ||cards.get() aria-label=move || t("notes.list_aria")>
                         {shown
                             .into_iter()
                             .map(|n| {
                                 let open_hash = n.hash.clone();
                                 let edit = n.clone();
                                 let remove = n.clone();
-                                let preview = note_preview(&n.note, 140);
+                                let preview = n.note.clone();
                                 view! {
                                     <li class="note-row">
                                         <span class="note-row-icon"><Icon name="note" /></span>
@@ -145,6 +147,9 @@ pub fn RepoNotesView(
                 icon="note"
                 class="notes-header"
             >
+                <button class="btn primary notes-new" disabled=move ||notes.data.with(Option::is_none) on:click=move |_|picking.update(|v|*v=!*v)>
+                    <Icon name="plus" />{move ||if picking.get(){t("common.cancel")}else{t("notes.add")}}
+                </button>
                 <button
                     class="btn notes-refresh"
                     type="button"
@@ -158,7 +163,16 @@ pub fn RepoNotesView(
                     {move || t("common.refresh")}
                 </button>
             </ViewHeader>
-            <div class="callout warn notes-push-warning" role="note">
+            <Show when=move ||picking.get()>
+                <super::commit_picker::CommitPicker repo=path.get_value() choose=move |c:super::commit_picker::Choice|{
+                    let existing=notes.data.with_untracked(|list|list.as_ref()?.iter().find(|n|n.hash==c.hash).cloned());
+                    picking.set(false);
+                    action.set(Some(NoteAction::Edit(existing.unwrap_or_else(||CommitNoteDto{
+                        short_hash:c.hash.chars().take(7).collect(), hash:c.hash, summary:c.summary,author_name:c.author,date:c.date,note:String::new()
+                    }))));
+                }/>
+            </Show>
+            <div class="callout notes-push-warning" role="note">
                 <span class="icon"><Icon name="cloud" /></span>
                 <div class="grow">
                     <strong>{move || t("notes.push_warning_title")}</strong>
@@ -185,6 +199,10 @@ pub fn RepoNotesView(
                     prop:value=move || query.get()
                     on:input=move |e| query.set(event_target_value(&e))
                 />
+                <div class="segmented">
+                    <button class="segmented-option" aria-pressed=move ||cards.get().to_string() on:click=move |_|cards.set(true)>{move ||t("visual.grid")}</button>
+                    <button class="segmented-option" aria-pressed=move ||(!cards.get()).to_string() on:click=move |_|cards.set(false)>{move ||t("visual.list")}</button>
+                </div>
                 <span class="muted notes-count" aria-live="polite">
                     {move || {
                         let total = notes.data.with(|n| n.as_ref().map_or(0, Vec::len));

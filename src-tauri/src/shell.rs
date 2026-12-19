@@ -219,6 +219,12 @@ impl<R: Runtime> Handler<OpenAssistantWindow> for OpenAssistantWindowHandler<R> 
         let url = WebviewUrl::App(assistant_window_url(&msg.repo).into());
         WebviewWindowBuilder::new(&self.0, label, url)
             .title(format!("Asistente · {name} — Arka Git"))
+            .transparent(true)
+            .effects(
+                tauri::window::EffectsBuilder::new()
+                    .effect(tauri::window::Effect::Sidebar)
+                    .build(),
+            )
             .inner_size(520.0, 780.0)
             .min_inner_size(360.0, 420.0)
             .build()
