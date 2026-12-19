@@ -1274,7 +1274,12 @@ mod tests {
     #[tokio::test]
     async fn delete_branches_en_el_bus_real_queda_en_el_diario_para_deshacer() {
         let tmp = tempfile::tempdir().unwrap();
+        // git no lee `GIT_CONFIG_GLOBAL` con el prefijo `\\?\` que añade Windows.
         let root = std::fs::canonicalize(tmp.path()).unwrap();
+        let root = match root.to_string_lossy().strip_prefix(r"\\?\") {
+            Some(rest) => std::path::PathBuf::from(rest),
+            None => root,
+        };
         let repo_dir = root.join("repo");
         std::fs::create_dir(&repo_dir).unwrap();
         let repo = repo_dir.to_string_lossy().into_owned();
