@@ -345,11 +345,15 @@ pub fn plan_undo(entry: Option<&JournalEntry>, current: &RefSnapshot, work: Work
                     if after.is_some() {
                         continue;
                     }
-                    if current
+                    if let Some(existing) = current
                         .tracked_branches
                         .iter()
-                        .any(|c| c.name == before.name && c.hash.is_some())
+                        .find(|c| c.name == before.name)
+                        && existing.hash.is_some()
                     {
+                        if existing.hash.as_deref() == Some(at) {
+                            continue;
+                        }
                         return UndoPlan::blocked(UndoBlockDto::BranchExists);
                     }
                     branches.push((before.name.clone(), at.to_string()));
@@ -747,6 +751,19 @@ mod tests {
         assert_eq!(
             plan_undo(Some(&e), &moved, CLEAN).blocked,
             Some(UndoBlockDto::HeadMoved)
+        );
+    }
+
+    #[test]
+    fn f_05_ref_snapshot_legacy_sin_tracked_branches_se_lee_y_no_se_reescribe() {
+        let legacy = r#"{"branch":"main","head":"aaa","tracked":"fff"}"#;
+        let snap: RefSnapshot = serde_json::from_str(legacy).expect("legacy");
+        assert!(snap.tracked_branches.is_empty());
+        let again = serde_json::to_string(&snap).expect("serialize");
+        assert!(!again.contains("trackedBranches"), "{again}");
+        assert_eq!(
+            serde_json::from_str::<RefSnapshot>(&again).expect("roundtrip"),
+            snap
         );
     }
 

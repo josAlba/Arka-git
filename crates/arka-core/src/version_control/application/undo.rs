@@ -486,8 +486,20 @@ impl Handler<UndoLastOperation> for UndoLastOperationHandler {
                 self.branches.create(repo, &name, &at, false).await?
             }
             Some(UndoAction::RecreateBranches { branches }) => {
-                for (name, at) in branches {
-                    self.branches.create(repo, &name, &at, false).await?;
+                let mut failures = Vec::new();
+                for (name, at) in &branches {
+                    if let Err(e) = self.branches.create(repo, name, at, false).await {
+                        failures.push(format!("{name} ({})", e.message));
+                    }
+                }
+                if !failures.is_empty() {
+                    return fail(
+                        "undo.partial",
+                        format!(
+                            "No se pudieron recrear todas las ramas: {}",
+                            failures.join(", ")
+                        ),
+                    );
                 }
             }
             Some(UndoAction::MoveBranch { name, to }) => {
@@ -894,6 +906,96 @@ mod tests {
         );
         assert!(!calls.iter().any(|c| c.contains("feature/c")), "{calls:?}");
         assert!(!calls.iter().any(|c| c.contains("feature/wt")), "{calls:?}");
+    }
+
+    #[test]
+    fn f_05_deshacer_lote_intenta_todas_las_ramas_e_informa_los_fallos() {
+        let refs = Arc::new(FakeRefs::at("main", "aaa"));
+        let branches = Arc::new(FakeBranches {
+            refs: Some(refs.clone()),
+            create_failures: vec!["feature/a".into()],
+            ..Default::default()
+        });
+        let store = journal();
+        let entry = JournalEntry {
+            id: 0,
+            repo: "/r".into(),
+            operation: JournalOperation::DeleteBranch,
+            at: "2026-12-08T09:00:00.000Z".into(),
+            description: "feature/a, feature/b".into(),
+            tracked_branch: None,
+            before: RefSnapshot {
+                branch: Some("main".into()),
+                head: Some("aaa".into()),
+                tracked: None,
+                tracked_branches: vec![
+                    BranchTip {
+                        name: "feature/a".into(),
+                        hash: Some("a11".into()),
+                    },
+                    BranchTip {
+                        name: "feature/b".into(),
+                        hash: Some("b22".into()),
+                    },
+                ],
+            },
+            after: RefSnapshot {
+                branch: Some("main".into()),
+                head: Some("aaa".into()),
+                tracked: None,
+                tracked_branches: vec![
+                    BranchTip {
+                        name: "feature/a".into(),
+                        hash: None,
+                    },
+                    BranchTip {
+                        name: "feature/b".into(),
+                        hash: None,
+                    },
+                ],
+            },
+            undone: false,
+        };
+        let id = recorded(&store, entry);
+        let plan = run(
+            &UndoPreviewHandler::new(
+                refs.clone(),
+                Arc::new(FakeWorkingTree::new()),
+                store.clone(),
+            ),
+            VcUndoPreview { repo: "/r".into() },
+        )
+        .unwrap();
+        assert_eq!(plan.action, Some(UndoActionDto::RecreateBranches));
+
+        let e = run(
+            &UndoLastOperationHandler::new(
+                refs.clone(),
+                Arc::new(FakeWorkingTree::new()),
+                branches.clone(),
+                store.clone(),
+            ),
+            UndoLastOperation {
+                repo: "/r".into(),
+                entry_id: id,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "undo.partial");
+        assert!(e.message.contains("feature/a"), "{}", e.message);
+        let calls = branches.calls();
+        assert!(
+            calls.iter().any(|c| c == "create:feature/a:a11:false"),
+            "{calls:?}"
+        );
+        assert!(
+            calls.iter().any(|c| c == "create:feature/b:b22:false"),
+            "{calls:?}"
+        );
+        assert_eq!(refs.branch("feature/a"), None);
+        assert_eq!(refs.branch("feature/b").as_deref(), Some("b22"));
+        let journal = futures::executor::block_on(store.load()).unwrap();
+        assert_eq!(journal.last_for("/r").map(|e| e.id), Some(id));
     }
 
     #[test]

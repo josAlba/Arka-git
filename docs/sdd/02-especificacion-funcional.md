@@ -409,11 +409,12 @@ Escenario: Push tras commit
   «Eliminar todas las ramas de la carpeta». El borrado abre un wizard con resumen por rama (rama actual y ramas
   extraídas en worktrees se omiten con aviso, las no fusionadas se marcan con opción explícita de forzar y aviso de
   pérdida, y se indican los commits sin subir), confirmación con `git branch -d|-D <ramas>` y resultado por rama:
-  si una falla, se informa sin abortar las demás. El resumen muestra el SHA del último commit (tip) de cada rama
-  para poder recuperarla manualmente; el borrado en lote queda en el diario de operaciones (`JournaledHandler`) y
-  «Deshacer» recrea cada rama borrada en su hash anterior (las omitidas o fallidas no se tocan). La vista previa es
-  `vc.branchDeletePreview` y el borrado en lote `vc.deleteBranches`; lógica pura en `branch_delete.rs` (dominio) y
-  `branch_selection.rs` (UI).
+  si una falla, se informa sin abortar las demás. El resumen muestra el SHA completo del último commit (tip) de
+  cada rama para poder recuperarla manualmente; el borrado en lote queda en el diario de operaciones y «Deshacer»
+  intenta recrear cada rama borrada en su hash anterior (las omitidas o fallidas no se tocan); si alguna recreación
+  falla, se intenta el resto y se informa el motivo por rama, dejando la entrada pendiente para reintentar. La vista
+  previa es `vc.branchDeletePreview` y el borrado en lote `vc.deleteBranches` (devuelve `OperationOutcomeDto` con
+  `branchResults`); lógica pura en `branch_delete.rs` (dominio) y `branch_selection.rs` (UI).
 - Crear (desde HEAD / commit / rama), renombrar, borrar (wizard con aviso si no está mergeada), checkout,
   establecer upstream, comparar dos ramas (vista «Comparar», ver F-30).
 - Checkout con cambios locales → wizard: "Hacer stash y cambiar", "Llevar cambios", "Cancelar".

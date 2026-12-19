@@ -449,6 +449,8 @@ pub struct FakeBranches {
     pub calls: Mutex<Vec<String>>,
     /// Ramas cuyo `delete` falla con `git.branch-not-merged` (F-05, #407).
     pub delete_failures: Vec<String>,
+    /// Ramas cuyo `create` falla al deshacer un borrado (F-05, #407).
+    pub create_failures: Vec<String>,
     /// F-05 (#407): referencias en memoria para probar el diario de un borrado en lote.
     pub refs: Option<Arc<FakeRefs>>,
 }
@@ -480,6 +482,12 @@ impl BranchWriter for FakeBranches {
             .lock()
             .unwrap()
             .push(format!("create:{name}:{from}:{checkout}"));
+        if self.create_failures.iter().any(|n| n == name) {
+            return Err(crate::shared::DomainError::new(
+                "branch.create-failed",
+                format!("No se pudo crear la rama {name}"),
+            ));
+        }
         if let Some(refs) = &self.refs {
             refs.set_branch(name, from);
         }
