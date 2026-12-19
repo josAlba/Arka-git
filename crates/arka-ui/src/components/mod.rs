@@ -12,6 +12,7 @@ pub mod diff_selection;
 pub mod diff_view;
 pub mod external_tool;
 pub mod file_history;
+pub mod file_history_view;
 pub mod file_stage_view;
 pub mod graph_focus_modal;
 pub mod heatmap;

@@ -48,6 +48,7 @@ use crate::branch_worktree;
 use crate::compare::default_base;
 use crate::components::archive_wizard::ArchiveWizard;
 use crate::components::audit_panel::AuditPanel;
+use crate::components::file_history_view::FileHistoryView;
 use crate::components::highlight::Highlighted;
 use crate::components::split_tool::SplitTool;
 use crate::components::terminal_panel::TerminalPanel;
@@ -56,6 +57,7 @@ use crate::components::ui::{
 };
 use crate::components::view_tabs::ViewTabs;
 use crate::fetch_changes::{fetch_brought_changes, refs_changed};
+use crate::file_history_timeline::history_reference_label;
 use crate::format::{basename, format_bytes, volume_for_path, worktree_color};
 use crate::i18n::{t, tf, tpf, ts};
 use crate::icons::Icon;
@@ -2321,6 +2323,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
     // (que vaciaban la selección de hunks y las resoluciones de conflicto) ni clone los DTO.
     let status_signal = Memo::new(move |_| status.data.get());
     let branches_signal = Memo::new(move |_| branches.data.get());
+    let file_history_target = store.file_history(&base.get_value());
 
     view! {
         <div
@@ -2851,6 +2854,46 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                                 .into_any()
                         }
                     }}
+                    <For
+                        each=move || { file_history_target.get().into_iter().collect::<Vec<_>>() }
+                        key=|target| (target.repo.clone(), target.path.clone())
+                        children=move |target| {
+                            let reference = Signal::derive(move || {
+                                status_signal
+                                    .with(|status| {
+                                        status
+                                            .as_ref()
+                                            .map(|s| {
+                                                history_reference_label(
+                                                    s.branch.as_deref(),
+                                                    s.detached,
+                                                    s.head.as_deref(),
+                                                )
+                                            })
+                                            .unwrap_or_else(|| "HEAD".to_string())
+                                    })
+                            });
+                            let query_repo = target.repo.clone();
+                            let query_path = target.path.clone();
+                            let open_worktree = target.repo.clone();
+                            view! {
+                                <div class="file-history-layer">
+                                    <FileHistoryView
+                                        repo=query_repo
+                                        path=query_path
+                                        reference=reference
+                                        on_close=Callback::new(move |()| store.close_file_history(&base.get_value()))
+                                        on_open_commit=Callback::new(move |hash: String| {
+                                            let tab = base.get_value();
+                                            store.close_file_history(&tab);
+                                            store.select_commit(&open_worktree, Some(hash));
+                                            store.set_view(&tab, RepoView::Graph);
+                                        })
+                                    />
+                                </div>
+                            }
+                        }
+                    />
                 </div>
             </div>
             <AssistantPanel

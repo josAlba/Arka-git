@@ -365,6 +365,13 @@ export async function installTauriMock(
             return { inProgress: false, conflictedFiles: [], message: 'Revert completado.' };
           case 'vc.commit':
             return detailFor(String(payload.hash ?? ''));
+          case 'vc.fileHistory': {
+            const all = data.fileHistory as Array<Record<string, unknown>>;
+            const skip = Number(payload.skip ?? 0);
+            const limit = Number(payload.limit ?? 30);
+            const rows = all.slice(skip, skip + limit);
+            return { rows, hasMore: skip + limit < all.length };
+          }
           case 'vc.commitFileDiff':
           case 'vc.diff':
             if (data.commitFileDiff) return data.commitFileDiff;

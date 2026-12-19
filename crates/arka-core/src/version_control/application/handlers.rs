@@ -339,6 +339,7 @@ fn file_history_entry_dto(entry: FileHistoryEntry) -> FileHistoryEntryDto {
         author_email: entry.author_email,
         date: entry.date,
         status: entry.status,
+        path: entry.path,
         previous_path: entry.previous_path,
     }
 }
@@ -2122,6 +2123,7 @@ mod tests {
             date: "2026-12-01T10:00:00Z".into(),
             summary: format!("msg {hash}"),
             status: status.into(),
+            path: format!("{hash}.txt"),
             previous_path: None,
         }
     }
@@ -2151,6 +2153,7 @@ mod tests {
         );
         assert!(page.has_more);
         assert_eq!(page.rows[0].short_hash, "c1");
+        assert_eq!(page.rows[0].path, "c1.txt");
         assert_eq!(fake.calls(), ["history:dir/a b.txt:4"]);
     }
 

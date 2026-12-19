@@ -5,7 +5,7 @@ use arka_contract::{GraphRowDto, RefKind, VolumeDto};
 use crate::i18n::{t, tf, ts};
 
 /// Meses abreviados como los escribe `Intl` en español.
-fn month_short(month: u32) -> &'static str {
+pub(crate) fn month_short(month: u32) -> &'static str {
     match month {
         1 => ts("month.jan"),
         2 => ts("month.feb"),

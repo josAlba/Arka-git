@@ -6,6 +6,12 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ### Añadido
 
+- **Historial de archivo en el área central** (F-11, #372): línea de vida con un punto por commit (los muy próximos se
+  agrupan con contador), eje temporal proporcional de meses y años, lista paginada con renombrados «Renombrado
+  desde…» y diff del commit seleccionado con `DiffView` (unificado/dividido y binarios). La selección se sincroniza
+  entre lista, línea de vida y teclado (`←`/`→`, `[`/`]`, `Inicio`/`Fin`, `Esc`), que anuncia el commit en un
+  `listbox`. Se abre desde el visor de archivo, el diff de Cambios, el menú contextual del árbol, la paleta
+  («Historial de …») y el panel lateral F-11.
 - **Herramientas → Engram** (F-44.1): explora la memoria de los agentes de IA del proyecto (búsqueda, «Este proyecto /
   Todos los proyectos» y detalle con Qué / Por qué / Dónde / Aprendido). Si Engram está parado, se puede iniciar.
 - **Memoria de Engram en el MCP de Arka** (F-44.2): con Engram instalado, el MCP expone sus herramientas `mem_*` y pide

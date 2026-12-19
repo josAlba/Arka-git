@@ -1698,11 +1698,6 @@ pub const DICT: &[Entry] = &[
         "Could not commit"
     ),
     entry!(
-        "changes.file_history",
-        "Ver el historial de este archivo",
-        "View this file's history"
-    ),
-    entry!(
         "changes.file_history_hint",
         "Commits que tocaron este archivo (git log --follow)",
         "Commits that touched this file (git log --follow)"
@@ -7248,6 +7243,11 @@ pub const DICT: &[Entry] = &[
     entry!("commands.file_staged", "Preparado", "Staged"),
     entry!("commands.file_unstaged", "Sin preparar", "Unstaged"),
     entry!("commands.file_conflicted", "En conflicto", "Conflicted"),
+    entry!(
+        "commands.file_history",
+        "Historial de {path}",
+        "History of {path}"
+    ),
     // ─────────── Wizards: crear repositorio ───────────
     entry!(
         "wizard.init_name_invalid",
@@ -9127,7 +9127,51 @@ pub const DICT: &[Entry] = &[
         "Historial del archivo",
         "File history"
     ),
-    entry!("file_history.back", "Volver al diff", "Back to diff"),
+    entry!(
+        "file_history.lifeline_aria",
+        "Línea de vida de los commits",
+        "Commit timeline"
+    ),
+    entry!(
+        "file_history.point_aria",
+        "{summary} · {author} · {date} · {hash}",
+        "{summary} · {author} · {date} · {hash}"
+    ),
+    entry!(
+        "file_history.point_group_aria",
+        "{summary} · {author} · {date} · {hash} · {n} commits",
+        "{summary} · {author} · {date} · {hash} · {n} commits"
+    ),
+    entry!(
+        "file_history.list_aria",
+        "Commits que tocaron el archivo",
+        "Commits that touched the file"
+    ),
+    entry!(
+        "file_history.row_aria",
+        "{summary} · {author} · {date} · {hash} · {status}",
+        "{summary} · {author} · {date} · {hash} · {status}"
+    ),
+    entry!(
+        "file_history.renamed_from",
+        "Renombrado desde {path}",
+        "Renamed from {path}"
+    ),
+    entry!(
+        "file_history.diff_aria",
+        "Cambios del archivo en el commit",
+        "File changes in the commit"
+    ),
+    entry!(
+        "file_history.diff_failed",
+        "No se pudo cargar el diff del commit",
+        "Could not load the commit diff"
+    ),
+    entry!(
+        "file_history.view_in_history",
+        "Ver commit en el Historial",
+        "View commit in History"
+    ),
     entry!("file_history.close", "Cerrar {title}", "Close {title}"),
     entry!(
         "file_history.loading",
@@ -9138,11 +9182,6 @@ pub const DICT: &[Entry] = &[
         "file_history.load_failed",
         "No se pudo cargar el historial",
         "Could not load history"
-    ),
-    entry!(
-        "file_history.load_failed_toast",
-        "No se pudo cargar el historial del archivo",
-        "Could not load the file history"
     ),
     entry!(
         "file_history.no_commits",
