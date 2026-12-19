@@ -1,4 +1,5 @@
 pub mod ai_setup;
+pub mod branch_delete;
 pub mod clone;
 pub mod clone_sparse;
 pub mod conflicts;

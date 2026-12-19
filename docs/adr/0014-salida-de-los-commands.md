@@ -22,7 +22,7 @@ Un Command puede devolver:
 
    | Salida | Commands |
    |---|---|
-   | `OperationOutcomeDto` | `StashPop`, `StashApply`, `Merge`, `Rebase`, `CherryPick`, `Revert`, `Reset`, `ContinueOperation`, `AbortOperation`, `SkipOperation`, `RecoverState`, `VcApplyPatch` |
+   | `OperationOutcomeDto` | `StashPop`, `StashApply`, `Merge`, `Rebase`, `CherryPick`, `Revert`, `Reset`, `ContinueOperation`, `AbortOperation`, `SkipOperation`, `RecoverState`, `VcApplyPatch`, `DeleteBranches` (resultado por rama en `branchResults`) |
    | `Vec<TagPushResultDto>` | `PushTags` |
    | `HookRunDto` | `RunHook` |
    | `ArchiveResultDto` | `ArchiveRef` |

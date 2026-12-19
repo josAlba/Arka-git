@@ -936,6 +936,7 @@ fn outcome(dto: OperationOutcome) -> OperationOutcomeDto {
         in_progress: dto.in_progress,
         conflicted_files: dto.conflicted_files,
         message: dto.message,
+        branch_results: Vec::new(),
     }
 }
 

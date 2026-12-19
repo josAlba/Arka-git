@@ -336,6 +336,11 @@ export const status = {
   canCommit: false,
 };
 
+export const branchDeletePreview: Record<
+  string,
+  { merged?: boolean; ahead?: number; isCurrent?: boolean; worktreePaths?: string[] }
+> = {};
+
 export const branches = {
   local: [
     {
@@ -1975,6 +1980,7 @@ export const fixtures = {
   },
   status,
   branches,
+  branchDeletePreview,
   stashes: [],
   tags: branches.tags,
   repoSize,
