@@ -61,9 +61,9 @@ use async_trait::async_trait;
 use tauri::{AppHandle, Runtime};
 
 use crate::shell::{
-    NotifySystemHandler, OpenAssistantWindowHandler, OpenBlobHandler, OpenExternalHandler,
-    OpenSystemTerminalHandler, PickDirectoryHandler, PickPatchFilesHandler, SaveMarkdownHandler,
-    ShowInFolderHandler,
+    AssistantWindowFullscreenHandler, NotifySystemHandler, OpenAssistantWindowHandler,
+    OpenBlobHandler, OpenExternalHandler, OpenSystemTerminalHandler, PickDirectoryHandler,
+    PickPatchFilesHandler, SaveMarkdownHandler, ShowInFolderHandler,
 };
 
 pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
@@ -339,6 +339,7 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<OpenExternal, _>(OpenExternalHandler(app.clone()))
         .register::<NotifySystem, _>(NotifySystemHandler(app.clone()))
         .register::<OpenAssistantWindow, _>(OpenAssistantWindowHandler(app.clone()))
+        .register::<AssistantWindowFullscreen, _>(AssistantWindowFullscreenHandler(app.clone()))
         .register::<OpenBlob, _>(OpenBlobHandler {
             app: app.clone(),
             blobs: blobs.clone(),
@@ -834,6 +835,12 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             clock.clone(),
         ))
         .register::<ChatHistoryDelete, _>(assistant::DeleteChatHistoryHandler::new(
+            chat_history_store.clone(),
+        ))
+        .register::<ChatHistoryRename, _>(assistant::RenameChatHistoryHandler::new(
+            chat_history_store.clone(),
+        ))
+        .register::<ChatHistoryArchive, _>(assistant::ArchiveChatHistoryHandler::new(
             chat_history_store,
         ))
         .register::<SuggestConflictResolution, _>(assistant::SuggestConflictResolutionHandler::new(

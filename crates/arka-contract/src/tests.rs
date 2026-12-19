@@ -163,6 +163,8 @@ fn los_tipos_de_mensaje_son_unicos() {
         ChatHistoryGet::TYPE,
         ChatHistorySave::TYPE,
         ChatHistoryDelete::TYPE,
+        ChatHistoryRename::TYPE,
+        ChatHistoryArchive::TYPE,
         ConfigureProvider::TYPE,
         RemoveProviderKey::TYPE,
         UpdateAiPreferences::TYPE,
@@ -187,6 +189,7 @@ fn los_tipos_de_mensaje_son_unicos() {
         NotifySystem::TYPE,
         ShowInFolder::TYPE,
         OpenAssistantWindow::TYPE,
+        AssistantWindowFullscreen::TYPE,
         OpenSystemTerminal::TYPE,
         // F-25
         VcReflog::TYPE,

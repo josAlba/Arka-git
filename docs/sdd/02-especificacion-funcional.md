@@ -709,11 +709,15 @@ Escenario: Generar título y descripción
   asistente (F-12.7), adjunta el commit y envía la petición. La respuesta separa la prosa de los **hallazgos
   estructurados**: bugs, posibles fallos, puntos fuertes y sugerencias, cada uno con título, detalle y
   archivo:línea opcionales. El modelo los emite en un bloque `arka-findings` que se valida y se quita del texto
-  visible. Los hallazgos ocupan una columna derecha que se puede cerrar, expandir y redimensionar, y que recuerda su
-  ancho. Se pliega debajo de la conversación en paneles estrechos. Cada respuesta tiene copiar, volver a este punto
-  y rehacer. Muestra el modelo y los tokens **estimados**: el coste real queda pendiente porque los proveedores no
-  informan del uso. El selector de modelo está junto al botón de enviar. El Markdown admite tablas, separadores y
-  saltos de línea forzados.
+  visible (y si el bloque está mal formado o incompleto se muestra la respuesta normal sin JSON crudo). Las
+  categorías vacías no aparecen, y cada sección lleva icono, color y contador (Bugs rojo, Posibles fallos amarillo,
+  Puntos fuertes verde, Sugerencias azul; el color nunca es la única señal). Al pulsar un hallazgo se ve su detalle
+  y, si tiene archivo:línea, se puede abrir en Cambios. Los hallazgos ocupan una columna derecha que solo aparece
+  cuando hay datos, se puede cerrar, expandir a todo el ancho y redimensionar, y recuerda su ancho. Se pliega
+  debajo de la conversación en paneles estrechos. Cada respuesta tiene copiar, volver a este punto y rehacer, y
+  muestra el modelo, los tokens **estimados** y un coste aproximado orientativo con precios de referencia (el
+  proveedor no informa del uso real). El selector de modelo está junto al botón de enviar. El Markdown admite
+  tablas, separadores y saltos de línea forzados (`<br>`); el resto del HTML se muestra como texto.
 - **F-12.4** Generar título y descripción de PR a partir de los commits de la rama.
 - **F-12.5** Sugerir resolución de conflicto.
 - **F-12.7** **Chat con la IA** (panel lateral "✨ Asistente", `Ctrl/Cmd+I`): conversación en streaming sobre el repo
@@ -724,15 +728,25 @@ Escenario: Generar título y descripción
   (incluidos archivos nuevos sin seguimiento), los diffs staged y sin preparar y un extracto de los archivos nuevos;
   la IA los revisa directamente en vez de pedir que se ejecute `git status`/`git diff`. En «Investigar», la
   herramienta `git` del agente ofrece el mismo estado con `kind: status`. Muestra cuántos tokens/caracteres se
-  enviarán antes de enviar.
+  enviarán antes de enviar. El compositor es una sola caja redondeada con el campo arriba; debajo, a la izquierda,
+  adjuntar, selector de proveedor/modelo con indicador de capacidades (p. ej. visión) y la etiqueta del contexto
+  usado con su antigüedad («Memoria · hace 2 d»); a la derecha, el anillo con el porcentaje de contexto y el botón
+  redondo de enviar/parar. La línea de ayuda recuerda `@` para mencionar, `/` para comandos rápidos y que la IA
+  puede equivocarse. Los modos (Contexto/Investigar/Plan) son compactos, las sugerencias tienen el tamaño de su
+  contenido y nada se estira al redimensionar. En la cabecera: separar en ventana (panel acoplado), pantalla
+  completa y cerrar (ventana aparte).
 - **F-12.8** **Biblioteca de prompts**: prompts guardados con nombre y variables (`{{diff}}`, `{{branch}}`,
   `{{commits}}`), incluidos de serie ("Revisa este diff", "Escribe tests para…", "Resume la rama") y editables.
 - **F-12.9** Las respuestas con bloques de comandos git muestran "Ejecutar paso a paso" (nunca ejecución directa) y
   las que proponen mensaje de commit/PR, "Usar como mensaje".
 - **F-12.10** Historial local de conversaciones por repositorio. La barra izquierda se puede ocultar en el panel
-  y en la ventana independiente. Las conversaciones abiertas se muestran en pestañas. Al cambiar de pestaña
-  se conservan el borrador, los adjuntos, el modo y el último plan durante la sesión. Cerrar una pestaña conserva
-  la conversación guardada. Para borrarla se usa la papelera del historial.
+  y en la ventana independiente. En la **ventana aparte** hay una columna izquierda con «Nueva conversación», las
+  conversaciones agrupadas por fecha (Hoy, Últimos 7 días, Anteriores), la activa resaltada y un menú «…» por
+  conversación con renombrar, archivar y borrar (con confirmación); «Archivadas» queda fijo abajo con su contador.
+  Las conversaciones abiertas se muestran en pestañas. Al cambiar de pestaña se conservan el borrador, los adjuntos,
+  el modo y el último plan durante la sesión. Cerrar una pestaña conserva la conversación guardada. El backend
+  expone `assistant.historyRename` y `assistant.historyArchive` (commands CQRS) y lista `archived` en las
+  conversaciones guardadas.
 - **F-12.6** Responder en streaming (texto aparece progresivamente) y poder cancelar.
 ```gherkin
 Escenario: Generar commit sin proveedor configurado

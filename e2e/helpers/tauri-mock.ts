@@ -32,6 +32,9 @@ export async function installTauriMock(
       let historyState = [...((data.history as { rows: HistoryRow[] }).rows)];
       const unknown: string[] = [];
       const chats = new Map<string, Record<string, any>>();
+      const chatHistoryState = JSON.parse(JSON.stringify(data.chatHistory ?? [])) as Array<
+        Record<string, any>
+      >;
       let nextChat = 0;
       let forgeAccounts = [...(data.forgeAccounts as Array<Record<string, unknown>>)];
       let sshConnections = [...(data.sshConnections as Array<Record<string, unknown>>)];
@@ -541,24 +544,52 @@ export async function installTauriMock(
           case 'assistant.prompts':
             return data.chatPrompts;
           case 'assistant.history':
-            return [...data.chatHistory, ...Array.from(chats.values(), (c) => ({
-              ...c, messageCount: c.messages.length, attachmentCount: c.attachments.length,
-            }))];
-          case 'assistant.historyGet':
-            return chats.get(String(payload.id)) ?? null;
-          case 'assistant.historyDelete':
-            chats.delete(String(payload.id));
+            return [...chatHistoryState, ...Array.from(chats.values())].map((c) => ({
+              ...c,
+              messageCount: (c.messages ?? []).length,
+              attachmentCount: (c.attachments ?? []).length,
+              archived: Boolean(c.archived),
+            }));
+          case 'assistant.historyGet': {
+            const id = String(payload.id);
+            return chats.get(id) ?? chatHistoryState.find((c) => c.id === id) ?? null;
+          }
+          case 'assistant.historyDelete': {
+            const id = String(payload.id);
+            chats.delete(id);
+            const at = chatHistoryState.findIndex((c) => c.id === id);
+            if (at >= 0) chatHistoryState.splice(at, 1);
             return null;
+          }
+          case 'assistant.historyRename': {
+            const id = String(payload.id);
+            const target = chats.get(id) ?? chatHistoryState.find((c) => c.id === id);
+            if (target) target.title = String(payload.title);
+            return null;
+          }
+          case 'assistant.historyArchive': {
+            const id = String(payload.id);
+            const target = chats.get(id) ?? chatHistoryState.find((c) => c.id === id);
+            if (target) target.archived = Boolean(payload.archived);
+            return null;
+          }
           case 'assistant.historySave': {
-            const id = String(payload.id ?? `conv-${++nextChat}`);
+            const id = String(payload.id ?? 'conv-' + ++nextChat);
+            const existing =
+              chats.get(id) ?? chatHistoryState.find((c) => c.id === id);
             const chat = {
-              id, repo: payload.repo, title: payload.title ?? `Conversación ${nextChat}`,
-              createdAt: '2026-12-09T10:00:00Z',
+              id,
+              repo: payload.repo,
+              title: payload.title ?? existing?.title ?? 'Conversación ' + nextChat,
+              createdAt: existing?.createdAt ?? '2026-12-09T10:00:00Z',
               updatedAt: '2026-12-09T10:00:00Z',
               messages: payload.messages,
               attachments: payload.attachments ?? [],
+              archived: Boolean(existing?.archived),
             };
-            chats.set(id, chat);
+            const at = chatHistoryState.findIndex((c) => c.id === id);
+            if (at >= 0) chatHistoryState[at] = chat;
+            else chats.set(id, chat);
             return chat;
           }
           case 'assistant.chatPreview':
@@ -570,7 +601,13 @@ export async function installTauriMock(
           case 'assistant.agent':
             return data.agentRun;
           case 'assistant.chat':
-            return { text: data.chatReply, model: 'openrouter/free' };
+            return {
+              text: data.chatReply,
+              model: 'openrouter/free',
+              ...(Array.isArray(data.chatFindings) && data.chatFindings.length
+                ? { findings: data.chatFindings }
+                : {}),
+            };
           case 'mcp.status':
             return {
               enabled: true,
@@ -1280,6 +1317,7 @@ export async function installTauriMock(
           case 'shell.openExternal':
           case 'shell.showInFolder':
           case 'shell.openAssistantWindow':
+          case 'shell.assistantFullscreen':
           case 'shell.openTerminal':
             return null;
           // F-37: un lado del visor de binarios (`rev^` = padre, `rev` = revisión).

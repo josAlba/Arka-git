@@ -5558,8 +5558,8 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "assistant.message_placeholder",
-        "Pregunta sobre el repositorio…",
-        "Ask about the repository…"
+        "Escribe tu petición…",
+        "Write your request…"
     ),
     entry!("assistant.staged", "Cambios preparados", "Staged changes"),
     entry!("assistant.conflicts", "Conflictos", "Conflicts"),
@@ -15183,10 +15183,79 @@ pub const DICT: &[Entry] = &[
         "Redimensionar la columna de hallazgos",
         "Resize the findings column"
     ),
+    // #392: compositor, conversaciones por fecha y ventana aparte
+    entry!("assistant.capability_vision", "Visión", "Vision"),
+    entry!("assistant.memory_label", "Memoria", "Memory"),
+    entry!("assistant.age_today", "hoy", "today"),
+    entry!("assistant.age_days", "hace {n} d", "{n} d ago"),
     entry!(
-        "assistant.findings_copy_place",
-        "Copiar archivo y línea",
-        "Copy file and line"
+        "assistant.context_age_label",
+        "{label} · {age}",
+        "{label} · {age}"
+    ),
+    entry!(
+        "assistant.context_age_hint",
+        "Antigüedad del contexto indexado que se envía con tus preguntas",
+        "Age of the indexed context sent with your questions"
+    ),
+    entry!(
+        "assistant.mentions_hint",
+        "@ menciona archivos, commits o ramas · / comandos rápidos",
+        "@ mentions files, commits or branches · / quick commands"
+    ),
+    entry!(
+        "assistant.cost_estimate_hint",
+        "Coste estimado con precios de referencia; el proveedor no informa del uso real",
+        "Estimated cost at reference prices; the provider does not report real usage"
+    ),
+    entry!("assistant.fullscreen", "Pantalla completa", "Fullscreen"),
+    entry!(
+        "assistant.exit_fullscreen",
+        "Salir de pantalla completa",
+        "Exit fullscreen"
+    ),
+    entry!(
+        "assistant.fullscreen_failed",
+        "No se pudo cambiar la pantalla completa",
+        "Could not toggle fullscreen"
+    ),
+    entry!("assistant.conversations", "Conversaciones", "Conversations"),
+    entry!("assistant.group_today", "Hoy", "Today"),
+    entry!("assistant.group_last7", "Últimos 7 días", "Last 7 days"),
+    entry!("assistant.group_older", "Anteriores", "Older"),
+    entry!("assistant.archived", "Archivadas", "Archived"),
+    entry!(
+        "assistant.archived_with_count",
+        "Archivadas ({n})",
+        "Archived ({n})"
+    ),
+    entry!(
+        "assistant.no_archived",
+        "No hay conversaciones archivadas",
+        "No archived conversations"
+    ),
+    entry!(
+        "assistant.conversation_menu",
+        "Opciones de {title}",
+        "Options for {title}"
+    ),
+    entry!("assistant.rename", "Renombrar", "Rename"),
+    entry!(
+        "assistant.rename_conversation",
+        "Renombrar conversación",
+        "Rename conversation"
+    ),
+    entry!("assistant.archive", "Archivar", "Archive"),
+    entry!("assistant.unarchive", "Desarchivar", "Unarchive"),
+    entry!(
+        "assistant.conversation_rename_failed",
+        "No se pudo renombrar la conversación",
+        "Could not rename the conversation"
+    ),
+    entry!(
+        "assistant.conversation_archive_failed",
+        "No se pudo archivar la conversación",
+        "Could not archive the conversation"
     ),
 ];
 

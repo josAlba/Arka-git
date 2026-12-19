@@ -6,14 +6,14 @@ use arka_contract::{
     AgentModeDto, AgentProgressDto, AgentRun, AgentRunDto, AgentStepDto, AgentStepStatusDto,
     AiModelDto, AiProviderInfoDto, AiProviderKind, AiSettings, AiSettingsDto, Chat,
     ChatAttachmentDto, ChatAttachmentKind, ChatAttachmentPreviewDto, ChatContextPreview,
-    ChatConversationDto, ChatConversationSummaryDto, ChatHistoryDelete, ChatHistoryGet,
-    ChatHistoryList, ChatHistorySave, ChatIntentDto, ChatPreviewDto, ChatPrompts, ChatPromptsDto,
-    ChatReplyDto, ChatRole, CommitSuggestionDto, ConfidenceDto, ConfigureProvider,
-    ConflictConfidenceDto, ConflictFileSuggestionDto, ConflictSuggestionDto, ContextIntentDto,
-    ContextScopeDto, DeleteChatPrompt, ExplainCommit, GenerateCommitMessage, GeneratePullRequest,
-    LatencyDto, ListModels, MemoryRepoMap, PullRequestSuggestionDto, RemoveProviderKey,
-    RenderChatPrompt, ResolveAllConflicts, SaveChatPrompt, SuggestConflictResolution,
-    TestConnection, UpdateAiPreferences,
+    ChatConversationDto, ChatConversationSummaryDto, ChatHistoryArchive, ChatHistoryDelete,
+    ChatHistoryGet, ChatHistoryList, ChatHistoryRename, ChatHistorySave, ChatIntentDto,
+    ChatPreviewDto, ChatPrompts, ChatPromptsDto, ChatReplyDto, ChatRole, CommitSuggestionDto,
+    ConfidenceDto, ConfigureProvider, ConflictConfidenceDto, ConflictFileSuggestionDto,
+    ConflictSuggestionDto, ContextIntentDto, ContextScopeDto, DeleteChatPrompt, ExplainCommit,
+    GenerateCommitMessage, GeneratePullRequest, LatencyDto, ListModels, MemoryRepoMap,
+    PullRequestSuggestionDto, RemoveProviderKey, RenderChatPrompt, ResolveAllConflicts,
+    SaveChatPrompt, SuggestConflictResolution, TestConnection, UpdateAiPreferences,
 };
 use async_trait::async_trait;
 use chrono::SecondsFormat;
@@ -2077,6 +2077,7 @@ impl Handler<ChatHistorySave> for SaveChatHistoryHandler {
                 let id = existing
                     .as_ref()
                     .map_or_else(|| self.ids.next_id(), |c| c.id.clone());
+                let archived = existing.as_ref().is_some_and(|c| c.archived);
                 let conversation = SavedConversation {
                     id,
                     repo: p.repo,
@@ -2085,6 +2086,7 @@ impl Handler<ChatHistorySave> for SaveChatHistoryHandler {
                     updated_at: now,
                     messages: p.messages,
                     attachments: p.attachments,
+                    archived,
                 };
                 Ok(state.upsert(conversation))
             })
@@ -2109,6 +2111,55 @@ impl Handler<ChatHistoryDelete> for DeleteChatHistoryHandler {
         self.store
             .modify(|state| {
                 if !state.delete(&p.repo, &p.id) {
+                    return fail("chat.not-found", "Esa conversación ya no existe");
+                }
+                Ok(())
+            })
+            .await
+    }
+}
+
+/// #392: renombra una conversación guardada.
+pub struct RenameChatHistoryHandler {
+    store: Arc<ChatHistoryStore>,
+}
+
+impl RenameChatHistoryHandler {
+    pub fn new(store: Arc<ChatHistoryStore>) -> Self {
+        Self { store }
+    }
+}
+
+#[async_trait]
+impl Handler<ChatHistoryRename> for RenameChatHistoryHandler {
+    async fn handle(&self, p: ChatHistoryRename, _ctx: &Ctx) -> AppResult<()> {
+        self.store
+            .modify(|state| match state.rename(&p.repo, &p.id, &p.title) {
+                Ok(true) => Ok(()),
+                Ok(false) => fail("chat.not-found", "Esa conversación ya no existe"),
+                Err((code, message)) => fail(code, message),
+            })
+            .await
+    }
+}
+
+/// #392: archiva o desarchiva una conversación guardada.
+pub struct ArchiveChatHistoryHandler {
+    store: Arc<ChatHistoryStore>,
+}
+
+impl ArchiveChatHistoryHandler {
+    pub fn new(store: Arc<ChatHistoryStore>) -> Self {
+        Self { store }
+    }
+}
+
+#[async_trait]
+impl Handler<ChatHistoryArchive> for ArchiveChatHistoryHandler {
+    async fn handle(&self, p: ChatHistoryArchive, _ctx: &Ctx) -> AppResult<()> {
+        self.store
+            .modify(|state| {
+                if !state.set_archived(&p.repo, &p.id, p.archived) {
                     return fail("chat.not-found", "Esa conversación ya no existe");
                 }
                 Ok(())
@@ -2931,6 +2982,26 @@ mod tests {
                 ChatHistoryDelete {
                     repo: repo.into(),
                     id: id.into(),
+                },
+            )
+        }
+        fn rename_history(&self, repo: &str, id: &str, title: &str) -> AppResult<()> {
+            run(
+                &RenameChatHistoryHandler::new(self.history.clone()),
+                ChatHistoryRename {
+                    repo: repo.into(),
+                    id: id.into(),
+                    title: title.into(),
+                },
+            )
+        }
+        fn archive_history(&self, repo: &str, id: &str, archived: bool) -> AppResult<()> {
+            run(
+                &ArchiveChatHistoryHandler::new(self.history.clone()),
+                ChatHistoryArchive {
+                    repo: repo.into(),
+                    id: id.into(),
+                    archived,
                 },
             )
         }
@@ -4106,6 +4177,62 @@ mod tests {
         );
         let json = serde_json::to_string(&block_on(s.history.load()).unwrap()).unwrap();
         assert!(!json.contains("apiKey") && !json.contains("sk-"));
+    }
+
+    #[test]
+    fn i392_renombra_y_archiva_conversaciones_guardadas() {
+        let s = setup();
+        let saved = s
+            .save_history(ChatHistorySave {
+                repo: "/r/arka".into(),
+                id: None,
+                title: None,
+                messages: vec![user("hola")],
+                attachments: vec![],
+            })
+            .unwrap();
+        assert!(!saved.archived);
+
+        s.rename_history("/r/arka", &saved.id, "  Título nuevo  ")
+            .unwrap();
+        assert_eq!(
+            s.history_get("/r/arka", &saved.id).unwrap().title,
+            "Título nuevo"
+        );
+        assert_eq!(s.history("/r/arka")[0].title, "Título nuevo");
+        assert_eq!(
+            s.rename_history("/r/arka", &saved.id, " ")
+                .unwrap_err()
+                .code,
+            "chat.title-required"
+        );
+        assert_eq!(
+            s.rename_history("/otro", &saved.id, "X").unwrap_err().code,
+            "chat.not-found"
+        );
+
+        s.archive_history("/r/arka", &saved.id, true).unwrap();
+        assert!(s.history_get("/r/arka", &saved.id).unwrap().archived);
+        assert!(s.history("/r/arka")[0].archived);
+        assert_eq!(
+            s.archive_history("/otro", &saved.id, true)
+                .unwrap_err()
+                .code,
+            "chat.not-found"
+        );
+        // Guardar de nuevo una conversación archivada conserva su estado.
+        let updated = s
+            .save_history(ChatHistorySave {
+                repo: "/r/arka".into(),
+                id: Some(saved.id.clone()),
+                title: None,
+                messages: vec![user("hola"), user("sigo")],
+                attachments: vec![],
+            })
+            .unwrap();
+        assert!(updated.archived);
+        s.archive_history("/r/arka", &saved.id, false).unwrap();
+        assert!(!s.history_get("/r/arka", &saved.id).unwrap().archived);
     }
 
     #[test]

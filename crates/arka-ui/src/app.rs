@@ -807,6 +807,7 @@ pub fn DetachedAssistant(repo: String) -> impl IntoView {
                 open=Signal::derive(|| true)
                 on_close=close_window
                 on_changed=move |()| {}
+                window_mode=true
                 on_wizard=move |_| {
                     store.toast(ToastKind::Info, t("assistant.detached_wizard"), None);
                 }

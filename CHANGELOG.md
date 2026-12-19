@@ -6,6 +6,17 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ### Añadido
 
+- **Asistente conversacional con panel de hallazgos y «Explicar con IA» integrado** (F-12, F-12.3, F-12.7,
+  F-12.10, #392): «Explicar con IA» abre el asistente, adjunta el commit y envía sola una petición legible; el chat
+  admite preguntas de seguimiento. El prompt pide hallazgos estructurados validados (bugs, posibles fallos, puntos
+  fuertes y sugerencias) que se pintan en una columna derecha con icono, color y contador, ocultando categorías
+  vacías y sin enseñar JSON crudo; se puede cerrar, expandir, redimensionar (ancho recordado) y se pliega en
+  paneles estrechos. El Markdown admite tablas, separadores `---` y `<br>`. El compositor es una caja redondeada
+  con adjuntar, selector de proveedor/modelo con capacidades (visión), contexto con antigüedad, anillo de uso,
+  enviar/parar y ayuda de `@`/`/`. Cada respuesta tiene copiar, rebobinar, rehacer, modelo, tokens estimados y
+  coste orientativo. La ventana aparte añade una columna izquierda de conversaciones agrupadas por fecha, con
+  renombrar, archivar y borrar con confirmación, archivadas con contador y pantalla completa; nuevos commands
+  `assistant.historyRename` y `assistant.historyArchive`.
 - **Historial de archivo en el área central** (F-11, #372): línea de vida con un punto por commit (los muy próximos se
   agrupan con contador), eje temporal proporcional de meses y años, lista paginada con renombrados «Renombrado
   desde…» y diff del commit seleccionado con `DiffView` (unificado/dividido y binarios). La selección se sincroniza

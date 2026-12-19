@@ -75,6 +75,19 @@ message!(
     ()
 );
 
+/// #392: pantalla completa de la ventana del asistente.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AssistantWindowFullscreen {
+    pub repo: String,
+    pub fullscreen: bool,
+}
+message!(
+    AssistantWindowFullscreen,
+    "shell.assistantFullscreen",
+    Command,
+    ()
+);
+
 const ASSISTANT_QUERY: &str = "assistant=";
 
 /// Etiqueta de la ventana del asistente: estable por repositorio y válida para Tauri.
@@ -260,5 +273,15 @@ mod tests {
         assert!(json.contains(r#""terminalApp":"iTerm""#), "{json}");
         let cmd: OpenSystemTerminal = serde_json::from_str(r#"{"cwd":"/r/wt"}"#).unwrap();
         assert_eq!(cmd.cwd, "/r/wt");
+    }
+
+    #[test]
+    fn i392_pantalla_completa_del_asistente_es_un_command() {
+        assert_eq!(AssistantWindowFullscreen::KIND, MessageKind::Command);
+        assert_eq!(AssistantWindowFullscreen::TYPE, "shell.assistantFullscreen");
+        let msg: AssistantWindowFullscreen =
+            serde_json::from_str(r#"{"repo":"/r","fullscreen":true}"#).unwrap();
+        assert!(msg.fullscreen);
+        assert_eq!(msg.repo, "/r");
     }
 }
