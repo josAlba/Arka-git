@@ -46,6 +46,15 @@ async function investigate(page: Page, question: string) {
   await page.getByRole('button', { name: 'Investigar', exact: true }).click();
 }
 
+test('Rediseño · animación al escribir y movimiento reducido', async ({ page }) => {
+  await openAssistant(page);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.locator('.assistant-input').pressSequentially('git');
+  await expect(page.locator('.typing-spark').first()).toBeVisible();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(page.locator('.typing-spark').first()).toBeHidden();
+});
+
 test.describe('F-12 · cambiar el modelo desde el asistente', () => {
   // #392: el selector vive junto al botón de enviar, no en la cabecera.
   test('el selector junto a Enviar cambia el modelo sin ir a Ajustes', async ({ page }) => {
@@ -320,13 +329,4 @@ test('los controles de cambios pendientes caben al cerrar el asistente', async (
     await expect.poll(() => page.locator('.wip-panel:visible ' + selector)
       .evaluateAll(rows => rows.every(el => el.scrollWidth <= el.clientWidth + 1))).toBe(true);
   }
-});
-
-test('Rediseño · animación al escribir y movimiento reducido', async ({ page }) => {
-  await openAssistant(page);
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await page.locator('.assistant-input').pressSequentially('git');
-  await expect(page.locator('.typing-spark').first()).toBeVisible();
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect(page.locator('.typing-spark').first()).toBeHidden();
 });

@@ -20372,55 +20372,6 @@ mark.search-hit {
   justify-content: center;
 }
 
-/* ───────── F-43: Ajustes → Software de terceros ───────── */
-.third-party-card-head {
-  align-items: flex-start;
-  gap: var(--space-3);
-}
-.third-party-card h3 {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin: 0;
-}
-.third-party-path {
-  margin: 0;
-  font-size: var(--font-xs);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.third-party-install h4 {
-  margin: 0 0 var(--space-2);
-}
-.third-party-methods {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-.third-party-method-head {
-  gap: var(--space-2);
-  margin-bottom: var(--space-1);
-}
-.third-party-method-cmd {
-  gap: var(--space-2);
-  align-items: center;
-}
-.third-party-method-cmd .cmd-preview {
-  flex: 1;
-  min-width: 0;
-}
-.third-party-error {
-  margin: var(--space-2) 0 0;
-  white-space: pre-wrap;
-  max-height: 200px;
-  overflow: auto;
-  font-size: var(--font-xs);
-}
-
 /* Controles compartidos y superficies de las herramientas. */
 
 :is(
@@ -21482,4 +21433,53 @@ html[data-glass='true'] .detail-panel > .detail:not(.multi-panel) {
   .compare-pickers {
     gap: 6px;
   }
+}
+
+/* ───────── F-43: Ajustes → Software de terceros ───────── */
+.third-party-card-head {
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+.third-party-card h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+.third-party-path {
+  margin: 0;
+  font-size: var(--font-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.third-party-install h4 {
+  margin: 0 0 var(--space-2);
+}
+.third-party-methods {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.third-party-method-head {
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
+}
+.third-party-method-cmd {
+  gap: var(--space-2);
+  align-items: center;
+}
+.third-party-method-cmd .cmd-preview {
+  flex: 1;
+  min-width: 0;
+}
+.third-party-error {
+  margin: var(--space-2) 0 0;
+  white-space: pre-wrap;
+  max-height: 200px;
+  overflow: auto;
+  font-size: var(--font-xs);
 }
