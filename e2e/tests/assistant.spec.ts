@@ -321,3 +321,177 @@ test('los controles de cambios pendientes caben al cerrar el asistente', async (
       .evaluateAll(rows => rows.every(el => el.scrollWidth <= el.clientWidth + 1))).toBe(true);
   }
 });
+
+test.describe('#392 · Explicar con IA abre el asistente y envía la petición', () => {
+  test('adjunta el commit, muestra la petición legible y admite preguntas de seguimiento', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await gotoProjects(page, { fixtures: { ...fixtures, aiSettings: aiReady } });
+    await openMainRepo(page);
+    const graph = page.locator('.graph-scroll');
+    await graph.focus();
+    await graph.press('ArrowDown');
+    await expect(page.locator('.commit-ai-trigger')).toBeVisible();
+    await page.locator('.commit-ai-trigger').click();
+    await expect(page.locator('.assistant-panel')).toBeVisible();
+
+    const ask = page.locator('.assistant-msg.user .assistant-text').first();
+    await expect(ask).toHaveText(/^Explica el commit \x60[0-9a-f]{7,}\x60$/);
+    await expect.poll(async () =>
+      (await calls(page)).filter((c) => c.type === 'assistant.chat').length,
+    ).toBe(1);
+    const chat = (await calls(page)).find((c) => c.type === 'assistant.chat')!;
+    const payload = chat.payload as {
+      intent?: { type: string; hash: string };
+      attachments: Array<{ kind: string; ref?: string }>;
+      messages: Array<{ role: string; content: string }>;
+    };
+    expect(payload.intent?.type).toBe('explainCommit');
+    const hash = payload.intent!.hash;
+    expect(hash.length).toBeGreaterThanOrEqual(7);
+    await expect(ask).toHaveText('Explica el commit \x60' + hash.slice(0, 7) + '\x60');
+    expect(payload.attachments).toContainEqual({ kind: 'commit', ref: hash });
+    expect(payload.messages.at(-1)?.content).toContain('Explica el commit');
+    expect(payload.messages.at(-1)?.content).not.toContain('You are Arka');
+    await expect(page.locator('.assistant-chips .chip')).toContainText('Commit ' + hash.slice(0, 7));
+    await expect(page.locator('.assistant-msg').last()).toContainText('Arka');
+
+    // Pregunta de seguimiento sobre el mismo commit.
+    await page.locator('.assistant-input').fill('¿Qué riesgo tiene?');
+    await page.locator('.assistant-input').press('Enter');
+    await expect.poll(async () =>
+      (await calls(page)).filter((c) => c.type === 'assistant.chat').length,
+    ).toBe(2);
+    const second = (await calls(page)).filter((c) => c.type === 'assistant.chat').at(-1)!;
+    const secondPayload = second.payload as {
+      intent?: unknown;
+      messages: Array<{ content: string }>;
+    };
+    expect(secondPayload.intent).toBeUndefined();
+    expect(secondPayload.messages).toHaveLength(3);
+    expect(secondPayload.messages.at(-1)?.content).toBe('¿Qué riesgo tiene?');
+    await expect(page.locator('.assistant-msg')).toHaveCount(4);
+  });
+});
+
+test.describe('#392 · panel de hallazgos y acciones de respuesta', () => {
+  const findings = [
+    {
+      kind: 'bug' as const,
+      title: 'Fuga de caché',
+      detail: 'No se libera la entrada.',
+      file: 'src/cache.rs',
+      line: 42,
+    },
+    {
+      kind: 'strength' as const,
+      title: 'Buen test',
+      detail: 'Cubre el caso límite.',
+    },
+  ];
+
+  test('muestra categorías con icono y contador, oculta vacías y cierra/expande/redimensiona', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openAssistant(page, { chatFindings: findings, chatReply: 'He revisado el commit.' });
+    await page.locator('.assistant-input').fill('Hola');
+    await page.locator('.assistant-input').press('Enter');
+    const panel = page.locator('.assistant-findings');
+    await expect(panel).toBeVisible();
+    await expect(panel.locator('.finding-group')).toHaveCount(2);
+    await expect(panel.locator('.finding-group.finding-bug .finding-group-head')).toContainText('Bugs');
+    await expect(panel.locator('.finding-group.finding-bug .finding-group-head')).toContainText('1');
+    await expect(panel.locator('.finding-group.finding-strength .finding-group-head')).toContainText('Puntos fuertes');
+    await expect(panel.locator('.finding-group.finding-risk')).toHaveCount(0);
+    await expect(panel.locator('.finding-group.finding-suggestion')).toHaveCount(0);
+    await expect(panel.locator('.finding-group.finding-bug .finding-icon svg')).toHaveCount(1);
+
+    await panel.locator('.finding-group.finding-bug .finding-title').click();
+    await expect(panel.locator('.finding-group.finding-bug .finding-detail')).toContainText('No se libera la entrada.');
+    await expect(panel.locator('.finding-group.finding-bug .finding-open')).toHaveAttribute(
+      'aria-label',
+      /src\/cache\.rs:42/,
+    );
+
+    await panel.getByRole('button', { name: 'Cerrar hallazgos' }).click();
+    await expect(page.locator('.assistant-findings')).toHaveCount(0);
+    const reopen = page.locator('.assistant-findings-reopen');
+    await expect(reopen).toContainText('Hallazgos (2)');
+    await reopen.click();
+    await expect(page.locator('.assistant-findings')).toBeVisible();
+
+    await page.locator('.assistant-findings-head').getByRole('button', { name: 'Expandir hallazgos' }).click();
+    await expect(page.locator('.assistant-body')).toHaveClass(/findings-expanded/);
+    await page.locator('.assistant-findings-head').getByRole('button', { name: 'Volver al tamaño anterior' }).click();
+    await expect(page.locator('.assistant-body')).not.toHaveClass(/findings-expanded/);
+
+    const meta = page.locator('.assistant-msg-actions .assistant-msg-meta').last();
+    await expect(meta).toContainText('openrouter/free');
+    await expect(meta).toContainText('≈');
+    await expect(meta).toContainText('$0.00');
+    await expect(meta).toContainText('entrada');
+  });
+
+  test('cada respuesta tiene copiar, rebobinar y rehacer con modelo, tokens y coste', async ({ page }) => {
+    await openAssistant(page);
+    const input = page.locator('.assistant-input');
+    await input.fill('Hola');
+    await input.press('Enter');
+    await expect(page.locator('.assistant-msg')).toHaveCount(2);
+    const first = page.locator('.assistant-msg:not(.user)').first();
+    await expect(first.getByRole('button', { name: 'Copiar respuesta' })).toBeVisible();
+    await expect(first.getByRole('button', { name: 'Volver a este punto' })).toBeVisible();
+    await expect(first.getByRole('button', { name: 'Rehacer la respuesta' })).toBeVisible();
+    await expect(first.locator('.assistant-msg-meta')).toContainText('openrouter/free');
+    await expect(first.locator('.assistant-msg-meta')).toContainText('entrada');
+    await expect(first.locator('.assistant-msg-meta')).toContainText('$');
+
+    await input.fill('Otra pregunta');
+    await input.press('Enter');
+    await expect(page.locator('.assistant-msg')).toHaveCount(4);
+
+    await first.getByRole('button', { name: 'Volver a este punto' }).click();
+    await expect(page.locator('.assistant-msg')).toHaveCount(2);
+
+    await page.locator('.assistant-msg:not(.user)').first()
+      .getByRole('button', { name: 'Rehacer la respuesta' }).click();
+    await expect.poll(async () =>
+      (await calls(page)).filter((c) => c.type === 'assistant.chat').length,
+    ).toBe(3);
+    const last = (await calls(page)).filter((c) => c.type === 'assistant.chat').at(-1)!;
+    const payload = last.payload as { messages: Array<{ content: string }> };
+    expect(payload.messages).toHaveLength(1);
+    expect(payload.messages[0]?.content).toBe('Hola');
+  });
+
+  test('el Markdown de la respuesta admite tablas, separadores y saltos <br> sin HTML', async ({ page }) => {
+    await openAssistant(page, {
+      chatReply:
+        '| Col | Val |\n|---|---|\n| **Bugs** | rojo |\n\n---\n\nuno<br>dos <b>literal</b>',
+    });
+    await page.locator('.assistant-input').fill('Hola');
+    await page.locator('.assistant-input').press('Enter');
+    const reply = page.locator('.assistant-msg:not(.user)').last();
+    await expect(reply.locator('.assistant-md table')).toHaveCount(1);
+    await expect(reply.locator('.assistant-md table th')).toHaveText(['Col', 'Val']);
+    await expect(reply.locator('.assistant-md table strong')).toHaveText('Bugs');
+    await expect(reply.locator('.assistant-md hr.md-rule')).toHaveCount(1);
+    await expect(reply.locator('.assistant-md br')).toHaveCount(1);
+    await expect(reply.locator('.assistant-md')).toContainText('<b>literal</b>');
+  });
+
+  test('el compositor muestra modelo con capacidades, contexto con edad y ayuda de menciones', async ({ page }) => {
+    await openAssistant(page);
+    await expect(page.locator('.assistant-input')).toHaveAttribute('placeholder', 'Escribe tu petición…');
+    const composer = page.locator('.assistant-composer');
+    await expect(composer.locator('.model-switch.compact .model-switch-chip')).toBeVisible();
+    await expect(composer.locator('.assistant-capability')).toHaveCount(0);
+    await composer.locator('.model-switch.compact .model-switch-chip').click();
+    await composer.getByRole('dialog', { name: 'Cambiar modelo de IA' })
+      .getByRole('option', { name: /Claude Opus 5\.5/ }).getByRole('button').click();
+    await expect(composer.locator('.assistant-capability')).toContainText('Visión');
+    await expect(composer.locator('.assistant-context-age')).toContainText(/Memoria · (hoy|hace \d+ d)/);
+    const hint = page.locator('.assistant-mode-hint');
+    await expect(hint.locator('.assistant-mentions')).toContainText('@');
+    await expect(hint.locator('.assistant-mentions')).toContainText('/');
+    await expect(hint.locator('.assistant-disclaimer')).toContainText('equivocarse');
+  });
+});

@@ -20040,6 +20040,175 @@ mark.search-hit {
 .assistant-tabs { scrollbar-width: none; }
 .assistant-tabs .assistant-new { box-shadow: -6px 0 6px var(--bg-1); }
 
+/* #392: columna izquierda de conversaciones en la ventana aparte. */
+.assistant-sidebar {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: clamp(190px, 25cqi, 250px);
+  min-height: 0;
+  border-right: 1px solid var(--border);
+  background: var(--bg-1);
+}
+.assistant-sidebar-head {
+  padding: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.assistant-sidebar-head .assistant-sidebar-new {
+  width: 100%;
+  justify-content: center;
+}
+.assistant-sidebar-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 6px;
+}
+.assistant-group-head {
+  padding: 8px 8px 4px;
+  color: var(--fg-2);
+  font-size: var(--font-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.assistant-sidebar .assistant-history-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.assistant-sidebar .assistant-history-item.active {
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-1));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.assistant-sidebar .assistant-history-load {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 8px 6px;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  cursor: pointer;
+}
+.assistant-sidebar .assistant-item-menu-btn {
+  flex: none;
+  width: 26px;
+  height: 26px;
+}
+.assistant-item-menu {
+  position: absolute;
+  top: 30px;
+  right: 4px;
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  min-width: 140px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-0);
+  box-shadow: var(--shadow-md);
+}
+.assistant-item-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--fg-0);
+  font: inherit;
+  font-size: var(--font-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.assistant-item-menu button:hover,
+.assistant-item-menu button:focus-visible {
+  background: var(--bg-hover);
+}
+.assistant-item-menu button.danger {
+  color: var(--danger);
+}
+.assistant-rename-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 6px 8px;
+}
+.assistant-rename-form .assistant-rename-input {
+  min-width: 0;
+  flex: 1 1 100%;
+  height: 30px;
+  font-size: var(--font-sm);
+}
+.assistant-archived-toggle {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: transparent;
+  color: var(--fg-1);
+  font: inherit;
+  font-size: var(--font-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.assistant-archived-toggle:hover,
+.assistant-archived-toggle[aria-pressed='true'] {
+  background: var(--bg-hover);
+  color: var(--accent);
+}
+.assistant-capability,
+.assistant-context-age {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 2px 6px;
+  border-radius: 8px;
+  background: var(--bg-2);
+  color: var(--fg-2);
+  font-size: var(--font-xs);
+  white-space: nowrap;
+}
+.assistant-capability .icon,
+.assistant-context-age .icon {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+.assistant-context-age span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.assistant-box .assistant-actions { flex-wrap: wrap; }
+.assistant-context-age span { max-width: 130px; }
+@container conversation (max-width: 360px) {
+  .assistant-context-age { display: none; }
+}
+.assistant-mentions {
+  color: var(--fg-2);
+}
+.assistant-msg-cost {
+  font-variant-numeric: tabular-nums;
+}
+@container (max-width: 620px) {
+  .assistant-sidebar {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 6;
+    width: min(240px, 82%);
+    box-shadow: var(--shadow-md);
+  }
+}
+
 /* Los menús de Git deben poder salir de la barra sin recortarse. */
 .toolbar .worktree-switch { max-width: min(240px, 100%); }
 .toolbar > .worktree-switch-wrap { min-width: 124px; }

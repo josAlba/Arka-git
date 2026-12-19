@@ -411,6 +411,9 @@ pub struct ChatConversationSummaryDto {
     pub updated_at: String,
     pub message_count: u32,
     pub attachment_count: u32,
+    /// #392: archivada (oculta de la lista principal, visible en «Archivadas»).
+    #[serde(default)]
+    pub archived: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -423,6 +426,9 @@ pub struct ChatConversationDto {
     pub updated_at: String,
     pub messages: Vec<ChatMessageDto>,
     pub attachments: Vec<ChatAttachmentDto>,
+    /// #392: archivada.
+    #[serde(default)]
+    pub archived: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -474,6 +480,24 @@ pub struct ChatHistoryDelete {
     pub id: String,
 }
 message!(ChatHistoryDelete, "assistant.historyDelete", Command, ());
+
+/// #392: renombra una conversación guardada.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatHistoryRename {
+    pub repo: String,
+    pub id: String,
+    pub title: String,
+}
+message!(ChatHistoryRename, "assistant.historyRename", Command, ());
+
+/// #392: archiva o desarchiva una conversación guardada.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatHistoryArchive {
+    pub repo: String,
+    pub id: String,
+    pub archived: bool,
+}
+message!(ChatHistoryArchive, "assistant.historyArchive", Command, ());
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -631,6 +655,31 @@ mod tests {
         assert!(prompt.id.is_none());
         let list: ChatHistoryList = serde_json::from_str(r#"{"repo":"/r"}"#).unwrap();
         assert_eq!(list.repo, "/r");
+        // #392: archived es opcional al leer conversaciones antiguas.
+        let summary: ChatConversationSummaryDto = serde_json::from_str(
+            r#"{"id":"a","repo":"/r","title":"T","createdAt":"t","updatedAt":"t","messageCount":1,"attachmentCount":0}"#,
+        )
+        .unwrap();
+        assert!(!summary.archived);
+        let conv: ChatConversationDto = serde_json::from_str(
+            r#"{"id":"a","repo":"/r","title":"T","createdAt":"t","updatedAt":"t","messages":[],"attachments":[]}"#,
+        )
+        .unwrap();
+        assert!(!conv.archived);
+    }
+
+    #[test]
+    fn i392_renombrar_y_archivar_conversacion_son_commands() {
+        assert_eq!(ChatHistoryRename::KIND, MessageKind::Command);
+        assert_eq!(ChatHistoryRename::TYPE, "assistant.historyRename");
+        assert_eq!(ChatHistoryArchive::KIND, MessageKind::Command);
+        assert_eq!(ChatHistoryArchive::TYPE, "assistant.historyArchive");
+        let rename: ChatHistoryRename =
+            serde_json::from_str(r#"{"repo":"/r","id":"a","title":"Nuevo"}"#).unwrap();
+        assert_eq!(rename.title, "Nuevo");
+        let archive: ChatHistoryArchive =
+            serde_json::from_str(r#"{"repo":"/r","id":"a","archived":true}"#).unwrap();
+        assert!(archive.archived);
     }
 
     #[test]

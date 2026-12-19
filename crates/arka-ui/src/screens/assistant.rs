@@ -6,25 +6,31 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use arka_contract::{
-    AgentModeDto, AgentProgressDto, AgentRun, AgentStepDto, AgentStepStatusDto, AiSettings, Chat,
-    ChatAttachmentDto, ChatAttachmentKind, ChatContextPreview, ChatConversationSummaryDto,
-    ChatHistoryDelete, ChatHistoryGet, ChatHistoryList, ChatHistorySave, ChatIntentDto,
-    ChatMessageDto, ChatPreviewDto, ChatPromptDto, ChatPrompts, ChatRole, Checkout,
-    CurrentIdentity, DeleteChatPrompt, ErrorDto, Fetch, FindingKindDto, Pull, Push,
-    RenderChatPrompt, SaveChatPrompt, SaveMarkdown, Stash, VcBranches,
+    AgentModeDto, AgentProgressDto, AgentRun, AgentStepDto, AgentStepStatusDto, AiSettings,
+    AssistantWindowFullscreen, Chat, ChatAttachmentDto, ChatAttachmentKind, ChatContextPreview,
+    ChatConversationSummaryDto, ChatHistoryArchive, ChatHistoryDelete, ChatHistoryGet,
+    ChatHistoryList, ChatHistoryRename, ChatHistorySave, ChatIntentDto, ChatMessageDto,
+    ChatPreviewDto, ChatPromptDto, ChatPrompts, ChatRole, Checkout, CurrentIdentity,
+    DeleteChatPrompt, ErrorDto, Fetch, FindingKindDto, MemoryStatus, Pull, Push, RenderChatPrompt,
+    SaveChatPrompt, SaveMarkdown, Stash, VcBranches,
 };
 use leptos::html::{Div, Textarea};
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
 use crate::ai_setup::active_provider_label;
+use crate::assistant_conversations::{
+    ContextAge, ConversationGroup, archived_conversations, archived_count, context_age,
+    group_conversations,
+};
 use crate::assistant_findings::{
     FINDINGS_WIDTH_KEY, FINDINGS_WIDTH_MAX, FINDINGS_WIDTH_MIN, clamp_width, group_findings,
     kind_style, latest_findings, location, parse_width, regenerate_from, rewind_to, visible_answer,
 };
 use crate::assistant_state::{
-    ComposerMode, LivePhase, LiveRun, StepKind, Suggestion, UsageLevel, context_usage,
-    format_elapsed, format_tokens, short_target, status_class, step_files, summarize,
+    ComposerMode, LivePhase, LiveRun, ModelCapability, StepKind, Suggestion, UsageLevel,
+    context_usage, format_cost, format_elapsed, format_tokens, model_capabilities, short_target,
+    status_class, step_files, summarize,
 };
 use crate::chat::{
     ChatCommand, ChatSegment, CommandKind, ComposerKey, FlushPlan, StreamThrottle, chat_user,
@@ -490,6 +496,13 @@ fn Bubble(
                                             <span title=move || t("assistant.tokens_estimate_hint")>{label}</span>
                                         }
                                     })}
+                                    {model_meta.clone().and_then(|m| {
+                                        let (i, o) = tokens?;
+                                        let cost = format_cost(&m, i, o)?;
+                                        Some(view! {
+                                            <span class="assistant-msg-cost" title=move || t("assistant.cost_estimate_hint")>{cost}</span>
+                                        })
+                                    })}
                                 </span>
                             </div>
                         }
@@ -500,6 +513,22 @@ fn Bubble(
 }
 
 // ───────────────────────── Modos del composer (#227) ─────────────────────────
+
+/// #392: título traducido de cada grupo de fecha de conversaciones.
+fn group_label(group: ConversationGroup) -> String {
+    match group {
+        ConversationGroup::Today => t("assistant.group_today"),
+        ConversationGroup::Last7Days => t("assistant.group_last7"),
+        ConversationGroup::Older => t("assistant.group_older"),
+    }
+}
+
+/// #392: etiqueta traducida de cada capacidad del modelo.
+fn capability_label(cap: ModelCapability) -> String {
+    match cap {
+        ModelCapability::Vision => t("assistant.capability_vision"),
+    }
+}
 
 /// #392: título de cada categoría de hallazgos.
 fn finding_kind_label(kind: FindingKindDto) -> String {
@@ -513,6 +542,12 @@ fn finding_kind_label(kind: FindingKindDto) -> String {
 
 fn local_storage() -> Option<web_sys::Storage> {
     web_sys::window().and_then(|w| w.local_storage().ok().flatten())
+}
+
+/// #392: fecha local de hoy `(año, mes, día)` para agrupar conversaciones y edades.
+fn today_ymd() -> (i32, u32, u32) {
+    let d = js_sys::Date::new_0();
+    (d.get_full_year() as i32, d.get_month() + 1, d.get_date())
 }
 
 fn mode_label(mode: ComposerMode) -> String {
@@ -1152,6 +1187,9 @@ pub fn AssistantPanel(
     /// Abre el asistente en una ventana aparte (solo en el panel acoplado).
     #[prop(optional, into)]
     on_detach: Option<Callback<()>>,
+    /// #392: ventana independiente (columna izquierda de conversaciones y pantalla completa).
+    #[prop(optional)]
+    window_mode: bool,
 ) -> impl IntoView {
     let store = Store::get();
     let repo_sv = StoredValue::new(repo.clone());
@@ -1217,11 +1255,20 @@ pub fn AssistantPanel(
         }
     });
     let history_open = RwSignal::new(false);
+    // #392: columna izquierda de conversaciones (solo en ventana aparte).
+    let show_archived = RwSignal::new(false);
+    let open_menu = RwSignal::new(None::<String>);
+    let renaming = RwSignal::new(None::<(String, String)>);
+    let rename_draft = RwSignal::new(String::new());
+    let fullscreen = RwSignal::new(false);
     let prompts_open = RwSignal::new(false);
     let attach_open = RwSignal::new(false);
     let ai_ready = RwSignal::new(None::<bool>);
     // #222: «Proveedor · modelo» activo en la cabecera.
     let provider_label = RwSignal::new(None::<String>);
+    let active_model = RwSignal::new(None::<String>);
+    // #392: antigüedad del contexto indexado («Memoria · hace 2 d»).
+    let context_age_iso = RwSignal::new(None::<String>);
     // #130: anillo de contexto. La ventana se estima por familia de modelo; el uso incluye
     // conversación, borrador y adjuntos automáticos (memoria) vía la vista previa.
     let context_limit = RwSignal::new(128_000u64);
@@ -1283,6 +1330,7 @@ pub fn AssistantPanel(
                     .unwrap_or_default();
                 context_limit.try_set(context_limit_for_model(&model));
                 ai_ready.try_set(Some(ready));
+                active_model.try_set(Some(model));
                 provider_label.try_set(active_provider_label(&settings));
             }
         });
@@ -1295,9 +1343,15 @@ pub fn AssistantPanel(
         }
         let repo = repo_sv.get_value();
         refresh_ai();
+        let age_repo = repo.clone();
         spawn(async move {
             if let Ok(list) = call(ChatHistoryList { repo }).await {
                 history.try_set(list);
+            }
+        });
+        spawn(async move {
+            if let Ok(status) = call(MemoryStatus { repo: age_repo }).await {
+                context_age_iso.try_set(status.last_indexed_at);
             }
         });
     });
@@ -1814,6 +1868,53 @@ pub fn AssistantPanel(
         });
     });
 
+    let rename_conversation = Callback::new(move |(id, title): (String, String)| {
+        let repo = repo_sv.get_value();
+        saving.set(true);
+        spawn(async move {
+            let result = call(ChatHistoryRename {
+                repo,
+                id: id.clone(),
+                title: title.clone(),
+            })
+            .await;
+            saving.try_set(false);
+            match result {
+                Ok(()) => {
+                    renaming.try_set(None);
+                    open_menu.try_set(None);
+                    if conversation_id.try_with_untracked(|c| c.as_deref() == Some(id.as_str()))
+                        == Some(true)
+                    {
+                        conversation_title.try_set(Some(title));
+                    }
+                    refresh_history.try_run(());
+                }
+                Err(e) => store.report(&e, &t("assistant.conversation_rename_failed")),
+            }
+        });
+    });
+    let archive_conversation = Callback::new(move |(id, archived): (String, bool)| {
+        let repo = repo_sv.get_value();
+        saving.set(true);
+        spawn(async move {
+            let result = call(ChatHistoryArchive {
+                repo,
+                id: id.clone(),
+                archived,
+            })
+            .await;
+            saving.try_set(false);
+            open_menu.try_set(None);
+            match result {
+                Ok(()) => {
+                    refresh_history.try_run(());
+                }
+                Err(e) => store.report(&e, &t("assistant.conversation_archive_failed")),
+            }
+        });
+    });
+
     let add_attachment = Callback::new(move |a: ChatAttachmentDto| {
         attachments.update(|list| {
             if !list.iter().any(|x| same_attachment(x, &a)) {
@@ -2000,6 +2101,7 @@ pub fn AssistantPanel(
                         index += 1;
                         let place = location(&f);
                         let detail = f.detail.clone();
+                        let file_path = f.file.clone();
                         view! {
                             <li class="finding-item">
                                 <button
@@ -2017,16 +2119,15 @@ pub fn AssistantPanel(
                                     <div class="finding-detail">
                                         <p>{detail.clone()}</p>
                                         {place.clone().map(|p| {
-                                            let copy = p.clone();
+                                            let target = file_path.clone().unwrap_or_else(|| p.clone());
+                                            let aria = tf("assistant.open_file_aria", &[("path", p.clone())]);
                                             view! {
                                                 <button
                                                     type="button"
-                                                    class="btn ghost sm"
-                                                    title=move || t("assistant.findings_copy_place")
-                                                    on:click=move |_| {
-                                                        copy_to_clipboard(&copy);
-                                                        store.toast(ToastKind::Info, t("assistant.copied"), None);
-                                                    }
+                                                    class="btn ghost sm finding-open"
+                                                    aria-label=aria
+                                                    title=move || t("assistant.open_file_hint")
+                                                    on:click=move |_| open_file.run(target.clone())
                                                 >
                                                     <Icon name="file" /> " " <span class="mono">{p}</span>
                                                 </button>
@@ -2119,20 +2220,159 @@ pub fn AssistantPanel(
             .into_any()
     };
 
+    // #392: fila de conversación de la columna izquierda (ventana aparte), con menú «…».
+    let conversation_row = move |c: ChatConversationSummaryDto| -> AnyView {
+        let id = StoredValue::new(c.id.clone());
+        let title = StoredValue::new(c.title.clone());
+        let date = StoredValue::new(format_date(&c.updated_at));
+        let archived = c.archived;
+        let active = conversation_id.with(|cur| cur.as_ref() == Some(&c.id));
+        let menu_label = StoredValue::new(tf(
+            "assistant.conversation_menu",
+            &[("title", c.title.clone())],
+        ));
+        let archived_label = StoredValue::new(if archived {
+            t("assistant.unarchive")
+        } else {
+            t("assistant.archive")
+        });
+        let delete_target = StoredValue::new((c.id.clone(), c.title.clone()));
+        let archive_pressed = !archived;
+        view! {
+            <div
+                class="assistant-history-item"
+                class:active=active
+                class:archived=archived
+            >
+                <button
+                    class="assistant-history-load"
+                    disabled=busy
+                    title=move || title.get_value()
+                    on:click=move |_| {
+                        open_menu.set(None);
+                        load_conversation.run(id.get_value());
+                    }
+                >
+                    <span class="grow ellipsis">{move || title.get_value()}</span>
+                    <span class="muted">{move || date.get_value()}</span>
+                </button>
+                <button
+                    type="button"
+                    class="icon-btn assistant-item-menu-btn"
+                    aria-label=move || menu_label.get_value()
+                    aria-haspopup="menu"
+                    aria-expanded=move || open_menu.with(|m| m.as_deref() == Some(id.get_value().as_str())).to_string()
+                    disabled=busy
+                    on:click=move |_| {
+                        let row_id = id.get_value();
+                        open_menu.update(|m| {
+                            *m = if m.as_deref() == Some(row_id.as_str()) {
+                                None
+                            } else {
+                                Some(row_id)
+                            };
+                        });
+                    }
+                >
+                    <Icon name="more" />
+                </button>
+                <Show when=move || open_menu.with(|m| m.as_deref() == Some(id.get_value().as_str()))>
+                    <div class="assistant-item-menu" role="menu">
+                        <button
+                            type="button"
+                            role="menuitem"
+                            on:click=move |_| {
+                                let name = title.get_value();
+                                renaming.set(Some((id.get_value(), name.clone())));
+                                rename_draft.set(name);
+                                open_menu.set(None);
+                            }
+                        >
+                            <Icon name="pencil" /> {move || t("assistant.rename")}
+                        </button>
+                        <button
+                            type="button"
+                            role="menuitem"
+                            on:click=move |_| {
+                                archive_conversation.run((id.get_value(), archive_pressed));
+                            }
+                        >
+                            <Icon name="folder" /> {move || archived_label.get_value()}
+                        </button>
+                        <button
+                            type="button"
+                            role="menuitem"
+                            class="danger"
+                            on:click=move |_| {
+                                open_menu.set(None);
+                                pending_conversation_delete.set(Some(delete_target.get_value()));
+                            }
+                        >
+                            <Icon name="trash" /> {move || t("common.remove")}
+                        </button>
+                    </div>
+                </Show>
+                <Show when=move || renaming.with(|r| r.as_ref().is_some_and(|(rid, _)| *rid == id.get_value()))>
+                    <div class="assistant-rename-form">
+                        <input
+                            class="input assistant-rename-input"
+                            aria-label=move || t("assistant.rename_conversation")
+                            prop:value=move || rename_draft.get()
+                            on:input=move |e| rename_draft.set(event_target_value(&e))
+                            on:keydown=move |e| match e.key().as_str() {
+                                "Enter" => {
+                                    e.prevent_default();
+                                    let value = rename_draft.get_untracked();
+                                    rename_conversation.run((id.get_value(), value));
+                                }
+                                "Escape" => {
+                                    e.prevent_default();
+                                    renaming.set(None);
+                                }
+                                _ => {}
+                            }
+                        />
+                        <button
+                            type="button"
+                            class="btn ai sm"
+                            disabled=busy
+                            on:click=move |_| {
+                                let value = rename_draft.get_untracked();
+                                rename_conversation.run((id.get_value(), value));
+                            }
+                        >
+                            {move || t("common.save")}
+                        </button>
+                        <button
+                            type="button"
+                            class="btn ghost sm"
+                            on:click=move |_| renaming.set(None)
+                        >
+                            {move || t("common.cancel")}
+                        </button>
+                    </div>
+                </Show>
+            </div>
+        }
+        .into_any()
+    };
+
     view! {
         <aside
             class=move || if open.get() { "assistant-panel open" } else { "assistant-panel closed" }
             aria-label=move || t("assistant.title")
         >
             <header class="assistant-head">
-                <button
-                    class="icon-btn assistant-history-toggle" aria-expanded=move || history_open.get().to_string()
-                    aria-label=move || t("assistant.history_aria")
-                    title=move || t("assistant.history_aria")
-                    on:click=move |_| history_open.update(|o| *o = !*o)
-                >
-                    <Icon name="list" />
-                </button>
+                <Show when=move || !window_mode fallback=|| ()>
+                    <button
+                        class="icon-btn assistant-history-toggle" aria-expanded=move || history_open.get().to_string()
+                        aria-label=move || t("assistant.history_aria")
+                        title=move || t("assistant.history_aria")
+                        on:click=move |_| history_open.update(|o| *o = !*o)
+                    >
+                        <Icon name="list" />
+                    </button>
+                </Show>
                 <span class="assistant-mark"><Icon name="sparkle" /></span>
                 <div class="grow">
                     <div class="assistant-head-title">{move || t("assistant.panel_title")}</div>
@@ -2170,13 +2410,111 @@ pub fn AssistantPanel(
                             </button>
                         }
                     })}
+                <Show when=move || window_mode fallback=|| ()>
+                    <button
+                        type="button"
+                        class="icon-btn assistant-fullscreen"
+                        aria-pressed=move || fullscreen.get().to_string()
+                        aria-label=move || if fullscreen.get() { t("assistant.exit_fullscreen") } else { t("assistant.fullscreen") }
+                        title=move || if fullscreen.get() { t("assistant.exit_fullscreen") } else { t("assistant.fullscreen") }
+                        on:click=move |_| {
+                            let next = !fullscreen.get_untracked();
+                            let repo = repo_sv.get_value();
+                            fullscreen.set(next);
+                            spawn(async move {
+                                if let Err(e) = call(AssistantWindowFullscreen { repo, fullscreen: next }).await {
+                                    fullscreen.try_set(!next);
+                                    store.report(&e, &t("assistant.fullscreen_failed"));
+                                }
+                            });
+                        }
+                    >
+                        {move || if fullscreen.get() {
+                            view! { <Icon name="fullscreen-exit" /> }.into_any()
+                        } else {
+                            view! { <Icon name="fullscreen" /> }.into_any()
+                        }}
+                    </button>
+                </Show>
                 <button class="icon-btn" aria-label=move || t("assistant.close") title=move || t("assistant.close_hint") on:click=move |_| on_close.run(())>
                     <Icon name="close" />
                 </button>
             </header>
 
             <div class="assistant-workspace">
-            <Show when=move || history_open.get() fallback=|| ()>
+            <Show when=move || window_mode fallback=|| ()>
+                <aside class="assistant-sidebar" role="navigation" aria-label=move || t("assistant.conversations")>
+                    <div class="assistant-sidebar-head">
+                        <button
+                            type="button"
+                            class="btn ai sm assistant-sidebar-new"
+                            disabled=busy
+                            on:click=move |_| {
+                                show_archived.set(false);
+                                open_menu.set(None);
+                                reset();
+                            }
+                        >
+                            <Icon name="plus" /> " " {move || t("assistant.new_conversation")}
+                        </button>
+                    </div>
+                    <div class="assistant-sidebar-list">
+                        {move || {
+                            let list = history.get();
+                            if show_archived.get() {
+                                let items = archived_conversations(&list);
+                                if items.is_empty() {
+                                    return view! {
+                                        <div class="assistant-history-empty">{move || t("assistant.no_archived")}</div>
+                                    }
+                                    .into_any();
+                                }
+                                return view! {
+                                    <div class="assistant-group">
+                                        <div class="assistant-group-head">{move || t("assistant.archived")}</div>
+                                        {items.into_iter().map(conversation_row).collect_view()}
+                                    </div>
+                                }
+                                .into_any();
+                            }
+                            let groups = group_conversations(&list, today_ymd());
+                            if groups.is_empty() {
+                                return view! {
+                                    <div class="assistant-history-empty">{move || t("assistant.no_conversations")}</div>
+                                }
+                                .into_any();
+                            }
+                            view! {
+                                {groups
+                                    .into_iter()
+                                    .map(|(group, items)| {
+                                        view! {
+                                            <div class="assistant-group" data-group=group.label_key()>
+                                                <div class="assistant-group-head">{group_label(group)}</div>
+                                                {items.into_iter().map(conversation_row).collect_view()}
+                                            </div>
+                                        }
+                                    })
+                                    .collect_view()}
+                            }
+                            .into_any()
+                        }}
+                    </div>
+                    <button
+                        type="button"
+                        class="assistant-archived-toggle"
+                        aria-pressed=move || show_archived.get().to_string()
+                        on:click=move |_| {
+                            show_archived.update(|v| *v = !*v);
+                            open_menu.set(None);
+                        }
+                    >
+                        <Icon name="folder" />
+                        <span class="grow">{move || tf("assistant.archived_with_count", &[("n", archived_count(&history.get()).to_string())])}</span>
+                    </button>
+                </aside>
+            </Show>
+            <Show when=move || history_open.get() && !window_mode fallback=|| ()>
                 <div class="assistant-history" role="navigation" aria-label=move || t("assistant.saved")>
                     <div class="assistant-history-head">
                         <strong>{move || t("assistant.history")}</strong>
@@ -2546,6 +2884,44 @@ pub fn AssistantPanel(
                                 />
                             </div>
                         </Show>
+                        // #392: indicador de capacidades del modelo (p. ej. visión).
+                        {move || {
+                            active_model
+                                .with(|m| m.as_deref().map(model_capabilities).unwrap_or_default())
+                                .into_iter()
+                                .map(|cap| {
+                                    let label = capability_label(cap);
+                                    let title = label.clone();
+                                    view! {
+                                        <span class="assistant-capability" title=title>
+                                            <Icon name=cap.icon() /> " " <span>{label}</span>
+                                        </span>
+                                    }
+                                })
+                                .collect_view()
+                        }}
+                        // #392: contexto usado y su antigüedad («Memoria · hace 2 d»).
+                        {move || {
+                            context_age_iso.get().and_then(|iso| {
+                                let age = context_age(&iso, today_ymd())?;
+                                let age_text = match age {
+                                    ContextAge::Today => t("assistant.age_today"),
+                                    ContextAge::Days(n) => tf("assistant.age_days", &[("n", n.to_string())]),
+                                };
+                                let label = tf(
+                                    "assistant.context_age_label",
+                                    &[
+                                        ("label", t("assistant.memory_label")),
+                                        ("age", age_text),
+                                    ],
+                                );
+                                Some(view! {
+                                    <span class="assistant-context-age" title=move || t("assistant.context_age_hint")>
+                                        <Icon name="memory" /> " " <span>{label}</span>
+                                    </span>
+                                })
+                            })
+                        }}
                         <span class="grow"></span>
                         <div
                             class=move || {
@@ -2634,6 +3010,7 @@ pub fn AssistantPanel(
                     </div>
                 </div>
                 <div class="assistant-mode-hint" id="assistant-mode-hint">
+                    <span class="assistant-mentions">{move || t("assistant.mentions_hint")}</span>
                     <span class="assistant-keys">{move || t("assistant.keys_hint")}</span>
                     <span class="assistant-disclaimer">{move || t("assistant.may_be_wrong")}</span>
                 </div>

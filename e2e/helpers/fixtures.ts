@@ -2026,6 +2026,14 @@ export const fixtures = {
   /** #224: deja la investigación en curso (el indicador no desaparece). */
   agentHold: false,
   chatReply: 'Hola, soy **Arka**. ¿En qué te ayudo?',
+  /** #392: hallazgos estructurados que devuelve assistant.chat. */
+  chatFindings: [] as Array<{
+    kind: 'bug' | 'risk' | 'strength' | 'suggestion';
+    title: string;
+    detail: string;
+    file?: string;
+    line?: number;
+  }>,
   /** F-21: sobrescribe campos de `memory.status` (p. ej. indexación en curso). */
   memoryStatus: {} as Record<string, unknown>,
   memoryRepoMap,
