@@ -263,6 +263,8 @@ pub enum UndoActionDto {
     Checkout,
     /// `git branch <rama> <último hash>`.
     RecreateBranch,
+    /// F-05 (#407): recrea varias ramas borradas en un lote, cada una en su último hash.
+    RecreateBranches,
     /// `git branch -f <rama> <antes>` (rama que no es la actual).
     MoveBranch,
 }

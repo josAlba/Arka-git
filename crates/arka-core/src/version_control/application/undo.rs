@@ -9,8 +9,8 @@ use crate::shared::GitRevision;
 use std::sync::Arc;
 
 use arka_contract::{
-    Checkout, Commit, DeleteBranch, Merge, Message, OperationOutcomeDto, Rebase, ReflogEntryDto,
-    Reset, RestoreRef, UndoLastOperation, UndoPlanDto, VcReflog, VcUndoPreview,
+    Checkout, Commit, DeleteBranch, DeleteBranches, Merge, Message, OperationOutcomeDto, Rebase,
+    ReflogEntryDto, Reset, RestoreRef, UndoLastOperation, UndoPlanDto, VcReflog, VcUndoPreview,
 };
 use async_trait::async_trait;
 use chrono::SecondsFormat;
@@ -18,8 +18,8 @@ use chrono::SecondsFormat;
 use super::ports::{BranchWriter, RefGateway, RestoreMode, WorkingTreeReader};
 use crate::shared::{AppResult, Clock, Ctx, DocumentStore, DocumentStoreExt, Handler, fail};
 use crate::version_control::domain::{
-    BranchName, JournalEntry, JournalOperation, OperationJournal, RefSnapshot, UndoAction,
-    UndoPlan, WorkState, WorkingTreeStatus, plan_undo,
+    BranchName, BranchTip, JournalEntry, JournalOperation, OperationJournal, RefSnapshot,
+    UndoAction, UndoPlan, WorkState, WorkingTreeStatus, plan_undo,
 };
 
 /// Entradas del reflog que se piden si la UI no indica otra cifra.
@@ -33,6 +33,10 @@ pub trait Journaled: Message {
     /// Rama que se sigue además de HEAD (su hash antes y después).
     fn tracked_branch(&self) -> Option<String> {
         None
+    }
+    /// F-05 (#407): varias ramas seguidas además de HEAD (borrado en lote).
+    fn tracked_branches(&self) -> Vec<String> {
+        Vec::new()
     }
     /// `false` si la operación quedó a medias (conflictos): no se registra.
     fn completed(_output: &Self::Output) -> bool {
@@ -120,6 +124,21 @@ impl Journaled for Checkout {
     }
 }
 
+impl Journaled for DeleteBranches {
+    fn repo(&self) -> &str {
+        &self.repo
+    }
+    fn operation(&self) -> JournalOperation {
+        JournalOperation::DeleteBranch
+    }
+    fn description(&self) -> String {
+        self.names.join(", ")
+    }
+    fn tracked_branches(&self) -> Vec<String> {
+        crate::version_control::domain::dedupe_branch_names(&self.names)
+    }
+}
+
 impl Journaled for DeleteBranch {
     fn repo(&self) -> &str {
         &self.repo
@@ -152,6 +171,23 @@ impl Journaled for RestoreRef {
             .filter(|b| !b.is_empty())
             .map(str::to_string)
     }
+}
+
+/// F-05 (#407): foto del hash actual de cada rama de un borrado en lote.
+async fn branch_tips(refs: &Arc<dyn RefGateway>, repo: &str, names: &[String]) -> Vec<BranchTip> {
+    let mut out = Vec::with_capacity(names.len());
+    for name in names {
+        let hash = refs
+            .snapshot(repo, Some(name))
+            .await
+            .ok()
+            .and_then(|s| s.tracked);
+        out.push(BranchTip {
+            name: name.clone(),
+            hash,
+        });
+    }
+    out
 }
 
 /// Decorador que registra en el diario las operaciones que cambian referencias.
@@ -192,12 +228,21 @@ where
         let operation = msg.operation();
         let description = msg.description();
         let tracked = msg.tracked_branch();
-        let before = self.refs.snapshot(&repo, tracked.as_deref()).await.ok();
+        let tracked_branches = msg.tracked_branches();
+        let mut before = self.refs.snapshot(&repo, tracked.as_deref()).await.ok();
+        if let Some(before) = before.as_mut()
+            && !tracked_branches.is_empty()
+        {
+            before.tracked_branches = branch_tips(&self.refs, &repo, &tracked_branches).await;
+        }
         let out = self.inner.handle(msg, ctx).await?;
         if let Some(before) = before
             && M::completed(&out)
-            && let Ok(after) = self.refs.snapshot(&repo, tracked.as_deref()).await
+            && let Ok(mut after) = self.refs.snapshot(&repo, tracked.as_deref()).await
         {
+            if !tracked_branches.is_empty() {
+                after.tracked_branches = branch_tips(&self.refs, &repo, &tracked_branches).await;
+            }
             let entry = JournalEntry {
                 id: 0,
                 repo,
@@ -319,7 +364,21 @@ async fn current_plan(
             plan_undo(None, &RefSnapshot::default(), WorkState::default()),
         ));
     };
-    let current = refs.snapshot(repo, e.tracked_branch.as_deref()).await?;
+    let mut current = refs.snapshot(repo, e.tracked_branch.as_deref()).await?;
+    let mut extra: Vec<String> = Vec::new();
+    for b in e
+        .before
+        .tracked_branches
+        .iter()
+        .chain(e.after.tracked_branches.iter())
+    {
+        if !extra.iter().any(|n| n == &b.name) {
+            extra.push(b.name.clone());
+        }
+    }
+    if !extra.is_empty() {
+        current.tracked_branches = branch_tips(refs, repo, &extra).await;
+    }
     let status = working_tree.status(repo).await?;
     let tree = WorkingTreeStatus::new(status.files);
     let work = WorkState {
@@ -426,6 +485,11 @@ impl Handler<UndoLastOperation> for UndoLastOperationHandler {
             Some(UndoAction::RecreateBranch { name, at }) => {
                 self.branches.create(repo, &name, &at, false).await?
             }
+            Some(UndoAction::RecreateBranches { branches }) => {
+                for (name, at) in branches {
+                    self.branches.create(repo, &name, &at, false).await?;
+                }
+            }
             Some(UndoAction::MoveBranch { name, to }) => {
                 self.refs.move_branch(repo, &name, &to).await?
             }
@@ -447,8 +511,13 @@ mod tests {
     use super::*;
     use crate::shared::testing::run;
     use crate::shared::{FixedClock, InMemoryDocumentStore};
-    use crate::version_control::application::fakes::{FakeBranches, FakeRefs, FakeWorkingTree};
-    use crate::version_control::application::{CheckoutHandler, CommitHandler};
+    use crate::version_control::application::fakes::{
+        FakeBranches, FakeRefs, FakeWorkingTree, FakeWorktrees,
+    };
+    use crate::version_control::application::{
+        CheckoutHandler, CommitHandler, DeleteBranchesHandler,
+    };
+    use crate::version_control::domain::Worktree;
 
     fn journal() -> Arc<InMemoryDocumentStore<OperationJournal>> {
         Arc::new(InMemoryDocumentStore::new(OperationJournal::default()))
@@ -561,11 +630,13 @@ mod tests {
                 branch: Some("main".into()),
                 head: Some("aaa1111".into()),
                 tracked: None,
+                tracked_branches: Vec::new(),
             },
             after: RefSnapshot {
                 branch: Some("main".into()),
                 head: Some("bbb2222".into()),
                 tracked: None,
+                tracked_branches: Vec::new(),
             },
             undone: false,
         }
@@ -667,11 +738,13 @@ mod tests {
             branch: Some("main".into()),
             head: Some("aaa".into()),
             tracked: Some("fff".into()),
+            tracked_branches: Vec::new(),
         };
         e.after = RefSnapshot {
             branch: Some("main".into()),
             head: Some("aaa".into()),
             tracked: None,
+            tracked_branches: Vec::new(),
         };
         let id = recorded(&store, e);
         let branches = Arc::new(FakeBranches::default());
@@ -694,6 +767,133 @@ mod tests {
                 .iter()
                 .any(|c| c.contains("feature/x") && c.contains("fff"))
         );
+    }
+
+    #[test]
+    fn f_05_deshacer_un_borrado_en_lote_recrea_solo_las_ramas_borradas() {
+        let refs = Arc::new(FakeRefs::at("main", "aaa"));
+        refs.set_branch("feature/a", "a11");
+        refs.set_branch("feature/b", "b22");
+        refs.set_branch("feature/c", "c33");
+        refs.set_branch("feature/wt", "d44");
+        let branch = |name: &str, current: bool| arka_contract::BranchDto {
+            name: format!("refs/heads/{name}"),
+            short_name: name.into(),
+            kind: arka_contract::BranchKind::Local,
+            remote: None,
+            head: "aaa".into(),
+            is_current: current,
+            upstream: None,
+            ahead: 0,
+            behind: 0,
+            counterpart: false,
+        };
+        let branches = Arc::new(FakeBranches {
+            data: arka_contract::BranchesDto {
+                local: vec![
+                    branch("main", true),
+                    branch("feature/a", false),
+                    branch("feature/b", false),
+                    branch("feature/c", false),
+                    branch("feature/wt", false),
+                ],
+                ..Default::default()
+            },
+            delete_failures: vec!["feature/c".into()],
+            refs: Some(refs.clone()),
+            ..Default::default()
+        });
+        let worktrees = Arc::new(FakeWorktrees {
+            items: vec![Worktree {
+                path: "/r.wt".into(),
+                head: "d44".into(),
+                branch: Some("feature/wt".into()),
+                is_main: false,
+                is_locked: false,
+                lock_reason: None,
+                is_prunable: false,
+                prunable_reason: None,
+                is_detached: false,
+            }],
+            ..Default::default()
+        });
+        let store = journal();
+        let h = JournaledHandler::new(
+            DeleteBranchesHandler::new(branches.clone(), worktrees),
+            refs.clone(),
+            store.clone(),
+            clock(),
+        );
+        run(
+            &h,
+            DeleteBranches {
+                repo: "/r".into(),
+                names: vec![
+                    "main".into(),
+                    "feature/a".into(),
+                    "feature/b".into(),
+                    "feature/c".into(),
+                    "feature/wt".into(),
+                    "feature/no".into(),
+                ],
+                force: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(refs.branch("feature/a"), None);
+        assert_eq!(refs.branch("feature/b"), None);
+        assert_eq!(refs.branch("feature/c").as_deref(), Some("c33"));
+        assert_eq!(refs.branch("feature/wt").as_deref(), Some("d44"));
+
+        let plan = run(
+            &UndoPreviewHandler::new(
+                refs.clone(),
+                Arc::new(FakeWorkingTree::new()),
+                store.clone(),
+            ),
+            VcUndoPreview { repo: "/r".into() },
+        )
+        .unwrap();
+        assert!(
+            plan.entry.is_some(),
+            "el borrado en lote debe quedar registrado en el diario"
+        );
+        let command = plan.command.unwrap_or_default();
+        assert!(command.contains("feature/a a11"), "{command}");
+        assert!(command.contains("feature/b b22"), "{command}");
+        assert!(!command.contains("feature/c"), "{command}");
+        assert!(!command.contains("feature/wt"), "{command}");
+
+        let id = plan.entry.unwrap().id;
+        branches.calls.lock().unwrap().clear();
+        run(
+            &UndoLastOperationHandler::new(
+                refs.clone(),
+                Arc::new(FakeWorkingTree::new()),
+                branches.clone(),
+                store,
+            ),
+            UndoLastOperation {
+                repo: "/r".into(),
+                entry_id: id,
+            },
+        )
+        .unwrap();
+        assert_eq!(refs.branch("feature/a").as_deref(), Some("a11"));
+        assert_eq!(refs.branch("feature/b").as_deref(), Some("b22"));
+        assert_eq!(refs.branch("feature/c").as_deref(), Some("c33"));
+        assert_eq!(refs.branch("feature/wt").as_deref(), Some("d44"));
+        let calls = branches.calls();
+        assert!(
+            calls.iter().any(|c| c == "create:feature/a:a11:false"),
+            "{calls:?}"
+        );
+        assert!(
+            calls.iter().any(|c| c == "create:feature/b:b22:false"),
+            "{calls:?}"
+        );
+        assert!(!calls.iter().any(|c| c.contains("feature/c")), "{calls:?}");
+        assert!(!calls.iter().any(|c| c.contains("feature/wt")), "{calls:?}");
     }
 
     #[test]

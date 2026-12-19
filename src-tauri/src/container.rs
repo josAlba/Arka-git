@@ -448,6 +448,10 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         ))
         .register::<VcRepoSize, _>(vc::RepoSizeQueryHandler::new(maintenance.clone()))
         .register::<VcBranches, _>(vc::BranchesQueryHandler::new(branches.clone()))
+        .register::<VcBranchDeletePreview, _>(vc::BranchDeletePreviewHandler::new(
+            branches.clone(),
+            worktrees.clone(),
+        ))
         .register::<VcAuthors, _>(vc::AuthorsQueryHandler::new(history.clone()))
         .register::<ValidateBranchName, _>(vc::ValidateBranchNameHandler)
         .register::<ValidateCommitMessage, _>(vc::ValidateCommitMessageHandler)
@@ -544,6 +548,10 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<Checkout, _>(journaled.wrap(vc::CheckoutHandler::new(branches.clone())))
         .register::<CreateBranch, _>(vc::CreateBranchHandler::new(branches.clone()))
         .register::<DeleteBranch, _>(journaled.wrap(vc::DeleteBranchHandler::new(branches.clone())))
+        .register::<DeleteBranches, _>(vc::DeleteBranchesHandler::new(
+            branches.clone(),
+            worktrees.clone(),
+        ))
         // F-27: ignorar desde Cambios
         .register::<VcIgnorePreview, _>(vc::IgnorePreviewQueryHandler::new(ignore.clone()))
         .register::<IgnorePath, _>(vc::IgnorePathHandler::new(ignore.clone()))

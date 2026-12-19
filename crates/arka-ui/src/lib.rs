@@ -18,6 +18,7 @@ pub mod branch_drop;
 pub mod branch_pair;
 pub mod branch_reveal;
 pub mod branch_row;
+pub mod branch_selection;
 pub mod branch_tree;
 pub mod branch_worktree;
 pub mod chat;

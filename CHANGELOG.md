@@ -6,6 +6,12 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ### Añadido
 
+- **Ramas: selección múltiple y borrado en lote** (F-05, #407): casillas o Ctrl/Cmd+clic y Mayús+clic en la
+  barra lateral, selección de una carpeta completa, menú contextual «Eliminar todas las ramas de la carpeta» y
+  wizard con resumen (rama actual y ramas en worktrees omitidas con aviso, no fusionadas y commits sin subir) y
+  opción explícita de forzado; el resumen muestra el tip de cada rama y el resultado se informa por rama sin
+  abortar las demás. El borrado en lote queda registrado y «Deshacer» recrea todas las ramas borradas en su hash
+  anterior.
 - **Herramientas → Engram** (F-44.1): explora la memoria de los agentes de IA del proyecto (búsqueda, «Este proyecto /
   Todos los proyectos» y detalle con Qué / Por qué / Dónde / Aprendido). Si Engram está parado, se puede iniciar.
 - **Memoria de Engram en el MCP de Arka** (F-44.2): con Engram instalado, el MCP expone sus herramientas `mem_*` y pide

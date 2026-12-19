@@ -20417,3 +20417,61 @@ mark.search-hit {
   overflow: auto;
   font-size: var(--font-xs);
 }
+
+/* F-05 (#407): selección múltiple y borrado en lote de ramas locales. */
+.branch-check {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 0 2px 0 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.branch-folder-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 6px;
+}
+.branch-folder-row .side-item.branch-folder {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.branch-folder-row .branch-check {
+  margin-left: calc(4px + var(--depth, 0) * 14px);
+}
+.branch-row.selected {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-radius: 6px;
+}
+.branch-selection-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 8px 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-2);
+}
+.branch-selection-count {
+  flex: 1 1 auto;
+  font-size: var(--font-xs);
+  color: var(--fg-2);
+  font-variant-numeric: tabular-nums;
+}
+.branch-delete-results .branch-result {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.branch-delete-results .branch-result.deleted span {
+  color: var(--ok);
+}
+.branch-delete-results .branch-result.skipped span {
+  color: var(--warn);
+}
+.branch-delete-results .branch-result.failed span {
+  color: var(--danger);
+}
