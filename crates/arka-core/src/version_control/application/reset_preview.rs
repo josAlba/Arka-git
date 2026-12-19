@@ -6,7 +6,7 @@ use arka_contract::{ResetPreviewDto, VcResetPreview};
 use async_trait::async_trait;
 
 use super::integration::reference;
-use super::ports::{CommitHistoryReader, RefCompareGateway, WorkingTreeGateway};
+use super::ports::{CommitHistoryReader, RefCompareGateway, WorkingTreeReader};
 use crate::shared::{AppResult, Ctx, Handler};
 use crate::version_control::domain::{
     RECOVER_COMMITS_LIMIT, ResetParts, build_reset_preview, parse_compare_log, uncommitted_paths,
@@ -16,14 +16,14 @@ use crate::version_control::domain::{
 pub struct ResetPreviewQueryHandler {
     compare: Arc<dyn RefCompareGateway>,
     history: Arc<dyn CommitHistoryReader>,
-    working_tree: Arc<dyn WorkingTreeGateway>,
+    working_tree: Arc<dyn WorkingTreeReader>,
 }
 
 impl ResetPreviewQueryHandler {
     pub fn new(
         compare: Arc<dyn RefCompareGateway>,
         history: Arc<dyn CommitHistoryReader>,
-        working_tree: Arc<dyn WorkingTreeGateway>,
+        working_tree: Arc<dyn WorkingTreeReader>,
     ) -> Self {
         Self {
             compare,

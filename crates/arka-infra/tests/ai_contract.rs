@@ -285,7 +285,8 @@ fn request(model: &str, max_tokens: u32) -> CompletionRequest {
                 role: ChatRole::User,
                 content: "resume".into(),
             },
-        ],
+        ]
+        .into(),
         max_tokens,
         effort: Default::default(),
     }

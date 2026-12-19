@@ -15,7 +15,7 @@ use arka_contract::{
 use async_trait::async_trait;
 use chrono::SecondsFormat;
 
-use super::ports::{BranchGateway, RefGateway, RestoreMode, WorkingTreeGateway};
+use super::ports::{BranchWriter, RefGateway, RestoreMode, WorkingTreeReader};
 use crate::shared::{AppResult, Clock, Ctx, DocumentStore, DocumentStoreExt, Handler, fail};
 use crate::version_control::domain::{
     BranchName, JournalEntry, JournalOperation, OperationJournal, RefSnapshot, UndoAction,
@@ -269,11 +269,11 @@ fn safe_target(raw: &str) -> AppResult<&str> {
 /// F-25.1: restaura HEAD (`reset --keep`) o una rama que no es la actual (`branch -f`).
 pub struct RestoreRefHandler {
     refs: Arc<dyn RefGateway>,
-    working_tree: Arc<dyn WorkingTreeGateway>,
+    working_tree: Arc<dyn WorkingTreeReader>,
 }
 
 impl RestoreRefHandler {
-    pub fn new(refs: Arc<dyn RefGateway>, working_tree: Arc<dyn WorkingTreeGateway>) -> Self {
+    pub fn new(refs: Arc<dyn RefGateway>, working_tree: Arc<dyn WorkingTreeReader>) -> Self {
         Self { refs, working_tree }
     }
 }
@@ -307,7 +307,7 @@ impl Handler<RestoreRef> for RestoreRefHandler {
 /// Lee el diario, el estado actual y calcula el plan (compartido por preview y ejecución).
 async fn current_plan(
     refs: &Arc<dyn RefGateway>,
-    working_tree: &Arc<dyn WorkingTreeGateway>,
+    working_tree: &Arc<dyn WorkingTreeReader>,
     journal: &Arc<dyn DocumentStore<OperationJournal>>,
     repo: &str,
 ) -> AppResult<(Option<JournalEntry>, UndoPlan)> {
@@ -334,14 +334,14 @@ async fn current_plan(
 /// F-25.2: qué haría «Deshacer» ahora mismo.
 pub struct UndoPreviewHandler {
     refs: Arc<dyn RefGateway>,
-    working_tree: Arc<dyn WorkingTreeGateway>,
+    working_tree: Arc<dyn WorkingTreeReader>,
     journal: Arc<dyn DocumentStore<OperationJournal>>,
 }
 
 impl UndoPreviewHandler {
     pub fn new(
         refs: Arc<dyn RefGateway>,
-        working_tree: Arc<dyn WorkingTreeGateway>,
+        working_tree: Arc<dyn WorkingTreeReader>,
         journal: Arc<dyn DocumentStore<OperationJournal>>,
     ) -> Self {
         Self {
@@ -364,16 +364,16 @@ impl Handler<VcUndoPreview> for UndoPreviewHandler {
 /// F-25.2: deshace la última operación confirmada en el wizard.
 pub struct UndoLastOperationHandler {
     refs: Arc<dyn RefGateway>,
-    working_tree: Arc<dyn WorkingTreeGateway>,
-    branches: Arc<dyn BranchGateway>,
+    working_tree: Arc<dyn WorkingTreeReader>,
+    branches: Arc<dyn BranchWriter>,
     journal: Arc<dyn DocumentStore<OperationJournal>>,
 }
 
 impl UndoLastOperationHandler {
     pub fn new(
         refs: Arc<dyn RefGateway>,
-        working_tree: Arc<dyn WorkingTreeGateway>,
-        branches: Arc<dyn BranchGateway>,
+        working_tree: Arc<dyn WorkingTreeReader>,
+        branches: Arc<dyn BranchWriter>,
         journal: Arc<dyn DocumentStore<OperationJournal>>,
     ) -> Self {
         Self {

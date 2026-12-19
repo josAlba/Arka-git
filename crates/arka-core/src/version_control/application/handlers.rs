@@ -20,10 +20,10 @@ use arka_contract::{
 use async_trait::async_trait;
 
 use super::ports::{
-    BranchGateway, CommitHistoryReader, FileHistoryReader, ForcePushPreview, LogEntry, LostCommit,
-    OperationOutcome, PatchApplication, PatchGateway, RemoteGateway, RepositoryMaintenanceReader,
-    RepositoryMaintenanceWriter, StashGateway, TagGateway, WorkingTreeGateway, WorktreeGateway,
-    progress_of,
+    BranchReader, BranchWriter, CommitHistoryReader, FileHistoryReader, ForcePushPreview, LogEntry,
+    LostCommit, OperationOutcome, PatchApplication, PatchGateway, RemoteReader, RemoteWriter,
+    RepositoryMaintenanceReader, RepositoryMaintenanceWriter, StashReader, StashWriter, TagReader,
+    TagWriter, WorkingTreeReader, WorkingTreeWriter, WorktreeReader, progress_of,
 };
 use super::worktrees::WorktreeColorStore;
 use crate::shared::{AppResult, Ctx, Handler, fail};
@@ -95,7 +95,7 @@ fn worktree_chips(
 pub struct HistoryQueryHandler {
     history: Arc<dyn CommitHistoryReader>,
     /// F-16.6: worktrees y colores para etiquetar el HEAD de cada uno en el grafo.
-    worktrees: Option<Arc<dyn WorktreeGateway>>,
+    worktrees: Option<Arc<dyn WorktreeReader>>,
     worktree_colors: Option<Arc<WorktreeColorStore>>,
     /// F-02.1: prefijos ya cargados para no recalcular el grafo en cada página.
     cache: Mutex<HistoryCache>,
@@ -114,7 +114,7 @@ impl HistoryQueryHandler {
     /// Añade los chips de color de los worktrees al grafo (F-16.6).
     pub fn with_worktrees(
         mut self,
-        worktrees: Arc<dyn WorktreeGateway>,
+        worktrees: Arc<dyn WorktreeReader>,
         colors: Arc<WorktreeColorStore>,
     ) -> Self {
         self.worktrees = Some(worktrees);
@@ -424,7 +424,7 @@ impl Handler<VcBlame> for BlameQueryHandler {
 }
 delegating_query!(
     /// F-04.1: diff de un archivo del árbol de trabajo.
-    DiffQueryHandler, WorkingTreeGateway, wt, VcDiff => String,
+    DiffQueryHandler, WorkingTreeReader, wt, VcDiff => String,
     |w, p| w.diff(&p.repo, &p.path, p.staged)
 );
 /// Proyecta el diff de dominio al DTO que consume la UI, con numeración y huella.
@@ -496,11 +496,11 @@ fn file_diff_dto(path: &str, raw: &str, diff: &FileDiff) -> FileDiffDto {
 
 /// F-04.2: diff estructurado de un archivo con hunks y líneas numeradas.
 pub struct FileDiffQueryHandler {
-    wt: Arc<dyn WorkingTreeGateway>,
+    wt: Arc<dyn WorkingTreeReader>,
 }
 
 impl FileDiffQueryHandler {
-    pub fn new(wt: Arc<dyn WorkingTreeGateway>) -> Self {
+    pub fn new(wt: Arc<dyn WorkingTreeReader>) -> Self {
         Self { wt }
     }
 }
@@ -517,17 +517,17 @@ impl Handler<VcFileDiff> for FileDiffQueryHandler {
 
 delegating_query!(
     /// F-05: ramas, tags y remotos.
-    BranchesQueryHandler, BranchGateway, branches, VcBranches => BranchesDto,
+    BranchesQueryHandler, BranchReader, branches, VcBranches => BranchesDto,
     |b, p| b.list(&p.repo)
 );
 
 /// F-04.1: estado del árbol de trabajo separado en staged / unstaged / conflictos.
 pub struct StatusQueryHandler {
-    wt: Arc<dyn WorkingTreeGateway>,
+    wt: Arc<dyn WorkingTreeReader>,
 }
 
 impl StatusQueryHandler {
-    pub fn new(wt: Arc<dyn WorkingTreeGateway>) -> Self {
+    pub fn new(wt: Arc<dyn WorkingTreeReader>) -> Self {
         Self { wt }
     }
 }
@@ -647,11 +647,11 @@ macro_rules! paths_command {
     ($(#[$doc:meta])* $name:ident, $msg:ty, $method:ident) => {
         $(#[$doc])*
         pub struct $name {
-            wt: Arc<dyn WorkingTreeGateway>,
+            wt: Arc<dyn WorkingTreeWriter>,
         }
 
         impl $name {
-            pub fn new(wt: Arc<dyn WorkingTreeGateway>) -> Self {
+            pub fn new(wt: Arc<dyn WorkingTreeWriter>) -> Self {
                 Self { wt }
             }
         }
@@ -697,12 +697,12 @@ pub(crate) fn safe_diff_path(path: &str) -> AppResult<()> {
 
 /// F-04.2/F-04.3: aplica solo los hunks/líneas marcados; el backend recalcula el diff actual.
 pub struct ApplyDiffSelectionHandler {
-    wt: Arc<dyn WorkingTreeGateway>,
+    wt: Arc<dyn WorkingTreeReader>,
     patches: Arc<dyn PatchGateway>,
 }
 
 impl ApplyDiffSelectionHandler {
-    pub fn new(wt: Arc<dyn WorkingTreeGateway>, patches: Arc<dyn PatchGateway>) -> Self {
+    pub fn new(wt: Arc<dyn WorkingTreeReader>, patches: Arc<dyn PatchGateway>) -> Self {
         Self { wt, patches }
     }
 }
@@ -742,12 +742,15 @@ impl Handler<ApplyDiffSelection> for ApplyDiffSelectionHandler {
 
 /// F-04.4, F-04.5: crear commit validando mensaje, staged y conflictos.
 pub struct CommitHandler {
-    wt: Arc<dyn WorkingTreeGateway>,
+    wt: Arc<dyn WorkingTreeReader>,
+    writer: Arc<dyn WorkingTreeWriter>,
 }
 
 impl CommitHandler {
-    pub fn new(wt: Arc<dyn WorkingTreeGateway>) -> Self {
-        Self { wt }
+    pub fn new<T: WorkingTreeReader + WorkingTreeWriter + 'static>(wt: Arc<T>) -> Self {
+        let reader: Arc<dyn WorkingTreeReader> = wt.clone();
+        let writer: Arc<dyn WorkingTreeWriter> = wt;
+        Self { wt: reader, writer }
     }
 }
 
@@ -768,25 +771,19 @@ impl Handler<Commit> for CommitHandler {
                 "No hay cambios en staged para hacer commit",
             );
         }
-        self.wt
+        self.writer
             .commit(&p.repo, &message.to_string(), p.amend, p.no_verify)
             .await
     }
 }
 
-/// Una referencia de git no vacía que no se pueda confundir con una opción.
-fn safe_ref<'a>(raw: &'a str, message: &str) -> AppResult<&'a str> {
-    GitRevision::parse(raw, "vc.invalid-ref", message)?;
-    Ok(raw.trim())
-}
-
 /// F-05: cambiar de rama o commit.
 pub struct CheckoutHandler {
-    branches: Arc<dyn BranchGateway>,
+    branches: Arc<dyn BranchWriter>,
 }
 
 impl CheckoutHandler {
-    pub fn new(branches: Arc<dyn BranchGateway>) -> Self {
+    pub fn new(branches: Arc<dyn BranchWriter>) -> Self {
         Self { branches }
     }
 }
@@ -794,18 +791,18 @@ impl CheckoutHandler {
 #[async_trait]
 impl Handler<Checkout> for CheckoutHandler {
     async fn handle(&self, p: Checkout, _ctx: &Ctx) -> AppResult<()> {
-        let reference = safe_ref(&p.reference, "Referencia no válida")?;
-        self.branches.checkout(&p.repo, reference).await
+        let reference = GitRevision::parse(&p.reference, "vc.invalid-ref", "Referencia no válida")?;
+        self.branches.checkout(&p.repo, reference.value()).await
     }
 }
 
 /// F-05: crear rama desde un punto de partida.
 pub struct CreateBranchHandler {
-    branches: Arc<dyn BranchGateway>,
+    branches: Arc<dyn BranchWriter>,
 }
 
 impl CreateBranchHandler {
-    pub fn new(branches: Arc<dyn BranchGateway>) -> Self {
+    pub fn new(branches: Arc<dyn BranchWriter>) -> Self {
         Self { branches }
     }
 }
@@ -814,21 +811,27 @@ impl CreateBranchHandler {
 impl Handler<CreateBranch> for CreateBranchHandler {
     async fn handle(&self, p: CreateBranch, _ctx: &Ctx) -> AppResult<()> {
         let name = BranchName::new(&p.name)?;
-        let from = safe_ref(&p.from, "Punto de partida no válido")?;
+        let from = GitRevision::parse(&p.from, "vc.invalid-ref", "Punto de partida no válido")?;
         self.branches
-            .create(&p.repo, name.value(), from, p.checkout)
+            .create(&p.repo, name.value(), from.value(), p.checkout)
             .await
     }
 }
 
 /// F-05: borrar rama (nunca la actual).
 pub struct DeleteBranchHandler {
-    branches: Arc<dyn BranchGateway>,
+    branches: Arc<dyn BranchReader>,
+    writer: Arc<dyn BranchWriter>,
 }
 
 impl DeleteBranchHandler {
-    pub fn new(branches: Arc<dyn BranchGateway>) -> Self {
-        Self { branches }
+    pub fn new<T: BranchReader + BranchWriter + 'static>(branches: Arc<T>) -> Self {
+        let reader: Arc<dyn BranchReader> = branches.clone();
+        let writer: Arc<dyn BranchWriter> = branches;
+        Self {
+            branches: reader,
+            writer,
+        }
     }
 }
 
@@ -847,17 +850,17 @@ impl Handler<DeleteBranch> for DeleteBranchHandler {
                 "No puedes borrar la rama en la que estás. Cambia a otra primero.",
             );
         }
-        self.branches.delete(&p.repo, name.value(), p.force).await
+        self.writer.delete(&p.repo, name.value(), p.force).await
     }
 }
 
 /// F-08: fetch con progreso en streaming.
 pub struct FetchHandler {
-    remotes: Arc<dyn RemoteGateway>,
+    remotes: Arc<dyn RemoteWriter>,
 }
 
 impl FetchHandler {
-    pub fn new(remotes: Arc<dyn RemoteGateway>) -> Self {
+    pub fn new(remotes: Arc<dyn RemoteWriter>) -> Self {
         Self { remotes }
     }
 }
@@ -873,11 +876,11 @@ impl Handler<Fetch> for FetchHandler {
 
 /// F-08: pull (merge o rebase) con progreso en streaming.
 pub struct PullHandler {
-    remotes: Arc<dyn RemoteGateway>,
+    remotes: Arc<dyn RemoteWriter>,
 }
 
 impl PullHandler {
-    pub fn new(remotes: Arc<dyn RemoteGateway>) -> Self {
+    pub fn new(remotes: Arc<dyn RemoteWriter>) -> Self {
         Self { remotes }
     }
 }
@@ -893,12 +896,18 @@ impl Handler<Pull> for PullHandler {
 
 /// F-06: guarda los cambios en el stash.
 pub struct StashHandler {
-    tree: Arc<dyn WorkingTreeGateway>,
+    tree: Arc<dyn WorkingTreeReader>,
+    writer: Arc<dyn WorkingTreeWriter>,
 }
 
 impl StashHandler {
-    pub fn new(tree: Arc<dyn WorkingTreeGateway>) -> Self {
-        Self { tree }
+    pub fn new<T: WorkingTreeReader + WorkingTreeWriter + 'static>(tree: Arc<T>) -> Self {
+        let reader: Arc<dyn WorkingTreeReader> = tree.clone();
+        let writer: Arc<dyn WorkingTreeWriter> = tree;
+        Self {
+            tree: reader,
+            writer,
+        }
     }
 }
 
@@ -914,7 +923,7 @@ impl Handler<Stash> for StashHandler {
                 "No hay cambios que guardar en el stash. Modifica archivos con seguimiento o activa «Incluir archivos sin seguimiento».",
             );
         }
-        self.tree
+        self.writer
             .stash(&p.repo, p.message.as_deref(), p.include_untracked)
             .await
     }
@@ -931,11 +940,11 @@ fn outcome(dto: OperationOutcome) -> OperationOutcomeDto {
 
 /// F-09: lista la pila de stashes.
 pub struct StashesQueryHandler {
-    stashes: Arc<dyn StashGateway>,
+    stashes: Arc<dyn StashReader>,
 }
 
 impl StashesQueryHandler {
-    pub fn new(stashes: Arc<dyn StashGateway>) -> Self {
+    pub fn new(stashes: Arc<dyn StashReader>) -> Self {
         Self { stashes }
     }
 }
@@ -962,11 +971,11 @@ impl Handler<VcStashes> for StashesQueryHandler {
 
 /// F-09: diff de un stash concreto.
 pub struct StashDiffQueryHandler {
-    stashes: Arc<dyn StashGateway>,
+    stashes: Arc<dyn StashReader>,
 }
 
 impl StashDiffQueryHandler {
-    pub fn new(stashes: Arc<dyn StashGateway>) -> Self {
+    pub fn new(stashes: Arc<dyn StashReader>) -> Self {
         Self { stashes }
     }
 }
@@ -980,7 +989,7 @@ impl Handler<VcStashDiff> for StashDiffQueryHandler {
 
 /// F-09: `apply`/`pop`/`drop` solo si el stash indicado existe (código estable, #92).
 async fn require_stash(
-    stashes: &Arc<dyn StashGateway>,
+    stashes: &Arc<dyn StashReader>,
     repo: &str,
     index: u32,
     action: &str,
@@ -1000,12 +1009,18 @@ async fn require_stash(
 
 /// F-09: aplica un stash sin borrarlo.
 pub struct StashApplyHandler {
-    stashes: Arc<dyn StashGateway>,
+    stashes: Arc<dyn StashReader>,
+    writer: Arc<dyn StashWriter>,
 }
 
 impl StashApplyHandler {
-    pub fn new(stashes: Arc<dyn StashGateway>) -> Self {
-        Self { stashes }
+    pub fn new<T: StashReader + StashWriter + 'static>(stashes: Arc<T>) -> Self {
+        let reader: Arc<dyn StashReader> = stashes.clone();
+        let writer: Arc<dyn StashWriter> = stashes;
+        Self {
+            stashes: reader,
+            writer,
+        }
     }
 }
 
@@ -1013,18 +1028,24 @@ impl StashApplyHandler {
 impl Handler<StashApply> for StashApplyHandler {
     async fn handle(&self, p: StashApply, _ctx: &Ctx) -> AppResult<OperationOutcomeDto> {
         require_stash(&self.stashes, &p.repo, p.index, "aplicar").await?;
-        Ok(outcome(self.stashes.apply(&p.repo, p.index).await?))
+        Ok(outcome(self.writer.apply(&p.repo, p.index).await?))
     }
 }
 
 /// F-09: recupera (y elimina) un stash; por defecto, el último.
 pub struct StashPopHandler {
-    stashes: Arc<dyn StashGateway>,
+    stashes: Arc<dyn StashReader>,
+    writer: Arc<dyn StashWriter>,
 }
 
 impl StashPopHandler {
-    pub fn new(stashes: Arc<dyn StashGateway>) -> Self {
-        Self { stashes }
+    pub fn new<T: StashReader + StashWriter + 'static>(stashes: Arc<T>) -> Self {
+        let reader: Arc<dyn StashReader> = stashes.clone();
+        let writer: Arc<dyn StashWriter> = stashes;
+        Self {
+            stashes: reader,
+            writer,
+        }
     }
 }
 
@@ -1033,18 +1054,24 @@ impl Handler<StashPop> for StashPopHandler {
     async fn handle(&self, p: StashPop, _ctx: &Ctx) -> AppResult<OperationOutcomeDto> {
         let index = p.index.unwrap_or(0);
         require_stash(&self.stashes, &p.repo, index, "recuperar").await?;
-        Ok(outcome(self.stashes.pop(&p.repo, index).await?))
+        Ok(outcome(self.writer.pop(&p.repo, index).await?))
     }
 }
 
 /// F-09: borra un stash sin aplicarlo.
 pub struct StashDropHandler {
-    stashes: Arc<dyn StashGateway>,
+    stashes: Arc<dyn StashReader>,
+    writer: Arc<dyn StashWriter>,
 }
 
 impl StashDropHandler {
-    pub fn new(stashes: Arc<dyn StashGateway>) -> Self {
-        Self { stashes }
+    pub fn new<T: StashReader + StashWriter + 'static>(stashes: Arc<T>) -> Self {
+        let reader: Arc<dyn StashReader> = stashes.clone();
+        let writer: Arc<dyn StashWriter> = stashes;
+        Self {
+            stashes: reader,
+            writer,
+        }
     }
 }
 
@@ -1052,17 +1079,17 @@ impl StashDropHandler {
 impl Handler<StashDrop> for StashDropHandler {
     async fn handle(&self, p: StashDrop, _ctx: &Ctx) -> AppResult<()> {
         require_stash(&self.stashes, &p.repo, p.index, "borrar").await?;
-        self.stashes.discard(&p.repo, p.index).await
+        self.writer.discard(&p.repo, p.index).await
     }
 }
 
 /// F-10: lista los tags locales con su estado de publicación.
 pub struct TagsQueryHandler {
-    tags: Arc<dyn TagGateway>,
+    tags: Arc<dyn TagReader>,
 }
 
 impl TagsQueryHandler {
-    pub fn new(tags: Arc<dyn TagGateway>) -> Self {
+    pub fn new(tags: Arc<dyn TagReader>) -> Self {
         Self { tags }
     }
 }
@@ -1087,7 +1114,7 @@ impl Handler<VcTags> for TagsQueryHandler {
     }
 }
 
-pub struct PublishedTagsQueryHandler(pub Arc<dyn TagGateway>);
+pub struct PublishedTagsQueryHandler(pub Arc<dyn TagReader>);
 
 #[async_trait]
 impl Handler<arka_contract::VcPublishedTags> for PublishedTagsQueryHandler {
@@ -1102,11 +1129,11 @@ impl Handler<arka_contract::VcPublishedTags> for PublishedTagsQueryHandler {
 
 /// F-10: crea un tag ligero o anotado.
 pub struct CreateTagHandler {
-    tags: Arc<dyn TagGateway>,
+    tags: Arc<dyn TagWriter>,
 }
 
 impl CreateTagHandler {
-    pub fn new(tags: Arc<dyn TagGateway>) -> Self {
+    pub fn new(tags: Arc<dyn TagWriter>) -> Self {
         Self { tags }
     }
 }
@@ -1115,21 +1142,21 @@ impl CreateTagHandler {
 impl Handler<CreateTag> for CreateTagHandler {
     async fn handle(&self, p: CreateTag, _ctx: &Ctx) -> AppResult<()> {
         let name = TagName::new(&p.name)?;
-        let target = safe_ref(&p.target, "Punto de partida no válido")?;
+        let target = GitRevision::parse(&p.target, "vc.invalid-ref", "Punto de partida no válido")?;
         let message = p.message.as_deref().filter(|m| !m.trim().is_empty());
         self.tags
-            .create(&p.repo, name.value(), target, message)
+            .create(&p.repo, name.value(), target.value(), message)
             .await
     }
 }
 
 /// F-10: borra un tag local y, opcionalmente, su referencia remota.
 pub struct DeleteTagHandler {
-    tags: Arc<dyn TagGateway>,
+    tags: Arc<dyn TagWriter>,
 }
 
 impl DeleteTagHandler {
-    pub fn new(tags: Arc<dyn TagGateway>) -> Self {
+    pub fn new(tags: Arc<dyn TagWriter>) -> Self {
         Self { tags }
     }
 }
@@ -1144,12 +1171,18 @@ impl Handler<DeleteTag> for DeleteTagHandler {
 
 /// F-10: publica uno o todos los tags con progreso y resultado por tag.
 pub struct PushTagsHandler {
-    tags: Arc<dyn TagGateway>,
+    tags: Arc<dyn TagReader>,
+    writer: Arc<dyn TagWriter>,
 }
 
 impl PushTagsHandler {
-    pub fn new(tags: Arc<dyn TagGateway>) -> Self {
-        Self { tags }
+    pub fn new<T: TagReader + TagWriter + 'static>(tags: Arc<T>) -> Self {
+        let reader: Arc<dyn TagReader> = tags.clone();
+        let writer: Arc<dyn TagWriter> = tags;
+        Self {
+            tags: reader,
+            writer,
+        }
     }
 }
 
@@ -1173,7 +1206,7 @@ impl Handler<PushTags> for PushTagsHandler {
             return fail("tag.none", "No hay tags que publicar");
         }
         Ok(self
-            .tags
+            .writer
             .push(&p.repo, &names, progress_of(ctx))
             .await?
             .into_iter()
@@ -1219,11 +1252,11 @@ impl Handler<OptimizeRepository> for OptimizeRepositoryHandler {
 
 /// F-08: push con progreso en streaming.
 pub struct PushHandler {
-    remotes: Arc<dyn RemoteGateway>,
+    remotes: Arc<dyn RemoteWriter>,
 }
 
 impl PushHandler {
-    pub fn new(remotes: Arc<dyn RemoteGateway>) -> Self {
+    pub fn new(remotes: Arc<dyn RemoteWriter>) -> Self {
         Self { remotes }
     }
 }
@@ -1239,11 +1272,11 @@ impl Handler<Push> for PushHandler {
 
 /// F-08: lista de remotos configurados.
 pub struct RemotesQueryHandler {
-    remotes: Arc<dyn RemoteGateway>,
+    remotes: Arc<dyn RemoteReader>,
 }
 
 impl RemotesQueryHandler {
-    pub fn new(remotes: Arc<dyn RemoteGateway>) -> Self {
+    pub fn new(remotes: Arc<dyn RemoteReader>) -> Self {
         Self { remotes }
     }
 }
@@ -1287,11 +1320,11 @@ impl Handler<ValidateRemote> for ValidateRemoteHandler {
 
 /// F-08: añadir un remoto con URL de push opcional.
 pub struct AddRemoteHandler {
-    remotes: Arc<dyn RemoteGateway>,
+    remotes: Arc<dyn RemoteWriter>,
 }
 
 impl AddRemoteHandler {
-    pub fn new(remotes: Arc<dyn RemoteGateway>) -> Self {
+    pub fn new(remotes: Arc<dyn RemoteWriter>) -> Self {
         Self { remotes }
     }
 }
@@ -1313,11 +1346,11 @@ impl Handler<AddRemote> for AddRemoteHandler {
 
 /// F-08: renombrar un remoto (git actualiza las ramas de seguimiento).
 pub struct RenameRemoteHandler {
-    remotes: Arc<dyn RemoteGateway>,
+    remotes: Arc<dyn RemoteWriter>,
 }
 
 impl RenameRemoteHandler {
-    pub fn new(remotes: Arc<dyn RemoteGateway>) -> Self {
+    pub fn new(remotes: Arc<dyn RemoteWriter>) -> Self {
         Self { remotes }
     }
 }
@@ -1333,11 +1366,11 @@ impl Handler<RenameRemote> for RenameRemoteHandler {
 
 /// F-08: cambiar la URL de fetch y, opcionalmente, la de push.
 pub struct SetRemoteUrlHandler {
-    remotes: Arc<dyn RemoteGateway>,
+    remotes: Arc<dyn RemoteWriter>,
 }
 
 impl SetRemoteUrlHandler {
-    pub fn new(remotes: Arc<dyn RemoteGateway>) -> Self {
+    pub fn new(remotes: Arc<dyn RemoteWriter>) -> Self {
         Self { remotes }
     }
 }
@@ -1359,11 +1392,11 @@ impl Handler<SetRemoteUrl> for SetRemoteUrlHandler {
 
 /// F-08: borrar un remoto (no borra commits del servidor).
 pub struct RemoveRemoteHandler {
-    remotes: Arc<dyn RemoteGateway>,
+    remotes: Arc<dyn RemoteWriter>,
 }
 
 impl RemoveRemoteHandler {
-    pub fn new(remotes: Arc<dyn RemoteGateway>) -> Self {
+    pub fn new(remotes: Arc<dyn RemoteWriter>) -> Self {
         Self { remotes }
     }
 }
@@ -1400,11 +1433,11 @@ fn force_push_preview_dto(p: ForcePushPreview) -> ForcePushPreviewDto {
 
 /// F-08: previsualiza el force push comparando local con la rama remota real.
 pub struct ForcePushPreviewHandler {
-    remotes: Arc<dyn RemoteGateway>,
+    remotes: Arc<dyn RemoteReader>,
 }
 
 impl ForcePushPreviewHandler {
-    pub fn new(remotes: Arc<dyn RemoteGateway>) -> Self {
+    pub fn new(remotes: Arc<dyn RemoteReader>) -> Self {
         Self { remotes }
     }
 }
@@ -1427,11 +1460,11 @@ impl Handler<VcForcePushPreview> for ForcePushPreviewHandler {
 
 /// F-08: force push exclusivamente con `--force-with-lease`.
 pub struct ForcePushHandler {
-    remotes: Arc<dyn RemoteGateway>,
+    remotes: Arc<dyn RemoteWriter>,
 }
 
 impl ForcePushHandler {
-    pub fn new(remotes: Arc<dyn RemoteGateway>) -> Self {
+    pub fn new(remotes: Arc<dyn RemoteWriter>) -> Self {
         Self { remotes }
     }
 }
@@ -1471,6 +1504,7 @@ mod tests {
     use crate::shared::testing::{capturing_ctx, run, run_with};
     use crate::shared::{Ctx, DocumentStore, DomainError, InMemoryDocumentStore};
     use crate::version_control::application::fakes::*;
+    use crate::version_control::application::ports::IntegrationReader;
     use crate::version_control::application::ports::{LogEntry, RepoStatus};
     use crate::version_control::domain::{
         GraphRowLayout, StashEntry, TagEntry, Worktree, WorktreeColors, layout_graph,
@@ -3493,5 +3527,143 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(e.code, "tag.none");
+    }
+
+    // ── S5 (#417) puertos ISP: las queries aceptan solo el Reader ──
+
+    struct OnlyWorkingTreeReader;
+    #[async_trait]
+    impl WorkingTreeReader for OnlyWorkingTreeReader {
+        async fn status(&self, _: &str) -> AppResult<RepoStatus> {
+            Ok(RepoStatus::default())
+        }
+        async fn diff(&self, _: &str, _: &str, _: bool) -> AppResult<String> {
+            Ok(String::new())
+        }
+        async fn staged_diff(&self, _: &str) -> AppResult<String> {
+            Ok(String::new())
+        }
+        async fn unstaged_diff(&self, _: &str) -> AppResult<String> {
+            Ok(String::new())
+        }
+    }
+
+    struct OnlyBranchReader;
+    #[async_trait]
+    impl BranchReader for OnlyBranchReader {
+        async fn list(&self, _: &str) -> AppResult<BranchesDto> {
+            Ok(BranchesDto::default())
+        }
+    }
+
+    struct OnlyStashReader;
+    #[async_trait]
+    impl StashReader for OnlyStashReader {
+        async fn list(&self, _: &str) -> AppResult<Vec<StashEntry>> {
+            Ok(Vec::new())
+        }
+        async fn diff(&self, _: &str, _: u32) -> AppResult<String> {
+            Ok(String::new())
+        }
+    }
+
+    struct OnlyTagReader;
+    #[async_trait]
+    impl TagReader for OnlyTagReader {
+        async fn list(&self, _: &str) -> AppResult<Vec<TagEntry>> {
+            Ok(Vec::new())
+        }
+        async fn published_names(&self, _: &str) -> AppResult<Vec<String>> {
+            Ok(Vec::new())
+        }
+    }
+
+    struct OnlyWorktreeReader;
+    #[async_trait]
+    impl WorktreeReader for OnlyWorktreeReader {
+        async fn list(&self, _: &str) -> AppResult<Vec<Worktree>> {
+            Ok(Vec::new())
+        }
+        async fn path_state(
+            &self,
+            _: &str,
+        ) -> AppResult<crate::version_control::domain::WorktreePathState> {
+            Ok(crate::version_control::domain::WorktreePathState::Missing)
+        }
+        async fn is_branch_merged(&self, _: &str, _: &str) -> AppResult<bool> {
+            Ok(false)
+        }
+    }
+
+    struct OnlyRemoteReader;
+    #[async_trait]
+    impl RemoteReader for OnlyRemoteReader {
+        async fn list(&self, _: &str) -> AppResult<Vec<RemoteDto>> {
+            Ok(Vec::new())
+        }
+        async fn force_push_preview(
+            &self,
+            _: &str,
+            _: Option<&str>,
+            _: Option<&str>,
+        ) -> AppResult<ForcePushPreview> {
+            Ok(ForcePushPreview::default())
+        }
+    }
+
+    struct OnlyIntegrationReader;
+    #[async_trait]
+    impl IntegrationReader for OnlyIntegrationReader {
+        async fn merge_preview(
+            &self,
+            _: &str,
+            _: &str,
+            _: &str,
+        ) -> AppResult<crate::version_control::application::ports::MergePreviewData> {
+            Ok(Default::default())
+        }
+        async fn rebase_preview(&self, _: &str, _: &str) -> AppResult<Vec<RebaseCommitDto>> {
+            Ok(Vec::new())
+        }
+        async fn operation_context(
+            &self,
+            _: &str,
+        ) -> AppResult<crate::version_control::application::ports::OperationContext> {
+            Ok(Default::default())
+        }
+    }
+
+    #[test]
+    fn s5_las_queries_se_construyen_solo_con_lectores() {
+        use crate::version_control::application::{
+            MergePreviewHandler, RebasePreviewHandler, WorktreePrunePreviewHandler,
+        };
+
+        let wt: Arc<dyn WorkingTreeReader> = Arc::new(OnlyWorkingTreeReader);
+        let _ = StatusQueryHandler::new(wt.clone());
+        let _ = FileDiffQueryHandler::new(wt.clone());
+        let _ = DiffQueryHandler::new(wt);
+
+        let branches: Arc<dyn BranchReader> = Arc::new(OnlyBranchReader);
+        let _ = BranchesQueryHandler::new(branches);
+
+        let stashes: Arc<dyn StashReader> = Arc::new(OnlyStashReader);
+        let _ = StashesQueryHandler::new(stashes.clone());
+        let _ = StashDiffQueryHandler::new(stashes);
+
+        let tags: Arc<dyn TagReader> = Arc::new(OnlyTagReader);
+        let _ = TagsQueryHandler::new(tags.clone());
+        let _ = PublishedTagsQueryHandler(tags);
+
+        let worktrees: Arc<dyn WorktreeReader> = Arc::new(OnlyWorktreeReader);
+        let _ = WorktreePrunePreviewHandler::new(worktrees);
+
+        let remotes: Arc<dyn RemoteReader> = Arc::new(OnlyRemoteReader);
+        let _ = RemotesQueryHandler::new(remotes.clone());
+        let _ = ForcePushPreviewHandler::new(remotes);
+
+        let integration: Arc<dyn IntegrationReader> = Arc::new(OnlyIntegrationReader);
+        let _ = MergePreviewHandler::new(integration.clone());
+        let _ = RebasePreviewHandler::new(integration);
     }
 }

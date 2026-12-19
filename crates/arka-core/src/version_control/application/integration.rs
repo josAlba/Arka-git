@@ -12,7 +12,8 @@ use arka_contract::{
 use async_trait::async_trait;
 
 use super::ports::{
-    BranchGateway, IntegrationGateway, OperationOutcome, WorkingTreeGateway, progress_of,
+    BranchWriter, IntegrationReader, IntegrationWriter, OperationOutcome, WorkingTreeReader,
+    progress_of,
 };
 use crate::shared::{AppResult, Ctx, Handler, fail};
 use crate::version_control::domain::{
@@ -60,11 +61,11 @@ fn require_clean(status: &super::ports::RepoStatus, action: &str) -> AppResult<(
 
 /// F-06: previsualización del merge con commits entrantes y conflictos previstos.
 pub struct MergePreviewHandler {
-    integration: Arc<dyn IntegrationGateway>,
+    integration: Arc<dyn IntegrationReader>,
 }
 
 impl MergePreviewHandler {
-    pub fn new(integration: Arc<dyn IntegrationGateway>) -> Self {
+    pub fn new(integration: Arc<dyn IntegrationReader>) -> Self {
         Self { integration }
     }
 }
@@ -105,16 +106,16 @@ impl Handler<VcMergePreview> for MergePreviewHandler {
 
 /// F-06: ejecuta el merge. Si el destino no es la rama actual, comprueba el árbol y cambia a él.
 pub struct MergeHandler {
-    integration: Arc<dyn IntegrationGateway>,
-    working_tree: Arc<dyn WorkingTreeGateway>,
-    branches: Arc<dyn BranchGateway>,
+    integration: Arc<dyn IntegrationWriter>,
+    working_tree: Arc<dyn WorkingTreeReader>,
+    branches: Arc<dyn BranchWriter>,
 }
 
 impl MergeHandler {
     pub fn new(
-        integration: Arc<dyn IntegrationGateway>,
-        working_tree: Arc<dyn WorkingTreeGateway>,
-        branches: Arc<dyn BranchGateway>,
+        integration: Arc<dyn IntegrationWriter>,
+        working_tree: Arc<dyn WorkingTreeReader>,
+        branches: Arc<dyn BranchWriter>,
     ) -> Self {
         Self {
             integration,
@@ -175,11 +176,11 @@ impl Handler<Merge> for MergeHandler {
 
 /// F-06: commits `upstream..HEAD` para el rebase interactivo.
 pub struct RebasePreviewHandler {
-    integration: Arc<dyn IntegrationGateway>,
+    integration: Arc<dyn IntegrationReader>,
 }
 
 impl RebasePreviewHandler {
-    pub fn new(integration: Arc<dyn IntegrationGateway>) -> Self {
+    pub fn new(integration: Arc<dyn IntegrationReader>) -> Self {
         Self { integration }
     }
 }
@@ -202,14 +203,14 @@ impl Handler<VcRebasePreview> for RebasePreviewHandler {
 
 /// F-06: aplica el plan de rebase sin abrir el editor interactivo de git.
 pub struct RebaseHandler {
-    integration: Arc<dyn IntegrationGateway>,
-    working_tree: Arc<dyn WorkingTreeGateway>,
+    integration: Arc<dyn IntegrationWriter>,
+    working_tree: Arc<dyn WorkingTreeReader>,
 }
 
 impl RebaseHandler {
     pub fn new(
-        integration: Arc<dyn IntegrationGateway>,
-        working_tree: Arc<dyn WorkingTreeGateway>,
+        integration: Arc<dyn IntegrationWriter>,
+        working_tree: Arc<dyn WorkingTreeReader>,
     ) -> Self {
         Self {
             integration,
@@ -289,14 +290,14 @@ fn validate_hashes(hashes: &[String], action: &str) -> AppResult<Vec<String>> {
 
 /// F-06: cherry-pick de uno o varios commits.
 pub struct CherryPickHandler {
-    integration: Arc<dyn IntegrationGateway>,
-    working_tree: Arc<dyn WorkingTreeGateway>,
+    integration: Arc<dyn IntegrationWriter>,
+    working_tree: Arc<dyn WorkingTreeReader>,
 }
 
 impl CherryPickHandler {
     pub fn new(
-        integration: Arc<dyn IntegrationGateway>,
-        working_tree: Arc<dyn WorkingTreeGateway>,
+        integration: Arc<dyn IntegrationWriter>,
+        working_tree: Arc<dyn WorkingTreeReader>,
     ) -> Self {
         Self {
             integration,
@@ -329,14 +330,14 @@ impl Handler<CherryPick> for CherryPickHandler {
 
 /// F-06: revert de uno o varios commits, con mensaje opcional.
 pub struct RevertHandler {
-    integration: Arc<dyn IntegrationGateway>,
-    working_tree: Arc<dyn WorkingTreeGateway>,
+    integration: Arc<dyn IntegrationWriter>,
+    working_tree: Arc<dyn WorkingTreeReader>,
 }
 
 impl RevertHandler {
     pub fn new(
-        integration: Arc<dyn IntegrationGateway>,
-        working_tree: Arc<dyn WorkingTreeGateway>,
+        integration: Arc<dyn IntegrationWriter>,
+        working_tree: Arc<dyn WorkingTreeReader>,
     ) -> Self {
         Self {
             integration,
@@ -375,14 +376,14 @@ impl Handler<Revert> for RevertHandler {
 
 /// F-06: reset soft/mixed/hard (la confirmación reforzada de hard vive en la UI).
 pub struct ResetHandler {
-    integration: Arc<dyn IntegrationGateway>,
-    working_tree: Arc<dyn WorkingTreeGateway>,
+    integration: Arc<dyn IntegrationWriter>,
+    working_tree: Arc<dyn WorkingTreeReader>,
 }
 
 impl ResetHandler {
     pub fn new(
-        integration: Arc<dyn IntegrationGateway>,
-        working_tree: Arc<dyn WorkingTreeGateway>,
+        integration: Arc<dyn IntegrationWriter>,
+        working_tree: Arc<dyn WorkingTreeReader>,
     ) -> Self {
         Self {
             integration,
@@ -433,11 +434,11 @@ impl Handler<Reset> for ResetHandler {
 
 /// F-06/F-07.1: continuar una operación en curso.
 pub struct ContinueOperationHandler {
-    integration: Arc<dyn IntegrationGateway>,
+    integration: Arc<dyn IntegrationWriter>,
 }
 
 impl ContinueOperationHandler {
-    pub fn new(integration: Arc<dyn IntegrationGateway>) -> Self {
+    pub fn new(integration: Arc<dyn IntegrationWriter>) -> Self {
         Self { integration }
     }
 }
@@ -451,11 +452,11 @@ impl Handler<ContinueOperation> for ContinueOperationHandler {
 
 /// F-06/F-07.1: abortar y volver al estado anterior.
 pub struct AbortOperationHandler {
-    integration: Arc<dyn IntegrationGateway>,
+    integration: Arc<dyn IntegrationWriter>,
 }
 
 impl AbortOperationHandler {
-    pub fn new(integration: Arc<dyn IntegrationGateway>) -> Self {
+    pub fn new(integration: Arc<dyn IntegrationWriter>) -> Self {
         Self { integration }
     }
 }
@@ -469,11 +470,11 @@ impl Handler<AbortOperation> for AbortOperationHandler {
 
 /// F-06/F-07.1: saltar el commit actual (solo rebase/cherry-pick/revert).
 pub struct SkipOperationHandler {
-    integration: Arc<dyn IntegrationGateway>,
+    integration: Arc<dyn IntegrationWriter>,
 }
 
 impl SkipOperationHandler {
-    pub fn new(integration: Arc<dyn IntegrationGateway>) -> Self {
+    pub fn new(integration: Arc<dyn IntegrationWriter>) -> Self {
         Self { integration }
     }
 }

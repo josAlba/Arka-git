@@ -128,12 +128,21 @@ pub trait FileHistoryReader: Send + Sync {
     async fn blame(&self, repo: &str, path: &str) -> AppResult<BlameReport>;
 }
 
+/// F-04: lecturas del árbol de trabajo (estado y diffs).
+///
+/// Separado de [`WorkingTreeWriter`] (ISP, auditoría #417): las queries solo reciben este
+/// puerto y no pueden preparar, descartar ni commitear cambios.
 #[async_trait]
-pub trait WorkingTreeGateway: Send + Sync {
+pub trait WorkingTreeReader: Send + Sync {
     async fn status(&self, repo: &str) -> AppResult<RepoStatus>;
     async fn diff(&self, repo: &str, path: &str, staged: bool) -> AppResult<String>;
     async fn staged_diff(&self, repo: &str) -> AppResult<String>;
     async fn unstaged_diff(&self, repo: &str) -> AppResult<String>;
+}
+
+/// F-04: operaciones que modifican el índice, el árbol de trabajo o crean commits.
+#[async_trait]
+pub trait WorkingTreeWriter: Send + Sync {
     async fn stage(&self, repo: &str, paths: &[String]) -> AppResult<()>;
     async fn unstage(&self, repo: &str, paths: &[String]) -> AppResult<()>;
     async fn discard(&self, repo: &str, paths: &[String]) -> AppResult<()>;
@@ -154,18 +163,93 @@ pub trait WorkingTreeGateway: Send + Sync {
     async fn stash_pop(&self, repo: &str) -> AppResult<()>;
 }
 
-/// F-09: lectura y manipulación de la pila de stashes.
+/// Vista combinada de lectura y escritura del árbol de trabajo (compatibilidad).
 #[async_trait]
-pub trait StashGateway: Send + Sync {
+pub trait WorkingTreeGateway: WorkingTreeReader + WorkingTreeWriter {
+    async fn status(&self, repo: &str) -> AppResult<RepoStatus> {
+        WorkingTreeReader::status(self, repo).await
+    }
+    async fn diff(&self, repo: &str, path: &str, staged: bool) -> AppResult<String> {
+        WorkingTreeReader::diff(self, repo, path, staged).await
+    }
+    async fn staged_diff(&self, repo: &str) -> AppResult<String> {
+        WorkingTreeReader::staged_diff(self, repo).await
+    }
+    async fn unstaged_diff(&self, repo: &str) -> AppResult<String> {
+        WorkingTreeReader::unstaged_diff(self, repo).await
+    }
+    async fn stage(&self, repo: &str, paths: &[String]) -> AppResult<()> {
+        WorkingTreeWriter::stage(self, repo, paths).await
+    }
+    async fn unstage(&self, repo: &str, paths: &[String]) -> AppResult<()> {
+        WorkingTreeWriter::unstage(self, repo, paths).await
+    }
+    async fn discard(&self, repo: &str, paths: &[String]) -> AppResult<()> {
+        WorkingTreeWriter::discard(self, repo, paths).await
+    }
+    async fn commit(
+        &self,
+        repo: &str,
+        message: &str,
+        amend: bool,
+        no_verify: bool,
+    ) -> AppResult<HashDto> {
+        WorkingTreeWriter::commit(self, repo, message, amend, no_verify).await
+    }
+    async fn stash(
+        &self,
+        repo: &str,
+        message: Option<&str>,
+        include_untracked: bool,
+    ) -> AppResult<()> {
+        WorkingTreeWriter::stash(self, repo, message, include_untracked).await
+    }
+    async fn stash_pop(&self, repo: &str) -> AppResult<()> {
+        WorkingTreeWriter::stash_pop(self, repo).await
+    }
+}
+
+impl<T: WorkingTreeReader + WorkingTreeWriter + ?Sized> WorkingTreeGateway for T {}
+
+/// F-09: lecturas de la pila de stashes.
+#[async_trait]
+pub trait StashReader: Send + Sync {
     async fn list(&self, repo: &str) -> AppResult<Vec<StashEntry>>;
     /// Diff del stash contra su commit base.
     async fn diff(&self, repo: &str, index: u32) -> AppResult<String>;
+}
+
+/// F-09: operaciones que aplican o eliminan stashes.
+#[async_trait]
+pub trait StashWriter: Send + Sync {
     /// Aplica sin borrar; los conflictos quedan en el árbol de trabajo.
     async fn apply(&self, repo: &str, index: u32) -> AppResult<OperationOutcome>;
     /// Aplica y borra; si hay conflictos, conserva el stash.
     async fn pop(&self, repo: &str, index: u32) -> AppResult<OperationOutcome>;
     async fn discard(&self, repo: &str, index: u32) -> AppResult<()>;
 }
+
+/// Vista combinada de lectura y escritura de stashes (compatibilidad).
+#[async_trait]
+pub trait StashGateway: StashReader + StashWriter {
+    async fn list(&self, repo: &str) -> AppResult<Vec<StashEntry>> {
+        StashReader::list(self, repo).await
+    }
+    async fn diff(&self, repo: &str, index: u32) -> AppResult<String> {
+        StashReader::diff(self, repo, index).await
+    }
+    async fn apply(&self, repo: &str, index: u32) -> AppResult<OperationOutcome> {
+        StashWriter::apply(self, repo, index).await
+    }
+    async fn pop(&self, repo: &str, index: u32) -> AppResult<OperationOutcome> {
+        StashWriter::pop(self, repo, index).await
+    }
+    async fn discard(&self, repo: &str, index: u32) -> AppResult<()> {
+        StashWriter::discard(self, repo, index).await
+    }
+}
+
+impl<T: StashReader + StashWriter + ?Sized> StashGateway for T {}
 
 /// Resultado del push de un tag (F-10).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -175,11 +259,16 @@ pub struct TagPushResult {
     pub message: Option<String>,
 }
 
-/// F-10: etiquetas locales y su publicación en el remoto.
+/// F-10: lecturas de etiquetas locales y su publicación.
 #[async_trait]
-pub trait TagGateway: Send + Sync {
+pub trait TagReader: Send + Sync {
     async fn list(&self, repo: &str) -> AppResult<Vec<TagEntry>>;
     async fn published_names(&self, repo: &str) -> AppResult<Vec<String>>;
+}
+
+/// F-10: creación, borrado y publicación de etiquetas.
+#[async_trait]
+pub trait TagWriter: Send + Sync {
     /// `message: None` crea un tag ligero; con mensaje, uno anotado.
     async fn create(
         &self,
@@ -199,6 +288,39 @@ pub trait TagGateway: Send + Sync {
     ) -> AppResult<Vec<TagPushResult>>;
 }
 
+/// Vista combinada de lectura y escritura de etiquetas (compatibilidad).
+#[async_trait]
+pub trait TagGateway: TagReader + TagWriter {
+    async fn list(&self, repo: &str) -> AppResult<Vec<TagEntry>> {
+        TagReader::list(self, repo).await
+    }
+    async fn published_names(&self, repo: &str) -> AppResult<Vec<String>> {
+        TagReader::published_names(self, repo).await
+    }
+    async fn create(
+        &self,
+        repo: &str,
+        name: &str,
+        target: &str,
+        message: Option<&str>,
+    ) -> AppResult<()> {
+        TagWriter::create(self, repo, name, target, message).await
+    }
+    async fn delete(&self, repo: &str, name: &str, remote: bool) -> AppResult<()> {
+        TagWriter::delete(self, repo, name, remote).await
+    }
+    async fn push(
+        &self,
+        repo: &str,
+        names: &[String],
+        progress: Option<Progress>,
+    ) -> AppResult<Vec<TagPushResult>> {
+        TagWriter::push(self, repo, names, progress).await
+    }
+}
+
+impl<T: TagReader + TagWriter + ?Sized> TagGateway for T {}
+
 /// Destino de un patch parcial construido por el dominio (F-04.2/F-04.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PatchApplication {
@@ -216,13 +338,38 @@ pub trait PatchGateway: Send + Sync {
     async fn apply(&self, repo: &str, patch: &str, application: PatchApplication) -> AppResult<()>;
 }
 
+/// F-05: lecturas de ramas, tags y remotos visibles desde el repositorio.
 #[async_trait]
-pub trait BranchGateway: Send + Sync {
+pub trait BranchReader: Send + Sync {
     async fn list(&self, repo: &str) -> AppResult<BranchesDto>;
+}
+
+/// F-05: creación, cambio y borrado de ramas.
+#[async_trait]
+pub trait BranchWriter: Send + Sync {
     async fn checkout(&self, repo: &str, reference: &str) -> AppResult<()>;
     async fn create(&self, repo: &str, name: &str, from: &str, checkout: bool) -> AppResult<()>;
     async fn delete(&self, repo: &str, name: &str, force: bool) -> AppResult<()>;
 }
+
+/// Vista combinada de lectura y escritura de ramas (compatibilidad).
+#[async_trait]
+pub trait BranchGateway: BranchReader + BranchWriter {
+    async fn list(&self, repo: &str) -> AppResult<BranchesDto> {
+        BranchReader::list(self, repo).await
+    }
+    async fn checkout(&self, repo: &str, reference: &str) -> AppResult<()> {
+        BranchWriter::checkout(self, repo, reference).await
+    }
+    async fn create(&self, repo: &str, name: &str, from: &str, checkout: bool) -> AppResult<()> {
+        BranchWriter::create(self, repo, name, from, checkout).await
+    }
+    async fn delete(&self, repo: &str, name: &str, force: bool) -> AppResult<()> {
+        BranchWriter::delete(self, repo, name, force).await
+    }
+}
+
+impl<T: BranchReader + BranchWriter + ?Sized> BranchGateway for T {}
 
 /// Commit del remoto que se perdería al forzar (F-08).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -246,8 +393,23 @@ pub struct ForcePushPreview {
     pub lost_commits: Vec<LostCommit>,
 }
 
+/// F-08: lecturas de remotos configurados y previsualización de force push.
 #[async_trait]
-pub trait RemoteGateway: Send + Sync {
+pub trait RemoteReader: Send + Sync {
+    /// Remotos configurados con sus URLs de fetch y push.
+    async fn list(&self, repo: &str) -> AppResult<Vec<RemoteDto>>;
+    /// Compara la rama local con la rama remota real (`ls-remote`) para enseñar qué se perdería.
+    async fn force_push_preview(
+        &self,
+        repo: &str,
+        remote: Option<&str>,
+        branch: Option<&str>,
+    ) -> AppResult<ForcePushPreview>;
+}
+
+/// F-08: operaciones que sincronizan o modifican remotos.
+#[async_trait]
+pub trait RemoteWriter: Send + Sync {
     /// F-08: `fetch --all --prune`. Con `unattended` (F-08.1, fetch automático) nunca se piden
     /// credenciales de forma interactiva y el proceso tiene tiempo límite.
     async fn fetch(
@@ -269,9 +431,6 @@ pub trait RemoteGateway: Send + Sync {
         set_upstream: bool,
         progress: Option<Progress>,
     ) -> AppResult<()>;
-
-    /// Remotos configurados con sus URLs de fetch y push.
-    async fn list(&self, repo: &str) -> AppResult<Vec<RemoteDto>>;
     async fn add(&self, repo: &str, name: &str, url: &str, push_url: Option<&str>)
     -> AppResult<()>;
     async fn rename(&self, repo: &str, from: &str, to: &str) -> AppResult<()>;
@@ -283,15 +442,6 @@ pub trait RemoteGateway: Send + Sync {
         push_url: Option<&str>,
     ) -> AppResult<()>;
     async fn remove(&self, repo: &str, name: &str) -> AppResult<()>;
-
-    /// Compara la rama local con la rama remota real (`ls-remote`) para enseñar qué se perdería.
-    async fn force_push_preview(
-        &self,
-        repo: &str,
-        remote: Option<&str>,
-        branch: Option<&str>,
-    ) -> AppResult<ForcePushPreview>;
-
     /// `git push --force-with-lease=<ref>[:<hash esperado>] <remote> <branch>`.
     async fn force_push(
         &self,
@@ -304,10 +454,107 @@ pub trait RemoteGateway: Send + Sync {
     ) -> AppResult<()>;
 }
 
+/// Vista combinada de lectura y escritura de remotos (compatibilidad).
 #[async_trait]
-pub trait WorktreeGateway: Send + Sync {
+pub trait RemoteGateway: RemoteReader + RemoteWriter {
+    async fn list(&self, repo: &str) -> AppResult<Vec<RemoteDto>> {
+        RemoteReader::list(self, repo).await
+    }
+    async fn force_push_preview(
+        &self,
+        repo: &str,
+        remote: Option<&str>,
+        branch: Option<&str>,
+    ) -> AppResult<ForcePushPreview> {
+        RemoteReader::force_push_preview(self, repo, remote, branch).await
+    }
+    async fn fetch(
+        &self,
+        repo: &str,
+        unattended: bool,
+        progress: Option<Progress>,
+    ) -> AppResult<()> {
+        RemoteWriter::fetch(self, repo, unattended, progress).await
+    }
+    async fn pull(
+        &self,
+        repo: &str,
+        rebase: bool,
+        ff_only: bool,
+        progress: Option<Progress>,
+    ) -> AppResult<()> {
+        RemoteWriter::pull(self, repo, rebase, ff_only, progress).await
+    }
+    async fn push(
+        &self,
+        repo: &str,
+        set_upstream: bool,
+        progress: Option<Progress>,
+    ) -> AppResult<()> {
+        RemoteWriter::push(self, repo, set_upstream, progress).await
+    }
+    async fn add(
+        &self,
+        repo: &str,
+        name: &str,
+        url: &str,
+        push_url: Option<&str>,
+    ) -> AppResult<()> {
+        RemoteWriter::add(self, repo, name, url, push_url).await
+    }
+    async fn rename(&self, repo: &str, from: &str, to: &str) -> AppResult<()> {
+        RemoteWriter::rename(self, repo, from, to).await
+    }
+    async fn set_url(
+        &self,
+        repo: &str,
+        name: &str,
+        fetch_url: &str,
+        push_url: Option<&str>,
+    ) -> AppResult<()> {
+        RemoteWriter::set_url(self, repo, name, fetch_url, push_url).await
+    }
+    async fn remove(&self, repo: &str, name: &str) -> AppResult<()> {
+        RemoteWriter::remove(self, repo, name).await
+    }
+    async fn force_push(
+        &self,
+        repo: &str,
+        remote: &str,
+        branch: &str,
+        expected_remote: Option<&str>,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<()> {
+        RemoteWriter::force_push(
+            self,
+            repo,
+            remote,
+            branch,
+            expected_remote,
+            progress,
+            cancel,
+        )
+        .await
+    }
+}
+
+impl<T: RemoteReader + RemoteWriter + ?Sized> RemoteGateway for T {}
+
+/// F-16: lecturas de worktrees y estado de sus carpetas.
+#[async_trait]
+pub trait WorktreeReader: Send + Sync {
     /// Worktrees del repositorio en el orden de `git worktree list`.
     async fn list(&self, repo: &str) -> AppResult<Vec<Worktree>>;
+    /// Si la carpeta no existe, está vacía o ya tiene contenido.
+    async fn path_state(&self, path: &str) -> AppResult<WorktreePathState>;
+    /// Si la rama ya está mergeada en el HEAD del worktree principal.
+    async fn is_branch_merged(&self, repo: &str, branch: &str) -> AppResult<bool>;
+}
+
+/// F-16: creación, borrado, bloqueo y poda de worktrees.
+#[async_trait]
+pub trait WorktreeWriter: Send + Sync {
     /// `git worktree add [-b nueva] <ruta> <ref>`.
     async fn add(
         &self,
@@ -320,11 +567,44 @@ pub trait WorktreeGateway: Send + Sync {
     async fn lock(&self, repo: &str, path: &str, reason: Option<&str>) -> AppResult<()>;
     async fn unlock(&self, repo: &str, path: &str) -> AppResult<()>;
     async fn prune(&self, repo: &str) -> AppResult<()>;
-    /// Si la carpeta no existe, está vacía o ya tiene contenido.
-    async fn path_state(&self, path: &str) -> AppResult<WorktreePathState>;
-    /// Si la rama ya está mergeada en el HEAD del worktree principal.
-    async fn is_branch_merged(&self, repo: &str, branch: &str) -> AppResult<bool>;
 }
+
+/// Vista combinada de lectura y escritura de worktrees (compatibilidad).
+#[async_trait]
+pub trait WorktreeGateway: WorktreeReader + WorktreeWriter {
+    async fn list(&self, repo: &str) -> AppResult<Vec<Worktree>> {
+        WorktreeReader::list(self, repo).await
+    }
+    async fn path_state(&self, path: &str) -> AppResult<WorktreePathState> {
+        WorktreeReader::path_state(self, path).await
+    }
+    async fn is_branch_merged(&self, repo: &str, branch: &str) -> AppResult<bool> {
+        WorktreeReader::is_branch_merged(self, repo, branch).await
+    }
+    async fn add(
+        &self,
+        repo: &str,
+        path: &str,
+        reference: &str,
+        new_branch: Option<&str>,
+    ) -> AppResult<()> {
+        WorktreeWriter::add(self, repo, path, reference, new_branch).await
+    }
+    async fn remove(&self, repo: &str, path: &str, force: bool) -> AppResult<()> {
+        WorktreeWriter::remove(self, repo, path, force).await
+    }
+    async fn lock(&self, repo: &str, path: &str, reason: Option<&str>) -> AppResult<()> {
+        WorktreeWriter::lock(self, repo, path, reason).await
+    }
+    async fn unlock(&self, repo: &str, path: &str) -> AppResult<()> {
+        WorktreeWriter::unlock(self, repo, path).await
+    }
+    async fn prune(&self, repo: &str) -> AppResult<()> {
+        WorktreeWriter::prune(self, repo).await
+    }
+}
+
+impl<T: WorktreeReader + WorktreeWriter + ?Sized> WorktreeGateway for T {}
 
 /// Señal cooperativa de cancelación compartida con el `Ctx` del mensaje.
 pub type CancelToken = Arc<AtomicBool>;
@@ -400,9 +680,9 @@ impl OperationOutcome {
     }
 }
 
-/// Operaciones de integración de ramas: merge, rebase, cherry-pick, revert y reset (F-06).
+/// F-06: lecturas de integración y de la operación en curso.
 #[async_trait]
-pub trait IntegrationGateway: Send + Sync {
+pub trait IntegrationReader: Send + Sync {
     async fn merge_preview(
         &self,
         repo: &str,
@@ -410,6 +690,15 @@ pub trait IntegrationGateway: Send + Sync {
         target: &str,
     ) -> AppResult<MergePreviewData>;
 
+    async fn rebase_preview(&self, repo: &str, upstream: &str) -> AppResult<Vec<RebaseCommitDto>>;
+
+    /// F-07.6: lados, rama, paso y archivos sin fusionar de la operación en curso.
+    async fn operation_context(&self, repo: &str) -> AppResult<OperationContext>;
+}
+
+/// F-06: operaciones de integración de ramas: merge, rebase, cherry-pick, revert y reset.
+#[async_trait]
+pub trait IntegrationWriter: Send + Sync {
     async fn merge(
         &self,
         repo: &str,
@@ -419,8 +708,6 @@ pub trait IntegrationGateway: Send + Sync {
         progress: Option<Progress>,
         cancel: Option<CancelToken>,
     ) -> AppResult<OperationOutcome>;
-
-    async fn rebase_preview(&self, repo: &str, upstream: &str) -> AppResult<Vec<RebaseCommitDto>>;
 
     async fn rebase(
         &self,
@@ -462,9 +749,89 @@ pub trait IntegrationGateway: Send + Sync {
     async fn continue_operation(&self, repo: &str) -> AppResult<OperationOutcome>;
     async fn abort_operation(&self, repo: &str) -> AppResult<OperationOutcome>;
     async fn skip_operation(&self, repo: &str) -> AppResult<OperationOutcome>;
-    /// F-07.6: lados, rama, paso y archivos sin fusionar de la operación en curso.
-    async fn operation_context(&self, repo: &str) -> AppResult<OperationContext>;
 }
+
+/// Vista combinada de lectura y escritura de integración (compatibilidad).
+#[async_trait]
+pub trait IntegrationGateway: IntegrationReader + IntegrationWriter {
+    async fn merge_preview(
+        &self,
+        repo: &str,
+        source: &str,
+        target: &str,
+    ) -> AppResult<MergePreviewData> {
+        IntegrationReader::merge_preview(self, repo, source, target).await
+    }
+    async fn rebase_preview(&self, repo: &str, upstream: &str) -> AppResult<Vec<RebaseCommitDto>> {
+        IntegrationReader::rebase_preview(self, repo, upstream).await
+    }
+    async fn operation_context(&self, repo: &str) -> AppResult<OperationContext> {
+        IntegrationReader::operation_context(self, repo).await
+    }
+    async fn merge(
+        &self,
+        repo: &str,
+        source: &str,
+        target: &str,
+        strategy: crate::version_control::domain::MergeStrategy,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<OperationOutcome> {
+        IntegrationWriter::merge(self, repo, source, target, strategy, progress, cancel).await
+    }
+    async fn rebase(
+        &self,
+        repo: &str,
+        upstream: &str,
+        plan: &crate::version_control::domain::RebasePlan,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<OperationOutcome> {
+        IntegrationWriter::rebase(self, repo, upstream, plan, progress, cancel).await
+    }
+    async fn cherry_pick(
+        &self,
+        repo: &str,
+        hashes: &[String],
+        no_commit: bool,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<OperationOutcome> {
+        IntegrationWriter::cherry_pick(self, repo, hashes, no_commit, progress, cancel).await
+    }
+    async fn revert(
+        &self,
+        repo: &str,
+        hashes: &[String],
+        no_commit: bool,
+        message: Option<&str>,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<OperationOutcome> {
+        IntegrationWriter::revert(self, repo, hashes, no_commit, message, progress, cancel).await
+    }
+    async fn reset(
+        &self,
+        repo: &str,
+        target: &str,
+        kind: crate::version_control::domain::ResetKind,
+        progress: Option<Progress>,
+        cancel: Option<CancelToken>,
+    ) -> AppResult<OperationOutcome> {
+        IntegrationWriter::reset(self, repo, target, kind, progress, cancel).await
+    }
+    async fn continue_operation(&self, repo: &str) -> AppResult<OperationOutcome> {
+        IntegrationWriter::continue_operation(self, repo).await
+    }
+    async fn abort_operation(&self, repo: &str) -> AppResult<OperationOutcome> {
+        IntegrationWriter::abort_operation(self, repo).await
+    }
+    async fn skip_operation(&self, repo: &str) -> AppResult<OperationOutcome> {
+        IntegrationWriter::skip_operation(self, repo).await
+    }
+}
+
+impl<T: IntegrationReader + IntegrationWriter + ?Sized> IntegrationGateway for T {}
 
 /// F-17.1–F-17.4: lecturas del almacén de objetos, salud, fsck y mantenimiento programado.
 ///

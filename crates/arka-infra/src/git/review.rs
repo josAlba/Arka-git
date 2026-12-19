@@ -5,11 +5,10 @@
 //! (`review::domain`).
 
 use arka_core::review::application::{ReviewGitReader, SuggestedPatchGateway};
-use arka_core::shared::AppResult;
+use arka_core::shared::{AppResult, GitRevision};
 use async_trait::async_trait;
 
 use super::runner::{GitOptions, GitRunner, check};
-use super::version_control::safe_ref;
 use crate::git_args;
 
 #[derive(Clone)]
@@ -26,28 +25,51 @@ impl GitReview {
 #[async_trait]
 impl ReviewGitReader for GitReview {
     async fn raw_diff(&self, repo: &str, from: &str, to: &str) -> AppResult<String> {
-        let (f, t) = (safe_ref(from)?, safe_ref(to)?);
+        let f = GitRevision::parse(
+            from,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {from}"),
+        )?;
+        let t = GitRevision::parse(to, "vc.invalid-ref", format!("Referencia no válida: {to}"))?;
         self.git
             .exec(
                 repo,
-                &git_args!["diff", "--raw", "-z", "--no-abbrev", "-M", f, t, "--"],
+                &git_args![
+                    "diff",
+                    "--raw",
+                    "-z",
+                    "--no-abbrev",
+                    "-M",
+                    f.value(),
+                    t.value(),
+                    "--"
+                ],
             )
             .await
     }
 
     async fn full_diff(&self, repo: &str, from: &str, to: &str) -> AppResult<String> {
-        let (f, t) = (safe_ref(from)?, safe_ref(to)?);
+        let f = GitRevision::parse(
+            from,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {from}"),
+        )?;
+        let t = GitRevision::parse(to, "vc.invalid-ref", format!("Referencia no válida: {to}"))?;
         self.git
-            .exec(repo, &git_args!["diff", "-M", f, t, "--"])
+            .exec(repo, &git_args!["diff", "-M", f.value(), t.value(), "--"])
             .await
     }
 
     async fn commit_diff(&self, repo: &str, hash: &str) -> AppResult<String> {
-        let h = safe_ref(hash)?;
+        let h = GitRevision::parse(
+            hash,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {hash}"),
+        )?;
         self.git
             .exec(
                 repo,
-                &git_args!["show", "--format=", "--no-color", "-M", h, "--"],
+                &git_args!["show", "--format=", "--no-color", "-M", h.value(), "--"],
             )
             .await
     }
@@ -58,10 +80,14 @@ impl ReviewGitReader for GitReview {
         from: Option<&str>,
         to: &str,
     ) -> AppResult<Vec<String>> {
-        let t = safe_ref(to)?;
+        let t = GitRevision::parse(to, "vc.invalid-ref", format!("Referencia no válida: {to}"))?;
         let range = match from {
-            Some(f) => format!("{}..{t}", safe_ref(f)?),
-            None => t.to_string(),
+            Some(f) => {
+                let f =
+                    GitRevision::parse(f, "vc.invalid-ref", format!("Referencia no válida: {f}"))?;
+                format!("{}..{}", f.value(), t.value())
+            }
+            None => t.value().to_string(),
         };
         let limit = if from.is_some() { "200" } else { "1" };
         let out = self

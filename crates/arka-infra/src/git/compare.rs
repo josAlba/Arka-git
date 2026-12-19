@@ -4,14 +4,13 @@
 //! interpretan en `arka-core` (`version_control::domain::compare`).
 
 use arka_contract::CommitFileDto;
-use arka_core::shared::{AppResult, fail};
+use arka_core::shared::{AppResult, GitRevision, fail};
 use arka_core::version_control::application::ports::RefCompareGateway;
 use arka_core::version_control::domain::COMPARE_LOG_FORMAT;
 use async_trait::async_trait;
 
 use super::parsers::parse_commit_files;
 use super::runner::GitRunner;
-use super::version_control::safe_ref;
 use crate::git_args;
 
 #[derive(Clone)]
@@ -54,7 +53,11 @@ impl GitRefCompare {
 #[async_trait]
 impl RefCompareGateway for GitRefCompare {
     async fn resolve(&self, repo: &str, reference: &str) -> AppResult<String> {
-        let r = safe_ref(reference)?;
+        let r = GitRevision::parse(
+            reference,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {reference}"),
+        )?;
         match self
             .git
             .try_exec(
@@ -63,7 +66,7 @@ impl RefCompareGateway for GitRefCompare {
                     "rev-parse",
                     "--verify",
                     "--quiet",
-                    format!("{r}^{{commit}}")
+                    format!("{}^{{commit}}", r.value())
                 ],
             )
             .await
@@ -77,7 +80,16 @@ impl RefCompareGateway for GitRefCompare {
     }
 
     async fn left_right_count(&self, repo: &str, base: &str, compared: &str) -> AppResult<String> {
-        let (b, c) = (safe_ref(base)?, safe_ref(compared)?);
+        let b = GitRevision::parse(
+            base,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {base}"),
+        )?;
+        let c = GitRevision::parse(
+            compared,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {compared}"),
+        )?;
         self.git
             .exec(
                 repo,
@@ -85,7 +97,7 @@ impl RefCompareGateway for GitRefCompare {
                     "rev-list",
                     "--left-right",
                     "--count",
-                    format!("{b}...{c}"),
+                    format!("{}...{}", b.value(), c.value()),
                     "--"
                 ],
             )
@@ -93,11 +105,20 @@ impl RefCompareGateway for GitRefCompare {
     }
 
     async fn merge_base(&self, repo: &str, base: &str, compared: &str) -> AppResult<String> {
-        let (b, c) = (safe_ref(base)?, safe_ref(compared)?);
+        let b = GitRevision::parse(
+            base,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {base}"),
+        )?;
+        let c = GitRevision::parse(
+            compared,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {compared}"),
+        )?;
         // Código 1 sin salida = no hay ancestro común.
         Ok(self
             .git
-            .try_exec(repo, &git_args!["merge-base", b, c])
+            .try_exec(repo, &git_args!["merge-base", b.value(), c.value()])
             .await
             .unwrap_or_default())
     }
@@ -109,7 +130,17 @@ impl RefCompareGateway for GitRefCompare {
         compared: &str,
         limit: usize,
     ) -> AppResult<String> {
-        let range = format!("{}...{}", safe_ref(base)?, safe_ref(compared)?);
+        let base = GitRevision::parse(
+            base,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {base}"),
+        )?;
+        let compared = GitRevision::parse(
+            compared,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {compared}"),
+        )?;
+        let range = format!("{}...{}", base.value(), compared.value());
         // Un límite por lado: con un único `--max-count` un lado muy largo taparía al otro.
         let (right, left) = tokio::join!(
             self.side_log(repo, &range, "--right-only", limit),
@@ -124,9 +155,22 @@ impl RefCompareGateway for GitRefCompare {
         from: &str,
         to: &str,
     ) -> AppResult<Vec<CommitFileDto>> {
-        let (f, t) = (safe_ref(from)?, safe_ref(to)?);
-        let ns_args = git_args!["diff", "--name-status", "-z", "-M", f, t, "--"];
-        let num_args = git_args!["diff", "--numstat", "-z", "-M", f, t, "--"];
+        let f = GitRevision::parse(
+            from,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {from}"),
+        )?;
+        let t = GitRevision::parse(to, "vc.invalid-ref", format!("Referencia no válida: {to}"))?;
+        let ns_args = git_args![
+            "diff",
+            "--name-status",
+            "-z",
+            "-M",
+            f.value(),
+            t.value(),
+            "--"
+        ];
+        let num_args = git_args!["diff", "--numstat", "-z", "-M", f.value(), t.value(), "--"];
         let (ns, num) = tokio::join!(
             self.git.exec(repo, &ns_args),
             self.git.exec(repo, &num_args)
@@ -135,10 +179,18 @@ impl RefCompareGateway for GitRefCompare {
     }
 
     async fn changed_paths(&self, repo: &str, from: &str, to: &str) -> AppResult<Vec<String>> {
-        let (f, t) = (safe_ref(from)?, safe_ref(to)?);
+        let f = GitRevision::parse(
+            from,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {from}"),
+        )?;
+        let t = GitRevision::parse(to, "vc.invalid-ref", format!("Referencia no válida: {to}"))?;
         let out = self
             .git
-            .exec(repo, &git_args!["diff", "--name-only", "-z", f, t, "--"])
+            .exec(
+                repo,
+                &git_args!["diff", "--name-only", "-z", f.value(), t.value(), "--"],
+            )
             .await?;
         Ok(out
             .split('\0')
@@ -149,9 +201,17 @@ impl RefCompareGateway for GitRefCompare {
     }
 
     async fn file_diff(&self, repo: &str, from: &str, to: &str, path: &str) -> AppResult<String> {
-        let (f, t) = (safe_ref(from)?, safe_ref(to)?);
+        let f = GitRevision::parse(
+            from,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {from}"),
+        )?;
+        let t = GitRevision::parse(to, "vc.invalid-ref", format!("Referencia no válida: {to}"))?;
         self.git
-            .exec(repo, &git_args!["diff", "-M", f, t, "--", path])
+            .exec(
+                repo,
+                &git_args!["diff", "-M", f.value(), t.value(), "--", path],
+            )
             .await
     }
 }

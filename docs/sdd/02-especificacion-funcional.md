@@ -1772,6 +1772,8 @@ la terminal. Arka no reimplementa LFS: solo detecta, informa y llama a `git lfs`
 - **Cambios locales dentro del submódulo**: `SubmoduleDto.dirty` (archivos modificados o sin seguimiento, de
   `git status --porcelain=v2`) se marca con la insignia «cambios locales».
 - **Estado vacío** con ilustración y «Añadir submódulo», y bloque LFS con «Configurar LFS».
+- **Visibilidad** (S13): la pestaña se oculta de la barra y del menú «Herramientas» si el repositorio no tiene
+  submódulos ni usa Git LFS; si era la vista activa se vuelve al Historial y reaparece al cargar dependencias.
 
 ### F-26.9 Tamaños y desglose de LFS (#229)
 - `git lfs ls-files -s` aporta el tamaño de cada archivo (`LfsFileDto.size`); `LfsStatusDto` incluye `totalBytes` y

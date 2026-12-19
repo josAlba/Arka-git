@@ -64,6 +64,7 @@ Auditoría de arquitectura y bugs de 2026-12-17 (`docs/audits/2026-12-17-auditor
 
 ### Cambiado
 
+- **La pestaña «Dependencias» se oculta** si el repositorio no tiene submódulos ni usa Git LFS (S13).
 - **Rendimiento** (#416):
   - El Historial ya no se recarga entero tras cada operación.
   - Los diffs enormes se cortan en 3000 filas, con un botón «Mostrar todo».

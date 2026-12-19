@@ -2,8 +2,9 @@ use arka_contract::{
     AbortOperation, AutoApplyIdentity, BranchDto, BranchesDto, Checkout, ContinueOperation,
     CreateBranch, CreateWorktree, DeleteBranch, Fetch, GhStatus, HistoryFilterDto,
     OpenAssistantWindow, Pull, Push, RepoOperation, ShowInFolder, SkipOperation, StashDto,
-    StatusDto, SystemVolumes, TagInfoDto, ValidateBranchName, VcBranches, VcStashes, VcStatus,
-    VcTags, VcValidateWorktreeCreate, VcWorktrees, WorktreeCreateValidationDto,
+    StatusDto, SystemVolumes, TagInfoDto, ValidateBranchName, VcBranches, VcLfsStatus, VcStashes,
+    VcStatus, VcSubmodules, VcTags, VcValidateWorktreeCreate, VcWorktrees,
+    WorktreeCreateValidationDto,
 };
 use leptos::ev;
 use leptos::prelude::*;
@@ -1958,6 +1959,17 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
         state.status_tick.track();
         call(VcTags { repo: current() })
     });
+    // S13: submódulos y LFS deciden si la pestaña «Dependencias» se muestra.
+    let submodules = use_async(move || {
+        state.tick.track();
+        state.status_tick.track();
+        call(VcSubmodules { repo: current() })
+    });
+    let lfs_status = use_async(move || {
+        state.tick.track();
+        state.status_tick.track();
+        call(VcLfsStatus { repo: current() })
+    });
     // El overlay de carga solo debe verse en la primera apertura, no en cada refresco.
     let initializing = RwSignal::new(true);
     Effect::new(move |_| {
@@ -2260,6 +2272,16 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                 .map(|s| !s.staged.is_empty() || !s.unstaged.is_empty() || !s.conflicted.is_empty())
         }),
         gh_installed: gh.data.with(|g| g.as_ref().map(|g| g.installed)),
+        has_dependencies: submodules.data.with(|subs| {
+            lfs_status
+                .data
+                .with(|lfs| match (subs.as_deref(), lfs.as_ref()) {
+                    (Some(list), Some(status)) => {
+                        Some(crate::dependencies::has_dependencies(list, status))
+                    }
+                    _ => None,
+                })
+        }),
     });
     // Una vista que no se puede mostrar (sin remotos, sin cambios o sin `gh`; restaurada de la
     // sesión, pedida por atajo o paleta, o porque desaparecieron los cambios) vuelve al grafo.

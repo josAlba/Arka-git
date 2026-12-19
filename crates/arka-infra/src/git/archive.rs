@@ -6,13 +6,12 @@
 
 use std::path::{Path, PathBuf};
 
-use arka_core::shared::{AppResult, DomainError, Progress, fail};
+use arka_core::shared::{AppResult, DomainError, GitRevision, Progress, fail};
 use arka_core::version_control::application::ports::ArchiveGateway;
 use arka_core::version_control::domain::{ArchivePlan, archive_args};
 use async_trait::async_trait;
 
 use super::runner::{GitOptions, GitRunner};
-use super::version_control::safe_ref;
 use crate::git_args;
 
 #[derive(Clone)]
@@ -46,7 +45,11 @@ fn io_error(path: &Path, e: &std::io::Error) -> DomainError {
 #[async_trait]
 impl ArchiveGateway for GitArchive {
     async fn resolve(&self, repo: &str, reference: &str) -> AppResult<String> {
-        let r = safe_ref(reference)?;
+        let r = GitRevision::parse(
+            reference,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {reference}"),
+        )?;
         match self
             .git
             .try_exec(
@@ -55,7 +58,7 @@ impl ArchiveGateway for GitArchive {
                     "rev-parse",
                     "--verify",
                     "--quiet",
-                    format!("{r}^{{commit}}")
+                    format!("{}^{{commit}}", r.value())
                 ],
             )
             .await
