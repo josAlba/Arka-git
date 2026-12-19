@@ -107,9 +107,12 @@ async fn f_11_historial_sigue_renombrados_con_espacios_y_unicode() {
         vec!["refactor: renombra", "fix: cambia", "feat: inicial"]
     );
     assert_eq!(history[0].status, "R");
+    assert_eq!(history[0].path, "renombrado ñ.txt");
     assert_eq!(history[0].previous_path.as_deref(), Some("a b.txt"));
     assert_eq!(history[1].status, "M");
+    assert_eq!(history[1].path, "a b.txt");
     assert_eq!(history[2].status, "A");
+    assert_eq!(history[2].path, "a b.txt");
     assert_eq!(
         (
             history[0].author_name.as_str(),

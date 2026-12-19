@@ -34,6 +34,7 @@ fn action_label(action: UndoActionDto) -> String {
         UndoActionDto::ResetKeep => t("undo.action_reset_keep"),
         UndoActionDto::Checkout => t("undo.action_checkout"),
         UndoActionDto::RecreateBranch => t("undo.action_recreate_branch"),
+        UndoActionDto::RecreateBranches => t("undo.action_recreate_branches"),
         UndoActionDto::MoveBranch => t("undo.action_move_branch"),
     }
 }
@@ -132,12 +133,14 @@ pub fn UndoWizard(
                                     <strong class="grow ellipsis mono" title=e.description.clone()>{e.description.clone()}</strong>
                                     <span class="muted">{relative_time(&e.at)}</span>
                                 </div>
-                                <div class="undo-refs mono">
-                                    {e.branch.clone().map(|b| view! { <span class="badge">{b}</span> })}
-                                    <span class="undo-hash">{after}</span>
-                                    " → "
-                                    <span class="undo-hash target">{before}</span>
-                                </div>
+                                {(!e.branch.is_none() || e.before.is_some() || e.after.is_some()).then(|| view! {
+                                    <div class="undo-refs mono">
+                                        {e.branch.clone().map(|b| view! { <span class="badge">{b}</span> })}
+                                        <span class="undo-hash">{after}</span>
+                                        " → "
+                                        <span class="undo-hash target">{before}</span>
+                                    </div>
+                                })}
                             }
                         })}
                     {action
@@ -145,7 +148,9 @@ pub fn UndoWizard(
                             view! {
                                 <div class="undo-action">
                                     <strong>{action_label(a)}</strong>
-                                    <span class="muted mono">{short(&target)}</span>
+                                    {(!target.is_empty()).then(|| view! {
+                                        <span class="muted mono">{short(&target)}</span>
+                                    })}
                                 </div>
                                 <CommandPreview>{command.clone()}</CommandPreview>
                             }

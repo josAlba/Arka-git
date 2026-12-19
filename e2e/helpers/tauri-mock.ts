@@ -124,20 +124,21 @@ export async function installTauriMock(
           authorDate: row.date,
           committerName: row.authorName,
           committerDate: row.date,
-          files: [
-            {
-              path: 'crates/arka-ui/src/a11y.rs',
-              status: 'A',
-              additions: 96,
-              deletions: 0,
-            },
-            {
-              path: 'e2e/tests/a11y.spec.ts',
-              status: 'M',
-              additions: 42,
-              deletions: 3,
-            },
-          ],
+          files:
+            (data.commitFiles as Array<Record<string, unknown>> | null) ?? [
+              {
+                path: 'crates/arka-ui/src/a11y.rs',
+                status: 'A',
+                additions: 3000,
+                deletions: 0,
+              },
+              {
+                path: 'e2e/tests/a11y.spec.ts',
+                status: 'M',
+                additions: 296,
+                deletions: 361,
+              },
+            ],
         };
       };
 
@@ -186,6 +187,46 @@ export async function installTauriMock(
           additions: 138,
           deletions: 3,
           changedFiles: 3,
+        };
+      };
+
+      // F-05 (#407): resumen y resultado por rama del borrado en lote.
+      const branchDeleteEntry = (name: string) => {
+        const overrides = (data.branchDeletePreview ?? {}) as Record<
+          string,
+          { merged?: boolean; ahead?: number; isCurrent?: boolean; worktreePaths?: string[] }
+        >;
+        const o = overrides[name] ?? {};
+        const locals = (data.branches?.local ?? []) as Array<Record<string, unknown>>;
+        const b = locals.find((x) => x.shortName === name);
+        const worktrees = (data.worktrees ?? []) as Array<Record<string, unknown>>;
+        const paths =
+          o.worktreePaths ??
+          worktrees
+            .filter((w) => w.branch === name && !w.isMain)
+            .map((w) => String(w.path));
+        const exists = Boolean(b);
+        const isCurrent = o.isCurrent ?? Boolean(b?.isCurrent);
+        const merged = o.merged ?? true;
+        const ahead = o.ahead ?? Number(b?.ahead ?? 0);
+        const skip = !exists
+          ? 'not-found'
+          : isCurrent
+            ? 'current'
+            : paths.length > 0
+              ? 'worktree'
+              : null;
+        return {
+          name,
+          exists,
+          isCurrent,
+          merged,
+          head: String(b?.head ?? ''),
+          ahead,
+          upstream: (b?.upstream as string | null | undefined) ?? null,
+          worktreePaths: paths,
+          skip,
+          needsForce: skip === null && !merged,
         };
       };
 
@@ -365,6 +406,13 @@ export async function installTauriMock(
             return { inProgress: false, conflictedFiles: [], message: 'Revert completado.' };
           case 'vc.commit':
             return detailFor(String(payload.hash ?? ''));
+          case 'vc.fileHistory': {
+            const all = data.fileHistory as Array<Record<string, unknown>>;
+            const skip = Number(payload.skip ?? 0);
+            const limit = Number(payload.limit ?? 30);
+            const rows = all.slice(skip, skip + limit);
+            return { rows, hasMore: skip + limit < all.length };
+          }
           case 'vc.commitFileDiff':
           case 'vc.diff':
             if (data.commitFileDiff) return data.commitFileDiff;
@@ -381,6 +429,61 @@ export async function installTauriMock(
             return data.status;
           case 'vc.branches':
             return data.branches;
+          case 'vc.branchDeletePreview': {
+            const names = (payload.names as string[] | undefined) ?? [];
+            return { entries: names.map(branchDeleteEntry) };
+          }
+          case 'vc.deleteBranches': {
+            const names = (payload.names as string[] | undefined) ?? [];
+            const force = Boolean(payload.force);
+            const branchResults = names.map((name) => {
+              const e = branchDeleteEntry(name);
+              if (e.skip === 'current') {
+                return {
+                  name,
+                  status: 'skipped',
+                  code: 'branch.delete-current',
+                  message: 'No puedes borrar la rama en la que estás.',
+                  worktreePaths: [],
+                };
+              }
+              if (e.skip === 'worktree') {
+                return {
+                  name,
+                  status: 'skipped',
+                  code: 'branch.delete-worktree',
+                  message: 'La rama está extraída en un worktree.',
+                  worktreePaths: e.worktreePaths,
+                };
+              }
+              if (e.skip === 'not-found') {
+                return {
+                  name,
+                  status: 'skipped',
+                  code: 'branch.not-found',
+                  message: 'La rama ya no existe.',
+                  worktreePaths: [],
+                };
+              }
+              if (!e.merged && !force) {
+                return {
+                  name,
+                  status: 'failed',
+                  code: 'git.branch-not-merged',
+                  message: 'La rama no está fusionada. Usa "forzar" si estás seguro.',
+                  worktreePaths: [],
+                };
+              }
+              return { name, status: 'deleted' };
+            });
+            return {
+              operation: null,
+              inProgress: false,
+              conflictedFiles: [],
+              message: '',
+              branchResults,
+            };
+          }
           case 'vc.remotes':
             return data.branches.remotes;
           case 'vc.stashes':

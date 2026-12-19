@@ -19,7 +19,7 @@ use crate::components::commit_form::CommitForm;
 use crate::components::conflict_editor::ConflictEditor;
 use crate::components::diff_selection::{SelectableDiff, line_class, line_prefix};
 use crate::components::external_tool::ExternalToolButton;
-use crate::components::file_history::{BlamePanel, FileHistoryPanel};
+use crate::components::file_history::BlamePanel;
 use crate::components::model_switcher::ModelSwitcher;
 use crate::components::ui::{Avatar, Callout, CommandPreview, Dialog, Empty, StatusIcon};
 use crate::entity_status::{IdentityChip, identity_chip};
@@ -29,7 +29,7 @@ use crate::i18n::{t, tf, tp};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::shown_file::ShownFile;
-use crate::store::{Active, RepoView, Store};
+use crate::store::{Active, FileHistoryTarget, RepoView, Store};
 use crate::util::{spawn, use_async};
 
 /// Archivo seleccionado: (ruta, preparado).
@@ -39,7 +39,6 @@ type Sel = Option<(String, bool)>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FilePanel {
     Diff,
-    History,
     Blame,
 }
 
@@ -591,7 +590,7 @@ pub fn ChangesView(
         })
     };
 
-    // F-11: al cambiar de archivo se vuelve al diff; el historial/blame no se queda «pegado».
+    // F-11: al cambiar de archivo se vuelve al diff; el blame no se queda «pegado».
     Effect::new(move |_| {
         sel.track();
         file_panel.set(FilePanel::Diff);
@@ -945,7 +944,20 @@ pub fn ChangesView(
     let open_commit = Callback::new(move |hash: String| {
         let repo = path.get_value();
         store.select_commit(&repo, Some(hash));
-        store.set_view(&repo, RepoView::Graph);
+        store.set_view(&base_tab.get_value(), RepoView::Graph);
+    });
+    // F-11 (#372): el historial del archivo se abre en el área central.
+    let open_history = Callback::new(move |()| {
+        let Some((file, _)) = sel.get_untracked() else {
+            return;
+        };
+        store.open_file_history(
+            &base_tab.get_value(),
+            FileHistoryTarget {
+                repo: path.get_value(),
+                path: file,
+            },
+        );
     });
     let close_file_panel = Callback::new(move |()| file_panel.set(FilePanel::Diff));
 
@@ -1059,16 +1071,13 @@ pub fn ChangesView(
                                                 conflict=conflicted
                                             />
                                             <button
-                                                class=move || if file_panel.get() == FilePanel::History {
-                                                    "btn primary sm"
-                                                } else {
-                                                    "btn ghost sm"
-                                                }
-                                                aria-label=move || t("changes.file_history")
-                                                aria-pressed=move || file_panel.get() == FilePanel::History
+                                                class="btn ghost sm changes-file-history"
+                                                type="button"
+                                                aria-label=move || t("file_history.title")
                                                 title=move || t("changes.file_history_hint")
-                                                on:click=move |_| file_panel.set(FilePanel::History)
+                                                on:click=move |_| open_history.run(())
                                             >
+                                                <span class="icon"><Icon name="history" /></span>
                                                 {move || t("repo.history")}
                                             </button>
                                             <button
@@ -1195,17 +1204,6 @@ pub fn ChangesView(
                             })
                     }}
                     {move || {
-                        if file_panel.get() == FilePanel::History {
-                            return view! {
-                                <FileHistoryPanel
-                                    repo=path.get_value()
-                                    file=Signal::derive(selected_path)
-                                    on_close=close_file_panel
-                                    on_open_commit=open_commit
-                                />
-                            }
-                                .into_any();
-                        }
                         if file_panel.get() == FilePanel::Blame {
                             return view! {
                                 <BlamePanel

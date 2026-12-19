@@ -6,6 +6,18 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ### Añadido
 
+- **Historial de archivo en el área central** (F-11, #372): línea de vida con un punto por commit (los muy próximos se
+  agrupan con contador), eje temporal proporcional de meses y años, lista paginada con renombrados «Renombrado
+  desde…» y diff del commit seleccionado con `DiffView` (unificado/dividido y binarios). La selección se sincroniza
+  entre lista, línea de vida y teclado (`←`/`→`, `[`/`]`, `Inicio`/`Fin`, `Esc`), que anuncia el commit en un
+  `listbox`. Se abre desde el visor de archivo, el diff de Cambios, el menú contextual del árbol, la paleta
+  («Historial de …») y el panel lateral F-11.
+- **Ramas: selección múltiple y borrado en lote** (F-05, #407): casillas o Ctrl/Cmd+clic y Mayús+clic en la
+  barra lateral, selección de una carpeta completa, menú contextual «Eliminar todas las ramas de la carpeta» y
+  wizard con resumen (rama actual y ramas en worktrees omitidas con aviso, no fusionadas y commits sin subir) y
+  opción explícita de forzado; el resumen muestra el tip de cada rama y el resultado se informa por rama sin
+  abortar las demás. El borrado en lote queda registrado y «Deshacer» intenta recrear todas las ramas borradas en
+  su hash anterior, informando por rama si alguna falla.
 - **Herramientas → Engram** (F-44.1): explora la memoria de los agentes de IA del proyecto (búsqueda, «Este proyecto /
   Todos los proyectos» y detalle con Qué / Por qué / Dónde / Aprendido). Si Engram está parado, se puede iniciar.
 - **Memoria de Engram en el MCP de Arka** (F-44.2): con Engram instalado, el MCP expone sus herramientas `mem_*` y pide
@@ -64,6 +76,9 @@ Auditoría de arquitectura y bugs de 2026-12-17 (`docs/audits/2026-12-17-auditor
 
 ### Cambiado
 
+- **Resumen de cambios del commit al estilo GitHub** (#428, F-02.3): líneas añadidas en verde y negrita,
+  eliminadas en rojo y negrita y barra decorativa de 5 cuadros verdes, rojos y grises según su proporción;
+  el recuento de archivos del panel usa i18n. Las filas del árbol no cambian.
 - **La pestaña «Dependencias» se oculta** si el repositorio no tiene submódulos ni usa Git LFS (S13).
 - **Rendimiento** (#416):
   - El Historial ya no se recarga entero tras cada operación.

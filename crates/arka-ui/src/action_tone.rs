@@ -138,6 +138,7 @@ pub const fn tone_for_command(id: CommandId) -> Option<Tone> {
         | CommandId::ToggleAudit
         | CommandId::Optimize
         | CommandId::OpenFile
+        | CommandId::FileHistory
         | CommandId::AddRepository
         | CommandId::IgnoreRules => None,
         CommandId::ShowInGraph => Some(Tone::Fetch),

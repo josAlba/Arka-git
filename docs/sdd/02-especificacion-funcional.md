@@ -199,6 +199,29 @@ plegado, un clic explícito en un commit o `Enter` lo reabre; las flechas solo m
 contextuales (menú y botones): ver diff, copiar ruta, checkout, crear rama aquí, crear tag aquí, cherry-pick,
 revert, reset a este commit, copiar hash, explicar con IA.
 
+- **Resumen de cambios estilo GitHub (#428):** las líneas añadidas se muestran en verde y negrita
+  (`--ok`), las eliminadas en rojo y negrita (`--danger`) y a su derecha una barra decorativa
+  (`aria-hidden`) de 5 cuadros redondeados con verde, rojo y neutro. Con
+  `total = añadidas + eliminadas`: si `total > 5`, verdes = `floor(5 × añadidas / total)`,
+  rojos = `floor(5 × eliminadas / total)` y grises = `5 − verdes − rojos`; si `total ≤ 5`, un cuadro
+  por línea cambiada y el resto grises. El recuento de archivos del panel usa i18n (`es`/`en`).
+
+```gherkin
+Escenario: Resumen de un commit con cambios
+  Dado un commit con 3296 líneas añadidas y 361 eliminadas
+  Cuando lo selecciono en el Historial
+  Entonces el panel derecho muestra "+3296" en verde y "−361" en rojo, en negrita
+  Y a su derecha 4 cuadros verdes y 1 gris
+
+Escenario: Commit pequeño
+  Dado un commit con 2 líneas añadidas y 1 eliminada
+  Entonces la barra muestra 2 cuadros verdes, 1 rojo y 2 grises
+
+Escenario: Commit sin líneas cambiadas
+  Dado un commit que solo renombra o cambia binarios
+  Entonces los 5 cuadros son grises
+```
+
 **Visor de archivo en el área central (#365)**: el diff de un archivo del commit se abre en el área central, en
 lugar del grafo y no en un modal. El grafo sigue montado debajo, con su scroll y su selección. El panel derecho
 sigue visible con el archivo resaltado. La cabecera del visor tiene «← Historial» (`Esc`), la ruta, la posición
@@ -402,6 +425,19 @@ Escenario: Push tras commit
   el color que recibirá el worktree (F-16.6) y «Abrir al terminar» (cambia a la sub-pestaña nueva). El resumen dice
   «Crea la rama `x` desde `y` y un worktree en `…`»; el worktree principal no cambia de rama. Con la carpeta ocupada
   no se puede confirmar y se explica el motivo (F-16.5).
+- **Selección múltiple y borrado en lote (#407):** en las ramas locales de la barra lateral, una casilla o
+  Ctrl/Cmd+clic alterna la selección y Mayús+clic extiende el tramo visible; la casilla de una carpeta selecciona
+  todas sus ramas (con estado intermedio si solo hay algunas). Con selección aparecen el contador y «Eliminar
+  seleccionadas (n)»; el menú contextual de la carpeta (clic derecho) ofrece «Seleccionar ramas de la carpeta» y
+  «Eliminar todas las ramas de la carpeta». El borrado abre un wizard con resumen por rama (rama actual y ramas
+  extraídas en worktrees se omiten con aviso, las no fusionadas se marcan con opción explícita de forzar y aviso de
+  pérdida, y se indican los commits sin subir), confirmación con `git branch -d|-D <ramas>` y resultado por rama:
+  si una falla, se informa sin abortar las demás. El resumen muestra el SHA completo del último commit (tip) de
+  cada rama para poder recuperarla manualmente; el borrado en lote queda en el diario de operaciones y «Deshacer»
+  intenta recrear cada rama borrada en su hash anterior (las omitidas o fallidas no se tocan); si alguna recreación
+  falla, se intenta el resto y se informa el motivo por rama, dejando la entrada pendiente para reintentar. La vista
+  previa es `vc.branchDeletePreview` y el borrado en lote `vc.deleteBranches` (devuelve `OperationOutcomeDto` con
+  `branchResults`); lógica pura en `branch_delete.rs` (dominio) y `branch_selection.rs` (UI).
 - Crear (desde HEAD / commit / rama), renombrar, borrar (wizard con aviso si no está mergeada), checkout,
   establecer upstream, comparar dos ramas (vista «Comparar», ver F-30).
 - Checkout con cambios locales → wizard: "Hacer stash y cambiar", "Llevar cambios", "Cancelar".
@@ -622,6 +658,36 @@ Escenario: Seleccionar un stash desde el grafo
 
 ## F-11 · Historial de archivo y blame — P1
 - Historial de un archivo (`--follow`) y blame con autor/fecha por línea.
+- **F-11.1 Vista central «Historial del archivo»** (#372): se abre en el área central (como el visor de archivo
+  de #365) desde el visor del archivo, el diff de Cambios, el menú contextual del árbol de archivos, la paleta
+  («Historial de `ruta`») y el panel lateral F-11, que pasa a abrir esta vista. La cabecera muestra «Historial», la
+  ruta y la rama/ref desde la que se lee el historial. Arriba va una **línea de vida** a todo el ancho: eje de meses y
+  años proporcional entre el primer y el último commit, un punto por commit con avatar (Gravatar opt-in o iniciales y
+  color del autor), agrupación con contador de los commits muy próximos, tooltip con autor, fecha, hash corto y
+  asunto, e indicador del commit seleccionado. A la izquierda, la lista paginada de commits (`skip`/`limit`) con
+  avatar, autor, fecha, hash corto, asunto y estado del archivo (A/M/D/R); los renombrados muestran la ruta anterior
+  con «Renombrado desde…» y los commits previos conservan su ruta de entonces. A la derecha, el diff del archivo en
+  el commit seleccionado reutilizando `DiffView` (unificado/dividido y visor binario F-37), con «Abrir en herramienta
+  externa» y «Ver commit en el Historial». La selección está sincronizada entre lista, línea de vida y teclado:
+  `←`/`→` y `[`/`]` recorren los commits, `Inicio`/`Fin` van a los extremos y `Esc` cierra; al llegar al final se
+  carga la página siguiente. La línea de vida es un `listbox` navegable que anuncia el commit seleccionado y cumple
+  contraste AA en tema claro y oscuro.
+```gherkin
+Escenario: Abrir el historial desde el visor de un archivo
+  Dado el visor central abierto en "include/swift/AST/Evaluator.h"
+  Cuando pulso el botón "Historial del archivo"
+  Entonces veo la línea de vida con un punto por cada commit que tocó el archivo
+  Y la lista de esos commits con el más reciente seleccionado y su diff a la derecha
+
+Escenario: Navegar por la línea de vida
+  Dado el historial de un archivo con commits en 2018 y 2023
+  Cuando pulso el punto de diciembre de 2020
+  Entonces se selecciona ese commit en la lista y se muestra su diff
+
+Escenario: Archivo renombrado
+  Dado un archivo que se renombró en un commit anterior
+  Entonces la lista muestra los commits de antes del renombrado con su ruta anterior
+```
 
 ## F-12 · Asistente IA — P0 (OpenRouter, chat, commits, conflictos), P1 (resto)
 Ver [06](06-integracion-ia.md).

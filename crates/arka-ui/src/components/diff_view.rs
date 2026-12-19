@@ -126,7 +126,7 @@ pub fn DiffView(
                 )
             });
             return view! {
-                <div class="diff diff-split" role="table" aria-label=move || t("diff_view.differences")>
+                <div class="diff diff-split" role="group" aria-label=move || t("diff_view.differences")>
                     {rows}
                 </div>
                 {show_all_button(hidden)}
@@ -150,7 +150,7 @@ pub fn DiffView(
             (rows, hidden)
         });
         view! {
-            <div class="diff" role="table" aria-label=move || t("diff_view.differences")>
+            <div class="diff" role="group" aria-label=move || t("diff_view.differences")>
                 {rows}
             </div>
             {show_all_button(hidden)}
@@ -185,7 +185,7 @@ fn split_row(row: SplitRow) -> impl IntoView {
         }
         .into_any(),
         SplitRow::Pair { left, right } => view! {
-            <div class="ln split-pair" role="row">
+            <div class="ln split-pair">
                 {cell(left, true)}
                 {cell(right, false)}
             </div>
