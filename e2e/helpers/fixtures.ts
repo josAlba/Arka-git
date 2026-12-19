@@ -462,6 +462,7 @@ export const environment = {
 
 export const settings = {
   theme: 'dark',
+  syntaxTheme: 'follow',
   language: 'es',
   gitPath: 'git',
   ghPath: 'gh',

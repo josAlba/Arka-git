@@ -14,11 +14,13 @@ use leptos::prelude::*;
 
 use crate::components::kbd::Kbd;
 use crate::components::model_switcher::ModelSwitcher;
+use crate::components::syntax_code::{code_view, tokens_view};
 use crate::components::ui::Callout;
 use crate::conflict_wizard::{EDITOR_SHORTCUTS, EditorKey, editor_key};
 use crate::i18n::{t, tf, tp, ts};
 use crate::ipc::{Cancel, call, stream};
 use crate::store::Store;
+use crate::syntax::{Language, detect_language, highlight_allowed, highlight_diff};
 use crate::util::spawn;
 
 fn choice_content(block: &ConflictBlockDto, choice: &ConflictChoiceDto) -> String {
@@ -118,6 +120,7 @@ fn set_choice(
 #[component]
 fn ConflictCard(
     block: ConflictBlockDto,
+    language: Language,
     active: RwSignal<u32>,
     resolutions: RwSignal<HashMap<u32, ConflictChoiceDto>>,
     #[prop(into)] ai_available: Signal<bool>,
@@ -187,7 +190,7 @@ fn ConflictCard(
                         <span>{move || t("conflict.ours")}</span>
                         <span class="muted ellipsis">{block.ours_label.clone()}</span>
                     </div>
-                    <pre class="conflict-code">{block.ours.clone()}</pre>
+                    <pre class="conflict-code">{code_view(language, &block.ours)}</pre>
                     <button
                         class="btn ghost sm"
                         on:click=move |_| set_choice(resolutions, index, ConflictChoiceDto {
@@ -204,7 +207,7 @@ fn ConflictCard(
                             <span>{move || t("conflict.base_side")}</span>
                             <span class="muted ellipsis">{block.base_label.clone().unwrap_or_default()}</span>
                         </div>
-                        <pre class="conflict-code">{base}</pre>
+                        <pre class="conflict-code">{code_view(language, &base)}</pre>
                     </div>
                 })}
                 <div class="conflict-side result">
@@ -257,7 +260,7 @@ fn ConflictCard(
                         <span>{move || t("conflict.theirs")}</span>
                         <span class="muted ellipsis">{block.theirs_label.clone()}</span>
                     </div>
-                    <pre class="conflict-code">{block.theirs.clone()}</pre>
+                    <pre class="conflict-code">{code_view(language, &block.theirs)}</pre>
                     <button
                         class="btn ghost sm"
                         on:click=move |_| set_choice(resolutions, index, ConflictChoiceDto {
@@ -671,15 +674,38 @@ pub fn ConflictEditor(
                 if !show_proposal.get() {
                     return None;
                 }
-                let rows = proposal_diff
-                    .get()
+                let lang = detect_language(&current_path());
+                let diff_lines = proposal_diff.get();
+                let highlight = lang != Language::PlainText && highlight_allowed(diff_lines.len());
+                let all_tokens = highlight.then(|| highlight_diff(lang, &diff_lines));
+                let rows = diff_lines
                     .into_iter()
-                    .map(|line| {
+                    .enumerate()
+                    .map(|(idx, line)| {
+                        let tokens = all_tokens
+                            .as_ref()
+                            .and_then(|all| all.get(idx))
+                            .map(Vec::as_slice);
+                        let content = match tokens {
+                            Some(tokens)
+                                if line.kind != crate::diff::DiffKind::Meta
+                                    && line.kind != crate::diff::DiffKind::Hunk =>
+                            {
+                                view! {
+                                    <span>
+                                        <span class="diff-prefix">{line.kind.prefix()}</span>
+                                        {tokens_view(tokens)}
+                                    </span>
+                                }
+                                .into_any()
+                            }
+                            _ => format!("{}{}", line.kind.prefix(), line.text).into_any(),
+                        };
                         view! {
                             <div class=format!("ln {}", line.kind.class())>
                                 <span class="no">{line.old_no.map(|n| n.to_string()).unwrap_or_default()}</span>
                                 <span class="no">{line.new_no.map(|n| n.to_string()).unwrap_or_default()}</span>
-                                <span>{format!("{}{}", line.kind.prefix(), line.text)}</span>
+                                <span>{content}</span>
                             </div>
                         }
                     })
@@ -761,15 +787,17 @@ pub fn ConflictEditor(
                         }
                             .into_any();
                     }
+                    let lang = detect_language(&file.path);
                     let cards = file
                         .segments
                         .iter()
                         .map(|segment| {
                             match segment.kind {
                                 ConflictSegmentKindDto::Text => {
+                                    let text = segment.text.clone().unwrap_or_default();
                                     view! {
                                         <pre class="conflict-context">
-                                            {segment.text.clone().unwrap_or_default()}
+                                            {code_view(lang, &text)}
                                         </pre>
                                     }
                                         .into_any()
@@ -780,6 +808,7 @@ pub fn ConflictEditor(
                                         Some(block) => view! {
                                             <ConflictCard
                                                 block=block.clone()
+                                                language=lang
                                                 active=active
                                                 resolutions=resolutions
                                                 ai_available=ai_available

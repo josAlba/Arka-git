@@ -2549,6 +2549,28 @@ F-30 (Comparar), F-13 (GitHub) y F-12 (Asistente IA). Issue #191. Esta primera e
   (`gh api`) y `DraftIdGenerator`; reutiliza `RefCompareGateway` (F-30) y `Completion` del asistente (F-12).
 - Infra: `GitReview` (git) y `GhCli` (`gh api`), con parsers probados con JSON de ejemplo.
 
+### F-33.9 Resaltado de sintaxis con temas
+- Motor propio en Rust puro dentro de `arka-ui` (ADR-0016): sin dependencias nuevas, funciona en WASM y se prueba en
+  nativo. Detecta el lenguaje por extensión y nombre de archivo (`src/main.rs`, `Dockerfile`, etc.) y por el lenguaje
+  del bloque Markdown (```rust`); si no lo reconoce, texto plano. Primera tanda: Rust, TypeScript/JavaScript,
+  Python, Go, Java, Kotlin, C#, C/C++, PHP, Swift, SQL, Shell, HTML, CSS, JSON, YAML, TOML, Markdown y Dockerfile.
+- Tokens con clase semántica propia y color por tema: palabra clave, tipo/clase, función, método, variable, parámetro,
+  propiedad/campo, constante, cadena, número, comentario, operador, anotación/decorador y macro.
+- Comentarios y cadenas multilínea (`/* */`, `<!-- -->`, `"""`/`'''`, plantillas JS, etc.) conservan su estado
+  entre líneas y hunks. Si un hunk empieza a mitad de bloque, una heurística de mejor esfuerzo reconoce un cierre
+  (`*/`, `-->`, comilla triple o backtick) antes de cualquier apertura y colorea hasta él; no reconstruye el archivo
+  completo fuera del diff.
+- Temas en `styles.css` como variables `--syn-*` con contraste AA sobre el fondo del código y de las líneas
+  añadidas/borradas: **GitHub claro**, **GitHub oscuro**, **Monokai** y **One Dark**. Por defecto «Seguir el tema de
+  la app» (GitHub oscuro con tema oscuro, GitHub claro con tema claro).
+- Selector en Ajustes → General → Apariencia con vista previa del código; acceso rápido en el visor de diff y en
+  Revisión. La elección se guarda en `AppSettingsDto.syntaxTheme` (`SyntaxTheme`).
+- Se aplica en la vista Revisión, diff de commit y cambios sin commit, historial de archivo, editor de conflictos,
+  comparar y bloques de código del asistente e issues/PR.
+- Los diffs de más de 1500 líneas no se tokenizan: se muestran en texto plano con un aviso para no bloquear la UI.
+- El código se pinta siempre como nodos de texto (nunca HTML interpretado): las etiquetas y scripts quedan visibles
+  como texto.
+
 ### Fuera de alcance (F-33, MVP)
 - Resolver o reabrir hilos en GitHub, responder hilos, «Aprobar» / «Pedir cambios» y reglas de aprobación de varios
   revisores.
@@ -2587,6 +2609,20 @@ Escenario: Seguimiento de correcciones
   Cuando la rama recibe un commit B que modifica la línea 12
   Entonces el comentario muestra «Posiblemente corregido»
   Y un comentario sobre una línea que B no toca muestra «Pendiente»
+
+Escenario: Resaltado de sintaxis en Revisión
+  Dado un diff de un archivo Rust en Revisión
+  Cuando abro el archivo
+  Entonces las palabras clave, funciones, tipos, cadenas, números y comentarios tienen su color
+  Y el fondo de las líneas añadidas y borradas sigue visible
+  Y un `<script>` o `<img>` dentro del código se ve como texto y no se interpreta
+
+Escenario: Elegir tema de sintaxis
+  Dado el visor de diff abierto
+  Cuando elijo «Monokai» en el selector rápido (o en Ajustes → General → Apariencia)
+  Entonces los tokens cambian de color al instante
+  Y el ajuste se guarda para el próximo arranque
+  Y «Seguir el tema de la app» usa GitHub oscuro o claro según el tema de la app
 ```
 
 ## F-34 · Actualizaciones de la aplicación — P1

@@ -1979,6 +1979,36 @@ pub const DICT: &[Entry] = &[
     entry!("settings.theme_dark", "Oscuro", "Dark"),
     entry!("settings.theme_light", "Claro", "Light"),
     entry!("settings.theme_system", "Según el sistema", "Follow system"),
+    entry!(
+        "settings.syntax_theme",
+        "Tema del resaltado de sintaxis",
+        "Syntax highlighting theme"
+    ),
+    entry!(
+        "settings.syntax_theme_help",
+        "Se aplica a los diffs y bloques de código. «Seguir el tema de la app» usa GitHub oscuro o claro según el tema de la app.",
+        "Applies to diffs and code blocks. «Follow app theme» uses GitHub Dark or Light according to the app theme."
+    ),
+    entry!(
+        "syntax.theme_select",
+        "Tema del resaltado de sintaxis",
+        "Syntax highlighting theme"
+    ),
+    entry!("syntax.theme_quick", "Tema de sintaxis", "Syntax theme"),
+    entry!(
+        "syntax.theme_follow",
+        "Seguir el tema de la app",
+        "Follow app theme"
+    ),
+    entry!("syntax.theme_github_light", "GitHub claro", "GitHub Light"),
+    entry!("syntax.theme_github_dark", "GitHub oscuro", "GitHub Dark"),
+    entry!("syntax.theme_monokai", "Monokai", "Monokai"),
+    entry!("syntax.theme_one_dark", "One Dark", "One Dark"),
+    entry!(
+        "syntax.limit_notice",
+        "Resaltado desactivado: el diff tiene {n} líneas (máximo {max}).",
+        "Highlighting disabled: the diff has {n} lines (maximum {max})."
+    ),
     entry!("settings.group_appearance", "Apariencia", "Appearance"),
     entry!("settings.group_tools", "Herramientas", "Tools"),
     entry!("settings.group_behavior", "Comportamiento", "Behavior"),

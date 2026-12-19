@@ -823,7 +823,7 @@ export async function installTauriMock(
             bisect.active = false;
             return null;
           case 'vc.compareFileDiff':
-            return `diff --git a/${payload.path} b/${payload.path}\n--- a/${payload.path}\n+++ b/${payload.path}\n@@ -1,1 +1,2 @@\n # Arka Git\n+Línea de la comparación\n`;
+            return `diff --git a/${payload.path} b/${payload.path}\n--- a/${payload.path}\n+++ b/${payload.path}\n@@ -1,1 +1,6 @@\n # Arka Git\n+Línea de la comparación\n+fn save(x: i32) -> i32 {\n+    // guarda el resultado\n+    let mut total = x + 1;\n+    let html = "<img src=x onerror=alert(1)>";\n+    save(total)\n+}\n`;
           // F-36: exportar e importar parches.
           case 'vc.patchExportPreview': {
             const range = payload.range as Record<string, unknown>;

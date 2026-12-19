@@ -17,6 +17,15 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   coste orientativo. La ventana aparte añade una columna izquierda de conversaciones agrupadas por fecha, con
   renombrar, archivar y borrar con confirmación, archivadas con contador y pantalla completa; nuevos commands
   `assistant.historyRename` y `assistant.historyArchive`.
+- **Resaltado de sintaxis con temas** (F-33.9, #394): tokenizador propio en Rust puro (ADR-0016) con detección por
+  extensión y nombre de archivo para 20 lenguajes (Rust, TS/JS, Python, Go, Java, Kotlin, C#, C/C++, PHP, Swift, SQL,
+  Shell, HTML, CSS, JSON, YAML, TOML, Markdown y Dockerfile) y palabras clave, tipos, funciones, métodos, variables,
+  parámetros, propiedades, constantes, cadenas, números, comentarios, operadores, anotaciones y macros. Temas GitHub
+  claro, GitHub oscuro, Monokai y One Dark como tokens CSS con contraste AA, «Seguir el tema de la app» por defecto,
+  selector con vista previa en Ajustes y acceso rápido en el visor de diff y en Revisión, elección persistida. Se
+  aplica a Revisión, diffs de commit/cambios sin commit/comparar/reflog/historial de archivo, conflictos y bloques de
+  código Markdown; los diffs de más de 1500 líneas caen a texto plano con aviso y el código nunca se interpreta como
+  HTML.
 - **Historial de archivo en el área central** (F-11, #372): línea de vida con un punto por commit (los muy próximos se
   agrupan con contador), eje temporal proporcional de meses y años, lista paginada con renombrados «Renombrado
   desde…» y diff del commit seleccionado con `DiffView` (unificado/dividido y binarios). La selección se sincroniza
