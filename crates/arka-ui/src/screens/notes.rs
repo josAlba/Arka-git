@@ -147,7 +147,7 @@ pub fn RepoNotesView(
                 icon="note"
                 class="notes-header"
             >
-                <button class="btn primary notes-new" disabled=move ||notes.data.with(Option::is_none) on:click=move |_|picking.update(|v|*v=!*v)>
+                <button class="btn primary notes-new" disabled=move ||notes.data.with(Option::is_none) on:click=move |_|picking.update(|v| *v = !*v)>
                     <Icon name="plus" />{move ||if picking.get(){t("common.cancel")}else{t("notes.add")}}
                 </button>
                 <button
