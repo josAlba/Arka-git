@@ -22,7 +22,7 @@ use crate::icons::Icon;
 use crate::ipc::call;
 use crate::palette_query::{self, Chip};
 use crate::shortcuts;
-use crate::store::{Active, RepoCommand, RepoView, Store, ToastKind};
+use crate::store::{Active, FileHistoryTarget, RepoCommand, RepoView, Store, ToastKind};
 use crate::util::{apply_theme, spawn};
 
 /// Commits que se ofrecen en la paleta: la primera página del grafo con su filtro.
@@ -67,6 +67,7 @@ fn icon_for(id: CommandId) -> &'static str {
         CommandId::RevealBranch => "branch",
         CommandId::RevealCommit => "commit",
         CommandId::OpenFile => "file",
+        CommandId::FileHistory => "history",
         CommandId::AddRepository => "plus",
         CommandId::ShowInGraph => "filter",
         CommandId::IgnoreRules => "eye-off",
@@ -175,7 +176,10 @@ fn execute_command(store: Store, spec: CommandSpec) {
             store.add_repo_dir.set(None);
             store.open_add_repo(crate::add_repo_flow::AddRepoStep::Menu);
         }
-        CommandId::RevealBranch | CommandId::RevealCommit | CommandId::OpenFile => {
+        CommandId::RevealBranch
+        | CommandId::RevealCommit
+        | CommandId::OpenFile
+        | CommandId::FileHistory => {
             if let (Some(repo), Some(goal)) = (require_repo(store, target), spec.target) {
                 open_target(store, &repo, goal);
             }
@@ -205,6 +209,9 @@ fn open_target(store: Store, repo: &str, goal: CommandTarget) {
         CommandTarget::File { path, staged } => {
             store.set_view(repo, RepoView::Changes);
             store.request_changes_focus(&wt, path, staged);
+        }
+        CommandTarget::FileHistory { path } => {
+            store.open_file_history(repo, FileHistoryTarget { repo: wt, path });
         }
     }
 }
@@ -363,7 +370,9 @@ pub fn CommandPalette() -> impl IntoView {
                 && fresh()
             {
                 staged.try_set(!status.staged.is_empty());
-                file_items.try_set(with_repo(commands::file_commands(&status), &status_repo));
+                let mut items = commands::file_commands(&status);
+                items.extend(commands::file_history_commands(&status));
+                file_items.try_set(with_repo(items, &status_repo));
             }
         });
         let (branches_repo, branches_wt) = (repo.clone(), wt.clone());

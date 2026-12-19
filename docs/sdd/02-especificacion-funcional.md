@@ -645,6 +645,36 @@ Escenario: Seleccionar un stash desde el grafo
 
 ## F-11 · Historial de archivo y blame — P1
 - Historial de un archivo (`--follow`) y blame con autor/fecha por línea.
+- **F-11.1 Vista central «Historial del archivo»** (#372): se abre en el área central (como el visor de archivo
+  de #365) desde el visor del archivo, el diff de Cambios, el menú contextual del árbol de archivos, la paleta
+  («Historial de `ruta`») y el panel lateral F-11, que pasa a abrir esta vista. La cabecera muestra «Historial», la
+  ruta y la rama/ref desde la que se lee el historial. Arriba va una **línea de vida** a todo el ancho: eje de meses y
+  años proporcional entre el primer y el último commit, un punto por commit con avatar (Gravatar opt-in o iniciales y
+  color del autor), agrupación con contador de los commits muy próximos, tooltip con autor, fecha, hash corto y
+  asunto, e indicador del commit seleccionado. A la izquierda, la lista paginada de commits (`skip`/`limit`) con
+  avatar, autor, fecha, hash corto, asunto y estado del archivo (A/M/D/R); los renombrados muestran la ruta anterior
+  con «Renombrado desde…» y los commits previos conservan su ruta de entonces. A la derecha, el diff del archivo en
+  el commit seleccionado reutilizando `DiffView` (unificado/dividido y visor binario F-37), con «Abrir en herramienta
+  externa» y «Ver commit en el Historial». La selección está sincronizada entre lista, línea de vida y teclado:
+  `←`/`→` y `[`/`]` recorren los commits, `Inicio`/`Fin` van a los extremos y `Esc` cierra; al llegar al final se
+  carga la página siguiente. La línea de vida es un `listbox` navegable que anuncia el commit seleccionado y cumple
+  contraste AA en tema claro y oscuro.
+```gherkin
+Escenario: Abrir el historial desde el visor de un archivo
+  Dado el visor central abierto en "include/swift/AST/Evaluator.h"
+  Cuando pulso el botón "Historial del archivo"
+  Entonces veo la línea de vida con un punto por cada commit que tocó el archivo
+  Y la lista de esos commits con el más reciente seleccionado y su diff a la derecha
+
+Escenario: Navegar por la línea de vida
+  Dado el historial de un archivo con commits en 2018 y 2023
+  Cuando pulso el punto de diciembre de 2020
+  Entonces se selecciona ese commit en la lista y se muestra su diff
+
+Escenario: Archivo renombrado
+  Dado un archivo que se renombró en un commit anterior
+  Entonces la lista muestra los commits de antes del renombrado con su ruta anterior
+```
 
 ## F-12 · Asistente IA — P0 (OpenRouter, chat, commits, conflictos), P1 (resto)
 Ver [06](06-integracion-ia.md).

@@ -34,6 +34,7 @@ pub mod engram_view;
 pub mod entity_status;
 pub mod fetch_all;
 pub mod fetch_changes;
+pub mod file_history_timeline;
 pub mod file_stage;
 pub mod file_tree;
 pub mod forges;

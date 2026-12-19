@@ -46,6 +46,8 @@ pub enum CommandId {
     RevealCommit,
     /// #280: abrir un archivo con cambios en la vista Cambios (proveedor de archivos).
     OpenFile,
+    /// #372: abrir la vista central del historial de un archivo (proveedor de archivos).
+    FileHistory,
     /// #361: «Añadir repositorio» (abrir, clonar, crear…).
     AddRepository,
     /// #363: aplica al Historial el filtro de los chips de la paleta.
@@ -68,6 +70,10 @@ pub enum CommandTarget {
     File {
         path: String,
         staged: bool,
+    },
+    /// #372: historial de un archivo concreto.
+    FileHistory {
+        path: String,
     },
     /// #363: filtro del historial que equivale a los chips de la paleta.
     Filter(arka_contract::HistoryFilterDto),
@@ -887,6 +893,39 @@ pub fn file_commands(status: &arka_contract::StatusDto) -> Vec<CommandSpec> {
     out
 }
 
+/// #372: proveedor de «Historial de `ruta`» para los archivos con cambios (mismo orden único
+/// que `file_commands`, sin repetir archivos preparados y sin preparar).
+pub fn file_history_commands(status: &arka_contract::StatusDto) -> Vec<CommandSpec> {
+    let mut seen: Vec<&str> = Vec::new();
+    let mut out = Vec::new();
+    let groups: [FileGroup<'_>; 3] = [
+        (&status.conflicted, false, || t("commands.file_conflicted")),
+        (&status.unstaged, false, || t("commands.file_unstaged")),
+        (&status.staged, true, || t("commands.file_staged")),
+    ];
+    for (files, _, label) in groups {
+        for file in files {
+            if seen.contains(&file.path.as_str()) {
+                continue;
+            }
+            seen.push(&file.path);
+            out.push(
+                CommandSpec::new(
+                    CommandId::FileHistory,
+                    tf("commands.file_history", &[("path", file.path.clone())]),
+                    ts("commands.section_files"),
+                    &["historial", "archivo", "history", "file", "log"],
+                )
+                .with_detail(label())
+                .with_target(CommandTarget::FileHistory {
+                    path: file.path.clone(),
+                }),
+            );
+        }
+    }
+    out
+}
+
 /// Agrupa por sección en el orden en que aparece cada sección en el ranking.
 pub fn group_matches(matches: Vec<CommandMatch>) -> Vec<CommandGroup> {
     let mut groups: Vec<CommandGroup> = Vec::new();
@@ -1293,6 +1332,40 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn s10_proveedor_de_historial_de_archivo() {
+        let commands =
+            file_history_commands(&status(&["src/a.rs", "b.rs"], &["src/a.rs"], &["c.rs"]));
+        let targets: Vec<_> = commands.iter().filter_map(|c| c.target.clone()).collect();
+        assert_eq!(
+            targets,
+            vec![
+                CommandTarget::FileHistory {
+                    path: "c.rs".into()
+                },
+                CommandTarget::FileHistory {
+                    path: "src/a.rs".into()
+                },
+                CommandTarget::FileHistory {
+                    path: "b.rs".into()
+                },
+            ]
+        );
+        assert!(
+            commands
+                .iter()
+                .all(|c| c.id == CommandId::FileHistory && c.is_dynamic())
+        );
+        assert!(
+            commands[1].title.contains("src/a.rs"),
+            "{}",
+            commands[1].title
+        );
+        let ranked = rank_palette(&commands, "historial src/a.rs", DYNAMIC_LIMIT);
+        assert_eq!(ranked[0].spec.id, CommandId::FileHistory);
+        assert!(requires_repo(CommandId::FileHistory));
     }
 
     #[test]
