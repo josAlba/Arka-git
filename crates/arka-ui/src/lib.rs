@@ -80,6 +80,7 @@ pub mod ssh_keys;
 pub mod stash_leftovers;
 pub mod stash_target;
 pub mod sync_rules;
+pub mod syntax;
 pub mod tab_status;
 pub mod tab_strip;
 pub mod tag_row;

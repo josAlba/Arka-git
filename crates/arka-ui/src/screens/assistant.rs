@@ -112,7 +112,18 @@ fn md_block(block: Block) -> AnyView {
         }
         .into_any(),
         Block::Quote(text) => view! { <blockquote>{inline_nodes(&text)}</blockquote> }.into_any(),
-        Block::Code { text, .. } => view! { <pre class="assistant-md-pre"><code>{text}</code></pre> }.into_any(),
+        Block::Code { language, text } => {
+            let lang = language
+                .as_deref()
+                .map(crate::syntax::Language::from_fence)
+                .unwrap_or(crate::syntax::Language::PlainText);
+            view! {
+                <pre class="assistant-md-pre">
+                    <code>{crate::components::syntax_code::code_view(lang, &text)}</code>
+                </pre>
+            }
+            .into_any()
+        }
         Block::Table {
             header,
             align,
@@ -214,7 +225,10 @@ fn MessageContent(
                                 </button>
                             </div>
                         </div>
-                        <pre><code>{body}</code></pre>
+                        <pre><code>{crate::components::syntax_code::code_view(
+                            crate::syntax::Language::from_fence(&lang),
+                            &body,
+                        )}</code></pre>
                     </div>
                 }
                 .into_any()

@@ -26,6 +26,8 @@ pub mod repo_strip;
 pub mod shortcut_help;
 pub mod signature;
 pub mod split_tool;
+pub mod syntax_code;
+pub mod syntax_theme;
 pub mod terminal_panel;
 pub mod ui;
 pub mod view_tabs;

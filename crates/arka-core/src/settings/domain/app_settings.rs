@@ -30,6 +30,10 @@ pub fn apply_patch(current: &AppSettingsDto, patch: SettingsPatch) -> AppResult<
     if let Some(theme) = patch.theme {
         next.theme = theme;
     }
+    // F-33.9 (#394): tema del resaltado de sintaxis; ausente conserva el guardado.
+    if let Some(theme) = patch.syntax_theme {
+        next.syntax_theme = theme;
+    }
     if let Some(language) = patch.language {
         next.language = language;
     }
@@ -534,5 +538,30 @@ mod tests {
             CloseBehavior::Quit,
             "sin el campo se conserva"
         );
+    }
+
+    #[test]
+    fn f_33_9_el_tema_de_sintaxis_se_mezcla_y_se_conserva() {
+        use arka_contract::SyntaxTheme;
+        let changed = apply_patch(
+            &AppSettingsDto::default(),
+            SettingsPatch {
+                syntax_theme: Some(SyntaxTheme::Monokai),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(changed.syntax_theme, SyntaxTheme::Monokai);
+        let kept = apply_patch(&changed, SettingsPatch::default()).unwrap();
+        assert_eq!(kept.syntax_theme, SyntaxTheme::Monokai);
+        let follow = apply_patch(
+            &changed,
+            SettingsPatch {
+                syntax_theme: Some(SyntaxTheme::Follow),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(follow.syntax_theme, SyntaxTheme::Follow);
     }
 }
