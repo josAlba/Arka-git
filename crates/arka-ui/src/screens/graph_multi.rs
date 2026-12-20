@@ -6,8 +6,10 @@
 use arka_contract::GraphRowDto;
 use leptos::prelude::*;
 
+use crate::components::ui::Avatar;
 use crate::graph_selection::{MultiAction, Rewrite, availability};
 use crate::i18n::{t, tp};
+use crate::icons::Icon;
 use crate::screens::wizards::rewrite::blocker_text;
 
 fn action_text(a: MultiAction) -> String {
@@ -53,6 +55,13 @@ fn action_items(
                 let described = reason.as_ref().map(|_| id.clone());
                 let blocked = reason.is_some();
                 let title = reason.clone().unwrap_or_default();
+                let icon = match action {
+                    MultiAction::Rewrite(Rewrite::Squash) => "layers",
+                    MultiAction::Rewrite(Rewrite::Fixup) => "merge",
+                    MultiAction::Rewrite(Rewrite::Drop) => "trash",
+                    MultiAction::CherryPick => "branch-plus",
+                    MultiAction::Revert => "rotate-ccw",
+                };
                 view! {
                     <button
                         type="button"
@@ -64,7 +73,7 @@ fn action_items(
                         title=title
                         on:click=move |_| on_action.run(action)
                     >
-                        <span>{move || action_text(action)}</span>
+                        <span class="multi-action-label"><Icon name=icon />{move || action_text(action)}</span>
                         {reason.map(|r| view! { <span id=id class="multi-why muted text-sm">{r}</span> })}
                     </button>
                 }
@@ -86,7 +95,14 @@ pub fn MultiSelectionPanel(
             hashes.with(|h| {
                 r.iter()
                     .filter(|row| h.contains(&row.hash))
-                    .map(|row| (row.short_hash.clone(), row.summary.clone()))
+                    .map(|row| {
+                        (
+                            row.short_hash.clone(),
+                            row.summary.clone(),
+                            row.author_name.clone(),
+                            row.author_email.clone(),
+                        )
+                    })
                     .collect::<Vec<_>>()
             })
         })
@@ -94,33 +110,37 @@ pub fn MultiSelectionPanel(
     view! {
         <aside class="detail multi-panel" aria-label=move || t("multi.panel_aria")>
             <div class="row multi-panel-head">
+                <Icon name="layers" />
                 <h2 class="grow multi-count">
                     {move || tp("multi.count_one", "multi.count_many", hashes.with(Vec::len))}
                 </h2>
-                <button type="button" class="btn ghost sm multi-clear" on:click=move |_| on_clear.run(())>
-                    {move || t("multi.clear")}
+                <button type="button" class="icon-btn multi-clear" title=move || t("multi.clear") aria-label=move || t("multi.clear") on:click=move |_| on_clear.run(())>
+                    <Icon name="close" />
                 </button>
             </div>
-            <p class="muted text-sm">{move || t("multi.hint")}</p>
             <ul class="multi-list">
                 {move || {
                     picked()
                         .into_iter()
-                        .map(|(short, summary)| {
+                        .map(|(short, summary, author, email)| {
                             view! {
-                                <li>
-                                    <span class="mono muted">{short}</span>
-                                    " "
-                                    <span>{summary}</span>
+                                <li title=summary>
+                                    <Avatar name=author.clone() email=email size=26 />
+                                    <div class="multi-commit-text">
+                                        <strong class="ellipsis">{summary.clone()}</strong>
+                                        <span class="multi-commit-meta"><span class="mono">{short}</span><span class="ellipsis">{author}</span></span>
+                                    </div>
                                 </li>
                             }
                         })
                         .collect_view()
                 }}
             </ul>
+            <h3 class="multi-actions-title">{move || t("multi.actions_aria")}</h3>
             <div class="multi-actions" role="group" aria-label=move || t("multi.actions_aria")>
                 {action_items(rows, hashes, false, on_action)}
             </div>
+            <p class="multi-help muted text-sm">{move || t("multi.hint")}</p>
         </aside>
     }
 }

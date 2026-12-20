@@ -86,6 +86,13 @@ test.describe('#367 E2E · Selección múltiple en el grafo', () => {
     await expect(squash).toBeDisabled();
     await expect(squash).toContainText('Los commits deben ser contiguos.');
     await expect(squash).toHaveAttribute('aria-describedby', 'multi-why-multi-squash');
+    const reason = squash.locator('.multi-why');
+    await expect(reason).toBeVisible();
+    await expect.poll(() => reason.evaluate((el) => {
+      const button = el.closest('button')!.getBoundingClientRect();
+      const text = el.getBoundingClientRect();
+      return text.bottom <= button.bottom && text.right <= button.right;
+    })).toBe(true);
     // Revert del conjunto sí se puede.
     await expect(page.locator('.multi-panel .multi-revert')).toBeEnabled();
 

@@ -9,19 +9,9 @@ use arka_contract::{
 };
 use async_trait::async_trait;
 
-use super::ports::{BisectGateway, WorkingTreeGateway};
+use super::ports::{BisectGateway, WorkingTreeReader};
 use crate::shared::{AppResult, Ctx, Handler, fail};
 use crate::version_control::domain::{BisectParts, build_bisect_state, estimate_steps};
-
-/// Ref escrita por el usuario: no vacía, sin espacios ni aspecto de opción o rango.
-fn safe_ref(raw: &str) -> AppResult<&str> {
-    GitRevision::parse(
-        raw,
-        "bisect.invalid-ref",
-        format!("Referencia no válida: {raw}"),
-    )?;
-    Ok(raw.trim())
-}
 
 /// Resuelve y valida el par bueno/malo: hashes y si el bueno es ancestro del malo.
 async fn resolve_pair(
@@ -30,8 +20,18 @@ async fn resolve_pair(
     good: &str,
     bad: &str,
 ) -> AppResult<(String, String, bool)> {
-    let good = git.resolve(repo, safe_ref(good)?).await?;
-    let bad = git.resolve(repo, safe_ref(bad)?).await?;
+    let good_ref = GitRevision::parse(
+        good,
+        "bisect.invalid-ref",
+        format!("Referencia no válida: {good}"),
+    )?;
+    let good = git.resolve(repo, good_ref.value()).await?;
+    let bad_ref = GitRevision::parse(
+        bad,
+        "bisect.invalid-ref",
+        format!("Referencia no válida: {bad}"),
+    )?;
+    let bad = git.resolve(repo, bad_ref.value()).await?;
     let ancestor = good != bad && git.is_ancestor(repo, &good, &bad).await?;
     Ok((good, bad, ancestor))
 }
@@ -114,11 +114,11 @@ impl Handler<VcBisectCheck> for BisectCheckQueryHandler {
 /// F-35: empieza el bisect (árbol limpio, sin otra operación ni otro bisect en curso).
 pub struct StartBisectHandler {
     git: Arc<dyn BisectGateway>,
-    wt: Arc<dyn WorkingTreeGateway>,
+    wt: Arc<dyn WorkingTreeReader>,
 }
 
 impl StartBisectHandler {
-    pub fn new(git: Arc<dyn BisectGateway>, wt: Arc<dyn WorkingTreeGateway>) -> Self {
+    pub fn new(git: Arc<dyn BisectGateway>, wt: Arc<dyn WorkingTreeReader>) -> Self {
         Self { git, wt }
     }
 }

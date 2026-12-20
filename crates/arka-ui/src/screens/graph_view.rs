@@ -15,6 +15,7 @@ use crate::branch_checkout::{checkout_targets, discard_plan};
 use crate::branch_drop::{DragRef, DropOp, DropTarget, drop_options};
 use crate::branch_pair::BranchRef;
 use crate::branch_tree::local_branch_colors;
+use crate::change_bar::{ChangeCell, change_bar};
 use crate::components::archive_wizard::ArchiveWizard;
 use crate::components::changed_files::{CommitFilesPanel, WipPanel};
 use crate::components::commit_graph::{CommitGraph, WipInfo};
@@ -50,7 +51,7 @@ use crate::screens::wizards::pick_revert::{CommitAction, CommitActionWizard};
 use crate::screens::wizards::rebase::RebaseWizard;
 use crate::screens::wizards::reset::ResetWizard;
 use crate::screens::wizards::rewrite::RewriteWizard;
-use crate::store::{RepoView, Store, ToastKind};
+use crate::store::{FileHistoryTarget, RepoView, Store, ToastKind};
 use crate::util::{copy_to_clipboard, format_date, spawn, use_async};
 
 /// Tamaño de página del grafo (F-02.1): suficiente para varias pantallas y barato de parsear.
@@ -383,6 +384,9 @@ fn CommitDetail(
     /// #364: contenido fijo encima del detalle, dentro del panel (barra de acciones del stash).
     #[prop(default = None)]
     top: Option<ViewFn>,
+    /// F-11 (#372): abre el historial central de una ruta del árbol de archivos.
+    #[prop(into)]
+    on_file_history: Callback<String>,
 ) -> impl IntoView {
     let store = Store::get();
     let detail = RwSignal::new(None::<CommitDetailDto>);
@@ -494,6 +498,7 @@ fn CommitDetail(
         };
         let adds: u32 = d.files.iter().map(|f| f.additions).sum();
         let dels: u32 = d.files.iter().map(|f| f.deletions).sum();
+        let bar = change_bar(adds, dels);
         let full_hash = d.hash.clone();
         let parent_nav = d
             .parents
@@ -599,15 +604,31 @@ fn CommitDetail(
                 <CommitSignature repo=repo.get_value() hash=hash />
                 <CommitNotes repo=repo.get_value() hash=hash />
                 <section class="commit-files-section">
-                    <div class="row" style="margin-bottom: 6px">
-                        <strong class="grow">{d.files.len()} " archivos"</strong>
-                        <span style="color: var(--ok)">"+" {adds}</span>
-                        <span style="color: var(--danger)">"−" {dels}</span>
+                    <div class="row commit-files-summary">
+                        <strong class="grow">
+                            {tp("graph.files_count_one", "graph.files_count_many", d.files.len())}
+                        </strong>
+                        <span class="commit-stat commit-stat-added">"+" {adds}</span>
+                        <span class="commit-stat commit-stat-removed">"−" {dels}</span>
+                        <span class="commit-change-bar" aria-hidden="true">
+                            {bar
+                                .iter()
+                                .map(|cell| {
+                                    let class = match cell {
+                                        ChangeCell::Added => "change-cell change-cell-added",
+                                        ChangeCell::Removed => "change-cell change-cell-removed",
+                                        ChangeCell::Neutral => "change-cell change-cell-neutral",
+                                    };
+                                    view! { <span class=class></span> }
+                                })
+                                .collect_view()}
+                        </span>
                     </div>
                     <CommitFilesPanel
                         files=Signal::derive(move || tree_files.get())
                         loading=Signal::derive(move || loading.get())
                         selected=file
+                        on_history=on_file_history
                     />
                 </section>
             </aside>
@@ -849,6 +870,15 @@ pub fn GraphView(
     let stage_diff = RwSignal::new(None::<String>);
     let stage_parent = RwSignal::new(None::<String>);
     let stage_files = RwSignal::new(Vec::<String>::new());
+    let open_history = Callback::new(move |history_path: String| {
+        store.open_file_history(
+            &base.get_value(),
+            FileHistoryTarget {
+                repo: path.get_value(),
+                path: history_path,
+            },
+        );
+    });
     Effect::new(move |_| {
         if !panel_open.get() || wip_active.get() {
             stage_file.set(None);
@@ -1097,6 +1127,7 @@ pub fn GraphView(
                     file=stage_file
                     diff=stage_diff
                     files=Signal::derive(move || stage_files.get())
+                    on_history=open_history
                 />
                 <FilterBar
                     repo=repo.clone()
@@ -2179,6 +2210,7 @@ pub fn GraphView(
                                 on_changed=on_changed
                                 on_open_changes=open_changes
                                 on_close=close_panel
+                                on_file_history=open_history
                             />
                         }
                             .into_any();
@@ -2224,6 +2256,7 @@ pub fn GraphView(
                                     diff=stage_diff
                                     parent=stage_parent
                                     files=stage_files
+                                    on_file_history=open_history
                                 />
                             }
                                 .into_any()

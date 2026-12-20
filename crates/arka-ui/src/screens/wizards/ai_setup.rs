@@ -4,7 +4,7 @@ use arka_contract::{
 };
 use leptos::prelude::*;
 
-use crate::ai_setup::wizard_start;
+use crate::ai_setup::{STEP_KEY, wizard_start};
 use crate::components::ui::{Callout, Field, Wizard};
 use crate::i18n::{t, tf, tp, ts};
 use crate::ipc::call;
@@ -19,6 +19,12 @@ fn prefix(kind: AiProviderKind) -> &'static str {
     }
 }
 
+/// Lo único que la interfaz recuerda de la clave sin retenerla: `(vacía, válida para el proveedor)`.
+fn key_flags(kind: AiProviderKind, raw: &str) -> (bool, bool) {
+    let k = raw.trim();
+    (raw.is_empty(), k.starts_with(prefix(kind)) && k.len() >= 16)
+}
+
 /// F-12.1 Configurar IA: Proveedor → Clave → Modelo → Probar.
 #[component]
 pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
@@ -26,7 +32,18 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
     let settings = RwSignal::new(None::<AiSettingsDto>);
     let step = RwSignal::new(0usize);
     let kind = RwSignal::new(AiProviderKind::Openrouter);
-    let key = RwSignal::new(String::new());
+    // #413: la clave no vive en ninguna señal reactiva: se lee del <input> solo al guardar y se
+    // borra en cuanto se guarda o se cierra. De ella solo se recuerda si está vacía o es válida.
+    let key_input = NodeRef::<leptos::html::Input>::new();
+    let key_empty = RwSignal::new(true);
+    let key_ok = RwSignal::new(false);
+    let reset_key = move || {
+        if let Some(Some(input)) = key_input.try_get_untracked() {
+            input.set_value("");
+        }
+        key_empty.try_set(true);
+        key_ok.try_set(false);
+    };
     let models = RwSignal::new(Vec::<AiModelDto>::new());
     let model = RwSignal::new(String::new());
     let search = RwSignal::new(String::new());
@@ -35,10 +52,8 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
     // Editar un proveedor no lo activa si ya hay otro activo (F-12.1).
     let activate = RwSignal::new(true);
     let edit = store.ai_wizard_edit.get_untracked();
-    // La clave solo vive en memoria mientras se teclea: se borra al guardarla y al cerrar.
-    on_cleanup(move || {
-        key.try_set(String::new());
-    });
+    // La clave solo vive en el <input> mientras se teclea: se borra al guardarla y al cerrar.
+    on_cleanup(reset_key);
 
     spawn(async move {
         match call(AiSettings).await {
@@ -61,13 +76,9 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
         })
     });
     let label = move || info.with(|i| i.as_ref().map(|i| i.label.clone()).unwrap_or_default());
-    let key_ok = Signal::derive(move || {
-        let k = key.get();
-        let k = k.trim();
-        k.starts_with(prefix(kind.get())) && k.len() >= 16
-    });
+    let key_error = Signal::derive(move || !key_empty.get() && !key_ok.get());
     let can_skip_key = Signal::derive(move || {
-        info.with(|i| i.as_ref().is_some_and(|i| i.configured)) && key.with(String::is_empty)
+        info.with(|i| i.as_ref().is_some_and(|i| i.configured)) && key_empty.get()
     });
     let current_model = move |i: &Option<AiProviderInfoDto>| {
         i.as_ref()
@@ -78,7 +89,10 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
         busy.set(true);
         let k = kind.get_untracked();
         let i = info.get_untracked();
-        let api_key = Some(key.get_untracked()).filter(|k| !k.is_empty());
+        let api_key = key_input
+            .get_untracked()
+            .map(|input| input.value())
+            .filter(|k| !k.is_empty());
         spawn(async move {
             let model_id = current_model(&i).unwrap_or_else(|| "default".into());
             match call(ConfigureProvider {
@@ -90,8 +104,8 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
             .await
             {
                 Ok(()) => {
-                    // Ya está en el llavero: no se guarda en la interfaz.
-                    key.try_set(String::new());
+                    // Ya está en el llavero: se borra del <input> y no se guarda en la interfaz.
+                    reset_key();
                     settings.try_update(|s| {
                         if let Some(p) = s
                             .as_mut()
@@ -177,6 +191,7 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
                         <input type="radio" name="provider" prop:checked=move || kind.get() == pk on:change=move |_| {
                             kind.set(pk);
                             activate.set(true);
+                            reset_key();
                         } />
                         <div class="grow">
                             <div class="row">
@@ -222,16 +237,21 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
                 <Field
                     label=move || tf("wizard.ai_key_label", &[("provider", label())])
                     error=Signal::derive(move || {
-                        (!key.get().is_empty() && !key_ok.get())
+                        key_error
+                            .get()
                             .then(|| tf("wizard.ai_key_prefix", &[("provider", label()), ("prefix", prefix(kind.get()).to_string())]))
                     })
                     help=help
                 >
                     <input
+                        node_ref=key_input
                         class="input mono"
                         type="password"
-                        prop:value=move || key.get()
-                        on:input=move |e| key.set(event_target_value(&e))
+                        on:input=move |e| {
+                            let (empty, ok) = key_flags(kind.get_untracked(), &event_target_value(&e));
+                            key_empty.set(empty);
+                            key_ok.set(ok);
+                        }
                         placeholder=move || {
                             if info.with(|i| i.as_ref().is_some_and(|i| i.configured)) {
                                 t("wizard.ai_key_saved_placeholder")
@@ -325,28 +345,38 @@ pub fn AiSetupWizard(#[prop(into)] on_close: Callback<()>) -> impl IntoView {
     }
     };
 
+    let close = Callback::new(move |()| {
+        reset_key();
+        on_close.run(());
+    });
+
     view! {
         <Wizard
             title=move || t("wizard.ai_setup_title")
             steps=vec![ts("wizard.step_provider"), ts("wizard.step_api_key"), ts("wizard.step_model"), ts("wizard.step_test")]
             step=step
-            on_close=on_close
-            on_back=move |()| step.update(|s| *s = s.saturating_sub(1))
+            on_close=close
+            on_back=move |()| {
+                if step.get_untracked() == STEP_KEY {
+                    reset_key();
+                }
+                step.update(|s| *s = s.saturating_sub(1))
+            }
             busy=busy
             on_next=move |()| match step.get_untracked() {
-                0 => step.set(1),
-                1 => save_key_and_load_models(),
+                0 => step.set(STEP_KEY),
+                STEP_KEY => save_key_and_load_models(),
                 2 => {
                     step.set(3);
                     run_test();
                 }
                 _ => {
                     store.success(tf("wizard.ai_connected", &[("provider", label())]), Some(model.get_untracked()));
-                    on_close.run(());
+                    close.run(());
                 }
             }
             next_disabled=Signal::derive(move || match step.get() {
-                1 => !key_ok.get() && !can_skip_key.get(),
+                STEP_KEY => !key_ok.get() && !can_skip_key.get(),
                 2 => model.get().trim().is_empty(),
                 3 => !test.get().is_some_and(|t| t.0),
                 _ => false,

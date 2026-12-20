@@ -397,6 +397,124 @@ impl Suggestion {
     }
 }
 
+// ─────────────── #392: compositor y acciones ───────────────
+
+/// Capacidad declarada de un modelo para mostrarla junto al selector del compositor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModelCapability {
+    Vision,
+}
+
+impl ModelCapability {
+    pub fn icon(self) -> &'static str {
+        match self {
+            Self::Vision => "eye",
+        }
+    }
+
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::Vision => "assistant.capability_vision",
+        }
+    }
+}
+
+/// Capacidades conocidas del modelo por su identificador (heurística por familia).
+pub fn model_capabilities(model: &str) -> Vec<ModelCapability> {
+    let m = model.to_ascii_lowercase();
+    let vision = [
+        "claude", "gpt-4o", "gpt-4.1", "gpt-4.5", "gpt-5", "gemini", "vision", "o3", "o4",
+    ]
+    .iter()
+    .any(|k| m.contains(k));
+    if vision {
+        vec![ModelCapability::Vision]
+    } else {
+        Vec::new()
+    }
+}
+
+/// Precio aproximado por millón de tokens (entrada, salida) en USD.
+fn model_pricing(model: &str) -> Option<(f64, f64)> {
+    let m = model.to_ascii_lowercase();
+    if m.contains("free") {
+        return Some((0.0, 0.0));
+    }
+    if m.contains("claude-opus") {
+        return Some((15.0, 75.0));
+    }
+    if m.contains("claude-sonnet") {
+        return Some((3.0, 15.0));
+    }
+    if m.contains("claude-haiku") {
+        return Some((0.8, 4.0));
+    }
+    if m.contains("gpt-4o-mini") {
+        return Some((0.15, 0.6));
+    }
+    if m.contains("gpt-4o") {
+        return Some((2.5, 10.0));
+    }
+    if m.contains("gpt-4.1") {
+        return Some((2.0, 8.0));
+    }
+    if m.contains("gemini-2.5-pro") {
+        return Some((1.25, 10.0));
+    }
+    if m.contains("gemini") {
+        return Some((0.3, 2.5));
+    }
+    None
+}
+
+/// Coste estimado en USD a partir de los tokens estimados (el proveedor no informa del uso real).
+pub fn estimated_cost_usd(model: &str, input_tokens: u64, output_tokens: u64) -> Option<f64> {
+    let (input_price, output_price) = model_pricing(model)?;
+    Some(
+        (input_tokens as f64 / 1_000_000.0) * input_price
+            + (output_tokens as f64 / 1_000_000.0) * output_price,
+    )
+}
+
+/// Coste estimado legible (p. ej. «≈ $0.00»).
+pub fn format_cost(model: &str, input_tokens: u64, output_tokens: u64) -> Option<String> {
+    let cost = estimated_cost_usd(model, input_tokens, output_tokens)?;
+    if cost == 0.0 {
+        Some("≈ $0.00".to_string())
+    } else if cost < 0.01 {
+        Some(format!("≈ ${cost:.4}"))
+    } else {
+        Some(format!("≈ ${cost:.2}"))
+    }
+}
+
+/// Símbolos del efecto al escribir. Los índices coinciden con las preferencias guardadas.
+pub fn typing_icons(style: u8) -> &'static [&'static str] {
+    if style == 0 {
+        &[
+            "branch",
+            "commit",
+            "pull-request",
+            "merge",
+            "tag",
+            "push",
+            "stash",
+            "pull",
+        ]
+    } else {
+        &[
+            "terminal",
+            "branch",
+            "bug",
+            "commit",
+            "pull-request",
+            "file-text",
+            "merge",
+            "tag",
+        ]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -640,6 +758,49 @@ mod tests {
     }
 
     #[test]
+    fn i392_capacidades_del_modelo_en_el_compositor() {
+        assert_eq!(
+            model_capabilities("anthropic/claude-opus-5.5"),
+            vec![ModelCapability::Vision]
+        );
+        assert_eq!(
+            model_capabilities("openai/gpt-4o-mini"),
+            vec![ModelCapability::Vision]
+        );
+        assert_eq!(
+            model_capabilities("google/gemini-2.5-pro"),
+            vec![ModelCapability::Vision]
+        );
+        assert!(model_capabilities("openrouter/free").is_empty());
+        assert!(model_capabilities("meta-llama/llama-3").is_empty());
+        assert_eq!(ModelCapability::Vision.icon(), "eye");
+        assert_eq!(
+            ModelCapability::Vision.label_key(),
+            "assistant.capability_vision"
+        );
+    }
+
+    #[test]
+    fn i392_coste_estimado_por_modelo_y_tokens() {
+        assert_eq!(
+            estimated_cost_usd("openrouter/free", 1_000_000, 1_000_000),
+            Some(0.0)
+        );
+        let opus = estimated_cost_usd("anthropic/claude-opus-5.5", 1_000_000, 1_000_000).unwrap();
+        assert!((opus - 90.0).abs() < 1e-9);
+        assert_eq!(estimated_cost_usd("modelo/desconocido", 10, 10), None);
+        assert_eq!(
+            format_cost("openrouter/free", 1_000, 2_000).as_deref(),
+            Some("≈ $0.00")
+        );
+        assert_eq!(
+            format_cost("anthropic/claude-opus-5.5", 0, 0).as_deref(),
+            Some("≈ $0.00")
+        );
+        assert!(format_cost("modelo/desconocido", 10, 10).is_none());
+    }
+
+    #[test]
     fn i_227_las_sugerencias_eligen_modo_e_icono() {
         let modes: Vec<ComposerMode> = Suggestion::ALL.iter().map(|s| s.mode()).collect();
         assert_eq!(
@@ -655,4 +816,25 @@ mod tests {
         assert!(!Suggestion::Release.attaches_changes());
         assert_eq!(Suggestion::Overview.icon(), "map");
     }
+}
+
+#[test]
+fn typing_effects_rotate_git_and_developer_symbols() {
+    for style in [0, 1] {
+        let icons = typing_icons(style);
+        assert!(icons.contains(&"branch"));
+        assert!(icons.contains(&"commit"));
+        assert!(
+            icons
+                .iter()
+                .all(|name| crate::icon_set::svg(name).is_some())
+        );
+        assert!(
+            !icons
+                .iter()
+                .any(|name| matches!(*name, "package" | "send" | "sparkle"))
+        );
+    }
+    assert!(typing_icons(1).contains(&"terminal"));
+    assert!(typing_icons(0).contains(&"merge"));
 }

@@ -148,7 +148,7 @@ pub(crate) fn IntegrationsSection() -> impl IntoView {
     view! {
         <div class="col integrations" style="gap: 18px">
             <ViewHeader
-                title=move || t("settings.integrations")
+                icon="plug" title=move || t("settings.integrations")
                 description=Signal::derive(move || Some(t("integrations.intro")))
             />
             {gh_row}

@@ -61,9 +61,9 @@ use async_trait::async_trait;
 use tauri::{AppHandle, Runtime};
 
 use crate::shell::{
-    NotifySystemHandler, OpenAssistantWindowHandler, OpenBlobHandler, OpenExternalHandler,
-    OpenSystemTerminalHandler, PickDirectoryHandler, PickPatchFilesHandler, SaveMarkdownHandler,
-    ShowInFolderHandler,
+    AssistantWindowFullscreenHandler, NotifySystemHandler, OpenAssistantWindowHandler,
+    OpenBlobHandler, OpenExternalHandler, OpenSystemTerminalHandler, PickDirectoryHandler,
+    PickPatchFilesHandler, SaveMarkdownHandler, ShowInFolderHandler,
 };
 
 pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
@@ -339,6 +339,7 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<OpenExternal, _>(OpenExternalHandler(app.clone()))
         .register::<NotifySystem, _>(NotifySystemHandler(app.clone()))
         .register::<OpenAssistantWindow, _>(OpenAssistantWindowHandler(app.clone()))
+        .register::<AssistantWindowFullscreen, _>(AssistantWindowFullscreenHandler(app.clone()))
         .register::<OpenBlob, _>(OpenBlobHandler {
             app: app.clone(),
             blobs: blobs.clone(),
@@ -448,6 +449,10 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         ))
         .register::<VcRepoSize, _>(vc::RepoSizeQueryHandler::new(maintenance.clone()))
         .register::<VcBranches, _>(vc::BranchesQueryHandler::new(branches.clone()))
+        .register::<VcBranchDeletePreview, _>(vc::BranchDeletePreviewHandler::new(
+            branches.clone(),
+            worktrees.clone(),
+        ))
         .register::<VcAuthors, _>(vc::AuthorsQueryHandler::new(history.clone()))
         .register::<ValidateBranchName, _>(vc::ValidateBranchNameHandler)
         .register::<ValidateCommitMessage, _>(vc::ValidateCommitMessageHandler)
@@ -543,7 +548,7 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
         .register::<Commit, _>(journaled.wrap(vc::CommitHandler::new(working_tree.clone())))
         .register::<Checkout, _>(journaled.wrap(vc::CheckoutHandler::new(branches.clone())))
         .register::<CreateBranch, _>(vc::CreateBranchHandler::new(branches.clone()))
-        .register::<DeleteBranch, _>(journaled.wrap(vc::DeleteBranchHandler::new(branches.clone())))
+        .register_journaled_branches(&journaled, branches.clone(), worktrees.clone())
         // F-27: ignorar desde Cambios
         .register::<VcIgnorePreview, _>(vc::IgnorePreviewQueryHandler::new(ignore.clone()))
         .register::<IgnorePath, _>(vc::IgnorePathHandler::new(ignore.clone()))
@@ -805,7 +810,7 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
                 memory_service.clone(),
                 text_source.clone(),
             )
-            .with_secrets_policy(secrets_policy),
+            .with_secrets_policy(secrets_policy.clone()),
         )
         .register::<RenderChatPrompt, _>(assistant::RenderChatPromptHandler::new(
             text_source.clone(),
@@ -830,6 +835,12 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             clock.clone(),
         ))
         .register::<ChatHistoryDelete, _>(assistant::DeleteChatHistoryHandler::new(
+            chat_history_store.clone(),
+        ))
+        .register::<ChatHistoryRename, _>(assistant::RenameChatHistoryHandler::new(
+            chat_history_store.clone(),
+        ))
+        .register::<ChatHistoryArchive, _>(assistant::ArchiveChatHistoryHandler::new(
             chat_history_store,
         ))
         .register::<SuggestConflictResolution, _>(assistant::SuggestConflictResolutionHandler::new(
@@ -965,11 +976,10 @@ pub fn build<R: Runtime>(app: AppHandle<R>, data_dir: &Path) -> Bus {
             compare.clone(),
             review_gh,
         ))
-        .register::<ReviewWithAi, _>(review::ReviewWithAiHandler::new(
-            review_completion,
-            compare,
-            review_git,
-        ))
+        .register::<ReviewWithAi, _>(
+            review::ReviewWithAiHandler::new(review_completion, compare, review_git)
+                .with_secrets_policy(secrets_policy),
+        )
         // F-38: archivar y notas de commit
         .register::<ArchiveRef, _>(vc::ArchiveRefHandler::new(f38_archive))
         .register::<VcCommitNote, _>(vc::CommitNoteQueryHandler::new(f38_notes.clone()))
@@ -1062,6 +1072,33 @@ impl Journaling {
             self.refs.clone(),
             self.journal.clone(),
             self.clock.clone(),
+        )
+    }
+}
+
+/// F-05 (#407): registra el borrado de una rama y el borrado en lote siempre a través del
+/// diario de operaciones, para que «Deshacer» pueda restaurar lo borrado.
+trait JournaledBranches {
+    fn register_journaled_branches(
+        self,
+        journaled: &Journaling,
+        branches: Arc<GitBranches>,
+        worktrees: Arc<GitWorktrees>,
+    ) -> Self;
+}
+
+impl JournaledBranches for Bus {
+    fn register_journaled_branches(
+        self,
+        journaled: &Journaling,
+        branches: Arc<GitBranches>,
+        worktrees: Arc<GitWorktrees>,
+    ) -> Self {
+        self.register::<DeleteBranch, _>(
+            journaled.wrap(vc::DeleteBranchHandler::new(branches.clone())),
+        )
+        .register::<DeleteBranches, _>(
+            journaled.wrap(vc::DeleteBranchesHandler::new(branches, worktrees)),
         )
     }
 }
@@ -1231,5 +1268,98 @@ impl<S: DocumentStore<AppSettingsDto> + 'static> Handler<UpdateSettings>
         self.git.set_git_path(settings.git_path);
         self.gh.set_gh_path(settings.gh_path);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use arka_core::shared::InMemoryDocumentStore;
+    use arka_core::version_control::domain::OperationJournal;
+    use arka_infra::git_args;
+
+    #[tokio::test]
+    async fn delete_branches_en_el_bus_real_queda_en_el_diario_para_deshacer() {
+        let tmp = tempfile::tempdir().unwrap();
+        // git no lee `GIT_CONFIG_GLOBAL` con el prefijo `\\?\` que añade Windows.
+        let root = std::fs::canonicalize(tmp.path()).unwrap();
+        let root = match root.to_string_lossy().strip_prefix(r"\\?\") {
+            Some(rest) => std::path::PathBuf::from(rest),
+            None => root,
+        };
+        let repo_dir = root.join("repo");
+        std::fs::create_dir(&repo_dir).unwrap();
+        let repo = repo_dir.to_string_lossy().into_owned();
+        let global = root.join(".gitconfig-global");
+        std::fs::write(&global, "").unwrap();
+        let git = GitRunner::new()
+            .with_env("GIT_CONFIG_GLOBAL", global.to_string_lossy().into_owned())
+            .with_env("GIT_CONFIG_NOSYSTEM", "1")
+            .with_env("GIT_AUTHOR_NAME", "Test")
+            .with_env("GIT_AUTHOR_EMAIL", "t@x.com")
+            .with_env("GIT_COMMITTER_NAME", "Test")
+            .with_env("GIT_COMMITTER_EMAIL", "t@x.com");
+        git.exec(&repo, &git_args!["init", "-q", "-b", "main"])
+            .await
+            .unwrap();
+        git.exec(&repo, &git_args!["config", "user.name", "Test"])
+            .await
+            .unwrap();
+        git.exec(&repo, &git_args!["config", "user.email", "t@x.com"])
+            .await
+            .unwrap();
+        std::fs::write(repo_dir.join("a.txt"), "uno\n").unwrap();
+        git.exec(&repo, &git_args!["add", "--", "a.txt"])
+            .await
+            .unwrap();
+        git.exec(&repo, &git_args!["commit", "-q", "-m", "inicial"])
+            .await
+            .unwrap();
+        git.exec(&repo, &git_args!["branch", "feature/a"])
+            .await
+            .unwrap();
+
+        let branches = Arc::new(GitBranches::new(git.clone()));
+        let worktrees = Arc::new(GitWorktrees::new(git.clone()));
+        let journal = Arc::new(InMemoryDocumentStore::new(OperationJournal::default()));
+        let journaled = Journaling {
+            refs: Arc::new(GitRefs::new(git.clone())),
+            journal: journal.clone(),
+            clock: Arc::new(SystemClock),
+        };
+        let bus = Bus::new()
+            .register_journaled_branches(&journaled, branches.clone(), worktrees.clone())
+            .register::<VcUndoPreview, _>(vc::UndoPreviewHandler::new(
+                journaled.refs.clone(),
+                Arc::new(GitWorkingTree::new(git.clone())),
+                journal,
+            ));
+
+        let out: OperationOutcomeDto = bus
+            .dispatch(
+                DeleteBranches {
+                    repo: repo.clone(),
+                    names: vec!["feature/a".into()],
+                    force: false,
+                },
+                &Ctx::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(out.branch_results[0].status, BranchDeleteStatusDto::Deleted);
+        assert!(
+            git.exec(
+                &repo,
+                &git_args!["rev-parse", "--verify", "refs/heads/feature/a"]
+            )
+            .await
+            .is_err()
+        );
+
+        let plan: UndoPlanDto = bus
+            .dispatch(VcUndoPreview { repo: repo.clone() }, &Ctx::default())
+            .await
+            .unwrap();
+        assert_eq!(plan.action, Some(UndoActionDto::RecreateBranches));
     }
 }

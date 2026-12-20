@@ -3,13 +3,12 @@
 //! Solo ejecuta git (args en array, texto de la nota por stdin) y devuelve la salida cruda; el
 //! dominio la interpreta (`version_control::domain::notes`).
 
-use arka_core::shared::{AppResult, Progress};
+use arka_core::shared::{AppResult, GitRevision, Progress};
 use arka_core::version_control::application::ports::NotesGateway;
 use arka_core::version_control::domain::{NOTES_LOG_FORMAT, NOTES_PUSH_REFSPEC, NOTES_REF};
 use async_trait::async_trait;
 
 use super::runner::{GitOptions, GitRunner, check};
-use super::version_control::safe_ref;
 use crate::git_args;
 
 #[derive(Clone)]
@@ -42,7 +41,11 @@ impl GitNotes {
 #[async_trait]
 impl NotesGateway for GitNotes {
     async fn show(&self, repo: &str, hash: &str) -> AppResult<String> {
-        let hash = safe_ref(hash)?;
+        let hash = GitRevision::parse(
+            hash,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {hash}"),
+        )?;
         if !self.has_notes_ref(repo).await {
             return Ok(String::new());
         }
@@ -50,7 +53,7 @@ impl NotesGateway for GitNotes {
             .git
             .run_raw(
                 Some(repo),
-                &Self::notes_args(&["show", hash]),
+                &Self::notes_args(&["show", hash.value()]),
                 &GitOptions::default(),
             )
             .await;
@@ -62,11 +65,15 @@ impl NotesGateway for GitNotes {
     }
 
     async fn set(&self, repo: &str, hash: &str, text: &str) -> AppResult<()> {
-        let hash = safe_ref(hash)?;
+        let hash = GitRevision::parse(
+            hash,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {hash}"),
+        )?;
         self.git
             .exec_with(
                 Some(repo),
-                &Self::notes_args(&["add", "-f", "-F", "-", hash]),
+                &Self::notes_args(&["add", "-f", "-F", "-", hash.value()]),
                 &GitOptions {
                     input: Some(text.to_string()),
                     ..Default::default()
@@ -77,11 +84,15 @@ impl NotesGateway for GitNotes {
     }
 
     async fn remove(&self, repo: &str, hash: &str) -> AppResult<()> {
-        let hash = safe_ref(hash)?;
+        let hash = GitRevision::parse(
+            hash,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {hash}"),
+        )?;
         self.git
             .exec(
                 repo,
-                &Self::notes_args(&["remove", "--ignore-missing", hash]),
+                &Self::notes_args(&["remove", "--ignore-missing", hash.value()]),
             )
             .await
             .map(|_| ())
@@ -97,7 +108,8 @@ impl NotesGateway for GitNotes {
     async fn log(&self, repo: &str, hashes: &[String]) -> AppResult<String> {
         let mut input = String::new();
         for h in hashes {
-            input.push_str(safe_ref(h)?);
+            let h = GitRevision::parse(h, "vc.invalid-ref", format!("Referencia no válida: {h}"))?;
+            input.push_str(h.value());
             input.push('\n');
         }
         self.git
@@ -119,11 +131,15 @@ impl NotesGateway for GitNotes {
     }
 
     async fn push(&self, repo: &str, remote: &str, progress: Option<Progress>) -> AppResult<()> {
-        let remote = safe_ref(remote)?;
+        let remote = GitRevision::parse(
+            remote,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {remote}"),
+        )?;
         self.git
             .exec_with(
                 Some(repo),
-                &git_args!["push", "--progress", remote, NOTES_PUSH_REFSPEC],
+                &git_args!["push", "--progress", remote.value(), NOTES_PUSH_REFSPEC],
                 &GitOptions::with_progress(progress),
             )
             .await

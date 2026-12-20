@@ -68,11 +68,39 @@ pub fn RepoHooksView(repo: String) -> impl IntoView {
         });
     };
 
+    let has_commit_msg = move || {
+        hooks.data.with(|h| {
+            h.as_ref()
+                .is_some_and(|h| h.hooks.iter().any(|x| x.name == "commit-msg"))
+        })
+    };
+    let install = move || {
+        view! {
+                        <button
+                            class="btn primary hooks-install"
+                            disabled=has_commit_msg
+                            title=move || if has_commit_msg() { t("hooks.install_exists") } else { t("hooks.install_hint") }
+                            on:click=move |_| action.set(Some(HookAction::Install))
+                        >
+                            <Icon name="plus" />
+                            {move || format!(" {}", t("hooks.install"))}
+                        </button>
+        }
+    };
+
     let rows = move || {
         hooks.data.with(|h: &Option<HooksDto>| match h {
             None => view! { <Empty title=move || t("hooks.loading") /> }.into_any(),
             Some(h) if h.hooks.is_empty() => view! {
-                <div class="muted hooks-empty">{move || t("hooks.empty")}</div>
+                <li class="hooks-empty">
+                    <div class="hooks-preview" aria-hidden="true">
+                        <Icon name="terminal" /><Icon name="webhook" /><Icon name="commit" />
+                    </div>
+                    <h3>{move || t("hooks.empty")}</h3>
+                    <p>{move || t("hooks.example_description")}</p>
+                    <code class="hooks-example"><Icon name="check" />{move || t("hooks.example_message")}</code>
+                    {install()}
+                </li>
             }
             .into_any(),
             Some(h) => h
@@ -186,8 +214,14 @@ pub fn RepoHooksView(repo: String) -> impl IntoView {
                 let old_git = !h.git_hook_run;
                 view! {
                     <div class="hooks-meta">
+                        <Icon name="folder" />
                         <span class="muted">{move || t("hooks.dir")}</span>
-                        <code class="hooks-dir">{h.dir.clone()}</code>
+                        <code class="hooks-dir" title=h.dir.clone()>{h.dir.clone()}</code>
+                        <button class="icon-btn hooks-copy" title=move || t("hooks.copy_path")
+                            aria-label=move || t("hooks.copy_path") on:click=move |_| {
+                                copy_to_clipboard(&h.dir);
+                                store.success(t("hooks.path_copied"), None);
+                            }><Icon name="copy" /></button>
                         {h.hooks_path
                             .clone()
                             .map(|p| view! { <span class="badge" title=move || t("hooks.hooks_path_hint")>{format!("core.hooksPath = {p}")}</span> })}
@@ -199,13 +233,6 @@ pub fn RepoHooksView(repo: String) -> impl IntoView {
                     {old_git.then(|| view! { <Callout kind="info">{move || t("hooks.no_git_hook_run")}</Callout> })}
                 }
             })
-        })
-    };
-
-    let has_commit_msg = move || {
-        hooks.data.with(|h| {
-            h.as_ref()
-                .is_some_and(|h| h.hooks.iter().any(|x| x.name == "commit-msg"))
         })
     };
 
@@ -285,15 +312,9 @@ pub fn RepoHooksView(repo: String) -> impl IntoView {
                         <Icon name="refresh" />
                         {move || t("common.refresh")}
                     </button>
-                    <button
-                        class="btn primary hooks-install"
-                        disabled=has_commit_msg
-                        title=move || if has_commit_msg() { t("hooks.install_exists") } else { t("hooks.install_hint") }
-                        on:click=move |_| action.set(Some(HookAction::Install))
-                    >
-                        <Icon name="plus" />
-                        {move || format!(" {}", t("hooks.install"))}
-                    </button>
+                    <Show when=move || hooks.data.with(|data| data.as_ref().is_some_and(|h| !h.hooks.is_empty()))>
+                        {install()}
+                    </Show>
                 </ViewHeader>
                 {move || hooks.error.get().map(|e| view! { <Callout kind="danger">{e.message}</Callout> })}
                 {header}

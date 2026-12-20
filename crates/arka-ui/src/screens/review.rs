@@ -12,9 +12,12 @@ use arka_contract::{
 };
 use leptos::prelude::*;
 
-use crate::compare::{default_base, default_compared, ref_suggestions};
+use super::commit_picker::{Choice, CommitPicker, record};
+use crate::compare::ref_suggestions;
 use crate::components::improvements_panel::ImprovementsDialog;
 use crate::components::model_switcher::ModelSwitcher;
+use crate::components::syntax_code::tokens_view;
+use crate::components::syntax_theme::SyntaxThemeSelect;
 use crate::components::ui::{Callout, CommandPreview, ConfirmDanger, Empty, ViewHeader, Wizard};
 use crate::diff::{DiffKind, parse_unified_diff};
 use crate::i18n::{t, tf, ts};
@@ -25,6 +28,9 @@ use crate::review::{
     progress_percent, suggestion_body, target_label,
 };
 use crate::store::Store;
+use crate::syntax::{
+    Language, MAX_HIGHLIGHT_LINES, Token, detect_language, highlight_allowed, highlight_diff,
+};
 use crate::util::{relative_time, spawn, use_async};
 
 /// Comentario que se está escribiendo o editando en una línea del diff.
@@ -299,6 +305,8 @@ pub fn ReviewView(
     let path = StoredValue::new(repo);
     let tab = StoredValue::new(request_repo);
     let target = RwSignal::new(None::<ReviewTargetDto>);
+    let commit = RwSignal::new(None::<Choice>);
+    let marking = RwSignal::new(0u32);
     let review = RwSignal::new(None::<ReviewDto>);
     let error = RwSignal::new(None::<String>);
     let loading = RwSignal::new(false);
@@ -343,6 +351,9 @@ pub fn ReviewView(
                         .flatten()
                         .filter(|p| dto.files.iter().any(|f| &f.path == p));
                     selected.try_set(keep.or_else(|| dto.files.first().map(|f| f.path.clone())));
+                    if let Some(c) = commit.try_get_untracked().flatten() {
+                        record(&repo, &c, dto.total > 0 && dto.total == dto.reviewed);
+                    }
                     review.try_set(Some(dto));
                 }
                 Err(e) => {
@@ -356,7 +367,11 @@ pub fn ReviewView(
                 published_error.try_set(None);
                 return;
             }
-            match call(ReviewPrComments { repo, target: tgt }).await {
+            let comments = call(ReviewPrComments { repo, target: tgt }).await;
+            if seq.try_with_value(|n| *n) != Some(id) {
+                return;
+            }
+            match comments {
                 Ok(list) => {
                     published.try_set(list);
                     published_error.try_set(None);
@@ -370,6 +385,10 @@ pub fn ReviewView(
     });
 
     let open_target = Callback::new(move |tgt: ReviewTargetDto| {
+        review.set(None);
+        published.set(Vec::new());
+        published_error.set(None);
+        filter.set(ReviewFilter::All);
         base_input.set(tgt.base.clone());
         head_input.set(tgt.head.clone());
         suggestions.set(Vec::new());
@@ -380,7 +399,7 @@ pub fn ReviewView(
         load.run(());
     });
 
-    // Petición de la pestaña GitHub o de la barra lateral; si no hay, la rama actual frente a main.
+    // Mantener las entradas explícitas desde GitHub y la barra lateral.
     let branches = use_async(move || {
         call(VcBranches {
             repo: path.get_value(),
@@ -392,21 +411,28 @@ pub fn ReviewView(
     Effect::new(move |_| {
         if let Some(pending) = request.get() {
             request.set(None);
+            commit.set(None);
             open_target.run(pending);
-            return;
-        }
-        if target.with_untracked(Option::is_some) {
-            return;
-        }
-        let Some(data) = branches.data.get() else {
-            return;
-        };
-        if let Some(base) = default_base(&data)
-            && let Some(head) = default_compared(&data, &base)
-        {
-            open_target.run(branch_target(&base, &head));
         }
     });
+    let choose = Callback::new(move |c: Choice| {
+        let Some(parent) = &c.parent else {
+            return;
+        };
+        let tgt = branch_target(parent, &c.hash);
+        commit.set(Some(c));
+        open_target.run(tgt);
+    });
+    let back = move |_: web_sys::MouseEvent| {
+        seq.update_value(|n| *n += 1);
+        target.set(None);
+        review.set(None);
+        error.set(None);
+        selected.set(None);
+        loading.set(false);
+        commit.set(None);
+        composer.set(None);
+    };
 
     let hashes = Memo::new(move |_| {
         review.with(|r| {
@@ -451,6 +477,8 @@ pub fn ReviewView(
                 r.reviewed = apply_mark(&mut r.files, &file, reviewed);
             }
         });
+        marking.update(|n| *n += 1);
+        let id = seq.get_value();
         spawn(async move {
             let r = call(MarkReviewFile {
                 repo: path.get_value(),
@@ -460,9 +488,22 @@ pub fn ReviewView(
                 reviewed,
             })
             .await;
+            marking.try_update(|n| *n -= 1);
+            if seq.try_get_value() != Some(id) {
+                return;
+            }
             if let Err(e) = r {
                 store.report(&e, &t("review.mark_failed"));
                 load.try_run(());
+            } else if marking.try_get_untracked() == Some(0)
+                && let Some(c) = commit.try_get_untracked().flatten()
+                && let Some(repo) = path.try_get_value()
+                && let Some(done) = review.try_with_untracked(|r| {
+                    r.as_ref()
+                        .is_some_and(|d| d.total > 0 && d.total == d.reviewed)
+                })
+            {
+                record(&repo, &c, done);
             }
         });
     };
@@ -576,6 +617,16 @@ pub fn ReviewView(
 
     let header = move || {
         let tgt = target.get()?;
+        if let Some(c) = commit.get() {
+            return Some(
+                view! {<div class="review-target">
+                    <Icon name="commit" /><code>{c.hash.chars().take(7).collect::<String>()}</code>
+                    <span class="ellipsis" title=c.summary.clone()>{c.summary.clone()}</span>
+                    {c.pr.map(|n|view!{<span class="badge">{format!("PR #{n}")}</span>})}
+                </div>}
+                .into_any(),
+            );
+        }
         Some(match tgt.pr {
             Some(n) => view! {
                 <div class="review-target">
@@ -723,12 +774,44 @@ pub fn ReviewView(
         if !lines.iter().any(|l| l.kind != DiffKind::Meta) {
             return view! { <Empty title=move || t("diff_view.no_text") /> }.into_any();
         }
+        let lang = detect_language(&file);
+        let highlight = lang != Language::PlainText && highlight_allowed(lines.len());
+        let all_tokens = highlight.then(|| highlight_diff(lang, &lines));
+        let limit_note =
+            (lang != Language::PlainText && lines.len() > MAX_HIGHLIGHT_LINES).then(|| {
+                view! {
+                    <span class="syntax-limit-note" role="status">
+                        {tf(
+                            "syntax.limit_notice",
+                            &[
+                                ("n", lines.len().to_string()),
+                                ("max", MAX_HIGHLIGHT_LINES.to_string()),
+                            ],
+                        )}
+                    </span>
+                }
+            });
         let comments = all_comments.get();
         let editing = composer.get();
         let rows = lines
             .into_iter()
-            .filter(|l| l.kind != DiffKind::Meta)
-            .map(|l| {
+            .enumerate()
+            .filter(|(_, l)| l.kind != DiffKind::Meta)
+            .map(|(idx, l)| {
+                let tokens: Option<&[Token]> = all_tokens
+                    .as_ref()
+                    .and_then(|all| all.get(idx))
+                    .map(Vec::as_slice);
+                let content = match tokens {
+                    Some(tokens) if l.kind != DiffKind::Hunk => view! {
+                        <span>
+                            <span class="diff-prefix">{l.kind.prefix()}</span>
+                            {tokens_view(tokens)}
+                        </span>
+                    }
+                    .into_any(),
+                    _ => format!("{}{}", l.kind.prefix(), l.text).into_any(),
+                };
                 let anchor = line_anchor(&l);
                 let thread: Vec<ReviewCommentDto> = anchor
                     .map(|a| comments_at(&comments, &file, a).into_iter().cloned().collect())
@@ -765,7 +848,7 @@ pub fn ReviewView(
                         <span class="review-gutter">{button}</span>
                         <span class="no">{l.old_no.map(|n| n.to_string()).unwrap_or_default()}</span>
                         <span class="no">{l.new_no.map(|n| n.to_string()).unwrap_or_default()}</span>
-                        <span>{format!("{}{}", l.kind.prefix(), l.text)}</span>
+                        <span>{content}</span>
                     </div>
                     {has_thread.then(|| view! {
                         <div class="review-thread">
@@ -797,6 +880,7 @@ pub fn ReviewView(
             <div class="diff review-diff-lines" role="group" aria-label=move || t("diff_view.differences")>
                 {rows}
             </div>
+            {limit_note}
         }
             .into_any()
     };
@@ -916,6 +1000,11 @@ pub fn ReviewView(
                 class="review-head"
             >
                 {header}
+                <Show when=move ||target.with(Option::is_some)>
+                    <button class="btn review-back" disabled=move || { marking.get() > 0 || ai_busy.get() } on:click=back>
+                        <Icon name="commit" />{move ||t("visual.choose")}
+                    </button>
+                </Show>
             </ViewHeader>
 
             {move || error.get().map(|message| view! { <Callout kind="danger">{message}</Callout> })}
@@ -926,7 +1015,7 @@ pub fn ReviewView(
             }}
             {move || {
                 (!loading.get() && review.with(Option::is_none) && error.with(Option::is_none) && target.with(Option::is_none))
-                    .then(|| view! { <Empty title=move || t("review.empty") icon="eye" /> })
+                    .then(|| view! { <CommitPicker repo=path.get_value() reviewing=true choose=choose /> })
             }}
 
             <Show when=move || review.with(Option::is_some)>
@@ -1005,6 +1094,8 @@ pub fn ReviewView(
                     <section class="review-diff" aria-label=move || t("review.diff")>
                         <div class="review-diff-head">
                             <span class="mono grow ellipsis">{move || selected.get().unwrap_or_default()}</span>
+                            <span class="muted">{move || t("syntax.theme_quick")}</span>
+                            <SyntaxThemeSelect compact=true />
                             <Show when=move || selected.with(Option::is_some)>
                                 <button
                                     class="btn ai sm review-ai-file"

@@ -4,8 +4,46 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-20
+
 ### Añadido
 
+- **Rediseño de herramientas, ajustes y panel de commit** (#432): comparar permite elegir referencias y muestra los
+  commits exclusivos de cada lado; Revisión incorpora un selector de commits e historial local agrupado por PR; Notas
+  permite seleccionar commits. Nuevo **modo cristal** con opacidad regulable, efectos de escritura configurables en el
+  asistente y recuerdo de la última carpeta de clonado.
+- **Asistente conversacional con panel de hallazgos y «Explicar con IA» integrado** (F-12, F-12.3, F-12.7,
+  F-12.10, #392): «Explicar con IA» abre el asistente, adjunta el commit y envía sola una petición legible; el chat
+  admite preguntas de seguimiento. El prompt pide hallazgos estructurados validados (bugs, posibles fallos, puntos
+  fuertes y sugerencias) que se pintan en una columna derecha con icono, color y contador, ocultando categorías
+  vacías y sin enseñar JSON crudo; se puede cerrar, expandir, redimensionar (ancho recordado) y se pliega en
+  paneles estrechos. El Markdown admite tablas, separadores `---` y `<br>`. El compositor es una caja redondeada
+  con adjuntar, selector de proveedor/modelo con capacidades (visión), contexto con antigüedad, anillo de uso,
+  enviar/parar y ayuda de `@`/`/`. Cada respuesta tiene copiar, rebobinar, rehacer, modelo, tokens estimados y
+  coste orientativo. La ventana aparte añade una columna izquierda de conversaciones agrupadas por fecha, con
+  renombrar, archivar y borrar con confirmación, archivadas con contador y pantalla completa; nuevos commands
+  `assistant.historyRename` y `assistant.historyArchive`.
+- **Resaltado de sintaxis con temas** (F-33.9, #394): tokenizador propio en Rust puro (ADR-0016) con detección por
+  extensión y nombre de archivo para 20 lenguajes (Rust, TS/JS, Python, Go, Java, Kotlin, C#, C/C++, PHP, Swift, SQL,
+  Shell, HTML, CSS, JSON, YAML, TOML, Markdown y Dockerfile) y palabras clave, tipos, funciones, métodos, variables,
+  parámetros, propiedades, constantes, cadenas, números, comentarios, operadores, anotaciones y macros. Temas GitHub
+  claro, GitHub oscuro, Monokai y One Dark como tokens CSS con contraste AA, «Seguir el tema de la app» por defecto,
+  selector con vista previa en Ajustes y acceso rápido en el visor de diff y en Revisión, elección persistida. Se
+  aplica a Revisión, diffs de commit/cambios sin commit/comparar/reflog/historial de archivo, conflictos y bloques de
+  código Markdown; los diffs de más de 1500 líneas caen a texto plano con aviso y el código nunca se interpreta como
+  HTML.
+- **Historial de archivo en el área central** (F-11, #372): línea de vida con un punto por commit (los muy próximos se
+  agrupan con contador), eje temporal proporcional de meses y años, lista paginada con renombrados «Renombrado
+  desde…» y diff del commit seleccionado con `DiffView` (unificado/dividido y binarios). La selección se sincroniza
+  entre lista, línea de vida y teclado (`←`/`→`, `[`/`]`, `Inicio`/`Fin`, `Esc`), que anuncia el commit en un
+  `listbox`. Se abre desde el visor de archivo, el diff de Cambios, el menú contextual del árbol, la paleta
+  («Historial de …») y el panel lateral F-11.
+- **Ramas: selección múltiple y borrado en lote** (F-05, #407): casillas o Ctrl/Cmd+clic y Mayús+clic en la
+  barra lateral, selección de una carpeta completa, menú contextual «Eliminar todas las ramas de la carpeta» y
+  wizard con resumen (rama actual y ramas en worktrees omitidas con aviso, no fusionadas y commits sin subir) y
+  opción explícita de forzado; el resumen muestra el tip de cada rama y el resultado se informa por rama sin
+  abortar las demás. El borrado en lote queda registrado y «Deshacer» intenta recrear todas las ramas borradas en
+  su hash anterior, informando por rama si alguna falla.
 - **Herramientas → Engram** (F-44.1): explora la memoria de los agentes de IA del proyecto (búsqueda, «Este proyecto /
   Todos los proyectos» y detalle con Qué / Por qué / Dónde / Aprendido). Si Engram está parado, se puede iniciar.
 - **Memoria de Engram en el MCP de Arka** (F-44.2): con Engram instalado, el MCP expone sus herramientas `mem_*` y pide
@@ -44,6 +82,8 @@ Auditoría de arquitectura y bugs de 2026-12-17 (`docs/audits/2026-12-17-auditor
   - Los fallos de «Quitar de recientes» y de la revisión automática de commits ahora se muestran (#415).
 - Un reset avisa (`reset.head-moved`) si HEAD cambió desde la vista previa (#414).
 - Resolver todos los conflictos con IA se detiene al cancelar (#414).
+- La vista Engram ya no envía la ruta del repositorio a un Engram remoto (`ENGRAM_HTTP_URL`): usa el nombre de la
+  carpeta como proyecto (F-44.1).
 
 ### Seguridad
 
@@ -64,6 +104,10 @@ Auditoría de arquitectura y bugs de 2026-12-17 (`docs/audits/2026-12-17-auditor
 
 ### Cambiado
 
+- **Resumen de cambios del commit al estilo GitHub** (#428, F-02.3): líneas añadidas en verde y negrita,
+  eliminadas en rojo y negrita y barra decorativa de 5 cuadros verdes, rojos y grises según su proporción;
+  el recuento de archivos del panel usa i18n. Las filas del árbol no cambian.
+- **La pestaña «Dependencias» se oculta** si el repositorio no tiene submódulos ni usa Git LFS (S13).
 - **Rendimiento** (#416):
   - El Historial ya no se recarga entero tras cada operación.
   - Los diffs enormes se cortan en 3000 filas, con un botón «Mostrar todo».

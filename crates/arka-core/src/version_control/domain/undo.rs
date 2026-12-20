@@ -41,8 +41,18 @@ impl JournalOperation {
     }
 }
 
+/// F-05 (#407): hash de una rama seguida en un borrado en lote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BranchTip {
+    pub name: String,
+    /// Hash de la rama; `None` si no existe en ese instante.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hash: Option<String>,
+}
+
 /// Estado de las referencias en un instante: rama actual, HEAD y, opcionalmente, una rama
-/// concreta afectada por la operación (destino del merge, rama borrada…).
+/// concreta afectada por la operación (destino del merge, rama borrada…) o varias (lote).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RefSnapshot {
@@ -55,6 +65,9 @@ pub struct RefSnapshot {
     /// Hash de la rama seguida; `None` si no existe.
     #[serde(default)]
     pub tracked: Option<String>,
+    /// F-05 (#407): ramas afectadas por un borrado en lote (nombre y hash antes/después).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tracked_branches: Vec<BranchTip>,
 }
 
 /// Una operación del diario.
@@ -83,17 +96,23 @@ impl JournalEntry {
     }
 
     pub fn to_dto(&self) -> JournalEntryDto {
-        let (branch, before, after) = match &self.tracked_branch {
-            Some(b) => (
-                Some(b.clone()),
-                self.before.tracked.clone(),
-                self.after.tracked.clone(),
-            ),
-            None => (
-                self.after.branch.clone().or(self.before.branch.clone()),
-                self.before.head.clone(),
-                self.after.head.clone(),
-            ),
+        let batch =
+            !self.before.tracked_branches.is_empty() || !self.after.tracked_branches.is_empty();
+        let (branch, before, after) = if batch {
+            (None, None, None)
+        } else {
+            match &self.tracked_branch {
+                Some(b) => (
+                    Some(b.clone()),
+                    self.before.tracked.clone(),
+                    self.after.tracked.clone(),
+                ),
+                None => (
+                    self.after.branch.clone().or(self.before.branch.clone()),
+                    self.before.head.clone(),
+                    self.after.head.clone(),
+                ),
+            }
         };
         JournalEntryDto {
             id: self.id,
@@ -164,6 +183,7 @@ pub enum UndoAction {
     ResetKeep { to: String },
     Checkout { reference: String },
     RecreateBranch { name: String, at: String },
+    RecreateBranches { branches: Vec<(String, String)> },
     MoveBranch { name: String, to: String },
 }
 
@@ -178,15 +198,19 @@ impl UndoAction {
             Self::ResetKeep { .. } => UndoActionDto::ResetKeep,
             Self::Checkout { .. } => UndoActionDto::Checkout,
             Self::RecreateBranch { .. } => UndoActionDto::RecreateBranch,
+            Self::RecreateBranches { .. } => UndoActionDto::RecreateBranches,
             Self::MoveBranch { .. } => UndoActionDto::MoveBranch,
         }
     }
 
-    pub fn target(&self) -> &str {
+    pub fn target(&self) -> Option<&str> {
         match self {
-            Self::ResetSoft { to } | Self::ResetKeep { to } | Self::MoveBranch { to, .. } => to,
-            Self::Checkout { reference } => reference,
-            Self::RecreateBranch { at, .. } => at,
+            Self::ResetSoft { to } | Self::ResetKeep { to } | Self::MoveBranch { to, .. } => {
+                Some(to)
+            }
+            Self::Checkout { reference } => Some(reference),
+            Self::RecreateBranch { at, .. } => Some(at),
+            Self::RecreateBranches { .. } => None,
         }
     }
 
@@ -204,6 +228,11 @@ impl UndoAction {
             Self::ResetKeep { to } => format!("git reset --keep {}", short(to)),
             Self::Checkout { reference } => format!("git checkout {reference}"),
             Self::RecreateBranch { name, at } => format!("git branch {name} {}", short(at)),
+            Self::RecreateBranches { branches } => branches
+                .iter()
+                .map(|(name, at)| format!("git branch {name} {}", short(at)))
+                .collect::<Vec<_>>()
+                .join("\n"),
             Self::MoveBranch { name, to } => format!("git branch -f {name} {}", short(to)),
         }
     }
@@ -238,7 +267,11 @@ impl UndoPlan {
         UndoPlanDto {
             entry: entry.map(JournalEntry::to_dto),
             action: self.action.as_ref().map(UndoAction::to_dto),
-            target: self.action.as_ref().map(|a| a.target().to_string()),
+            target: self
+                .action
+                .as_ref()
+                .and_then(|a| a.target())
+                .map(str::to_string),
             branch: self
                 .action
                 .as_ref()
@@ -295,6 +328,41 @@ pub fn plan_undo(entry: Option<&JournalEntry>, current: &RefSnapshot, work: Work
             }
         }
         JournalOperation::DeleteBranch => {
+            let batch = !entry.before.tracked_branches.is_empty()
+                || !entry.after.tracked_branches.is_empty();
+            if batch {
+                let mut branches = Vec::new();
+                for before in &entry.before.tracked_branches {
+                    let Some(at) = before.hash.as_deref() else {
+                        continue;
+                    };
+                    let after = entry
+                        .after
+                        .tracked_branches
+                        .iter()
+                        .find(|b| b.name == before.name)
+                        .and_then(|b| b.hash.as_deref());
+                    if after.is_some() {
+                        continue;
+                    }
+                    if let Some(existing) = current
+                        .tracked_branches
+                        .iter()
+                        .find(|c| c.name == before.name)
+                        && existing.hash.is_some()
+                    {
+                        if existing.hash.as_deref() == Some(at) {
+                            continue;
+                        }
+                        return UndoPlan::blocked(UndoBlockDto::BranchExists);
+                    }
+                    branches.push((before.name.clone(), at.to_string()));
+                }
+                if branches.is_empty() {
+                    return UndoPlan::blocked(UndoBlockDto::NothingToUndo);
+                }
+                return UndoPlan::act(UndoAction::RecreateBranches { branches }, Vec::new());
+            }
             let (Some(name), Some(at)) =
                 (entry.tracked_branch.clone(), entry.before.tracked.clone())
             else {
@@ -358,6 +426,7 @@ mod tests {
             branch: branch.map(Into::into),
             head: head.map(Into::into),
             tracked: tracked.map(Into::into),
+            tracked_branches: Vec::new(),
         }
     }
 
@@ -568,6 +637,85 @@ mod tests {
     }
 
     #[test]
+    fn f_05_un_borrado_en_lote_recrea_solo_las_ramas_que_borro() {
+        let before = RefSnapshot {
+            branch: Some("main".into()),
+            head: Some("aaa".into()),
+            tracked: None,
+            tracked_branches: vec![
+                BranchTip {
+                    name: "feature/a".into(),
+                    hash: Some("a11".into()),
+                },
+                BranchTip {
+                    name: "feature/b".into(),
+                    hash: Some("b22".into()),
+                },
+                BranchTip {
+                    name: "feature/c".into(),
+                    hash: None,
+                },
+            ],
+        };
+        let after = RefSnapshot {
+            branch: Some("main".into()),
+            head: Some("aaa".into()),
+            tracked: None,
+            tracked_branches: vec![
+                BranchTip {
+                    name: "feature/a".into(),
+                    hash: None,
+                },
+                BranchTip {
+                    name: "feature/b".into(),
+                    hash: Some("b22".into()),
+                },
+                BranchTip {
+                    name: "feature/c".into(),
+                    hash: None,
+                },
+            ],
+        };
+        let e = entry(JournalOperation::DeleteBranch, before, after);
+        let current = RefSnapshot {
+            branch: Some("main".into()),
+            head: Some("aaa".into()),
+            tracked: None,
+            tracked_branches: vec![
+                BranchTip {
+                    name: "feature/a".into(),
+                    hash: None,
+                },
+                BranchTip {
+                    name: "feature/b".into(),
+                    hash: Some("b22".into()),
+                },
+            ],
+        };
+        let plan = plan_undo(Some(&e), &current, CLEAN);
+        assert_eq!(
+            plan.action,
+            Some(UndoAction::RecreateBranches {
+                branches: vec![("feature/a".into(), "a11".into())]
+            })
+        );
+        assert_eq!(plan.action.unwrap().command(), "git branch feature/a a11");
+        assert_eq!(e.to_dto().before, None);
+
+        let existing = RefSnapshot {
+            tracked_branches: vec![BranchTip {
+                name: "feature/a".into(),
+                hash: Some("eee".into()),
+            }],
+            ..current
+        };
+        assert_eq!(
+            plan_undo(Some(&e), &existing, CLEAN).blocked,
+            Some(UndoBlockDto::BranchExists)
+        );
+    }
+
+    #[test]
     fn f_25_un_merge_sobre_otra_rama_vuelve_el_destino_y_avisa_del_cambio_de_rama() {
         let mut e = entry(
             JournalOperation::Merge,
@@ -603,6 +751,19 @@ mod tests {
         assert_eq!(
             plan_undo(Some(&e), &moved, CLEAN).blocked,
             Some(UndoBlockDto::HeadMoved)
+        );
+    }
+
+    #[test]
+    fn f_05_ref_snapshot_legacy_sin_tracked_branches_se_lee_y_no_se_reescribe() {
+        let legacy = r#"{"branch":"main","head":"aaa","tracked":"fff"}"#;
+        let snap: RefSnapshot = serde_json::from_str(legacy).expect("legacy");
+        assert!(snap.tracked_branches.is_empty());
+        let again = serde_json::to_string(&snap).expect("serialize");
+        assert!(!again.contains("trackedBranches"), "{again}");
+        assert_eq!(
+            serde_json::from_str::<RefSnapshot>(&again).expect("roundtrip"),
+            snap
         );
     }
 

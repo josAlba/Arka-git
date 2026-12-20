@@ -1,6 +1,6 @@
 //! F-33.1: qué se revisa (una PR o una rama frente a su base) y su clave estable de persistencia.
 
-use crate::shared::{GitRevision, RepoRelativePath};
+use crate::shared::GitRevision;
 use arka_contract::ReviewTargetDto;
 
 use crate::shared::{AppResult, fail};
@@ -13,24 +13,24 @@ pub struct ReviewTarget {
     pub pr: Option<u32>,
 }
 
-/// Ref escrita por el usuario: no vacía, sin espacios, sin aspecto de opción ni de rango.
-fn safe_ref(raw: &str) -> AppResult<String> {
-    GitRevision::parse(
-        raw,
-        "review.invalid-ref",
-        format!("Referencia no válida: {raw}"),
-    )
-    .map(GitRevision::into_inner)
-}
-
 impl ReviewTarget {
     pub fn parse(dto: &ReviewTargetDto) -> AppResult<Self> {
         if dto.pr == Some(0) {
             return fail("review.invalid-pr", "Número de PR no válido");
         }
         Ok(Self {
-            base: safe_ref(&dto.base)?,
-            head: safe_ref(&dto.head)?,
+            base: GitRevision::parse(
+                &dto.base,
+                "review.invalid-ref",
+                format!("Referencia no válida: {}", dto.base),
+            )?
+            .into_inner(),
+            head: GitRevision::parse(
+                &dto.head,
+                "review.invalid-ref",
+                format!("Referencia no válida: {}", dto.head),
+            )?
+            .into_inner(),
             pr: dto.pr,
         })
     }
@@ -50,16 +50,6 @@ impl ReviewTarget {
             pr: self.pr,
         }
     }
-}
-
-/// Ruta relativa de un archivo del diff: no vacía, sin `..`, absoluta ni con aspecto de opción.
-pub fn safe_path(raw: &str) -> AppResult<String> {
-    RepoRelativePath::parse(
-        raw.trim(),
-        "review.invalid-path",
-        format!("Ruta no válida: {raw}"),
-    )
-    .map(RepoRelativePath::into_inner)
 }
 
 #[cfg(test)]
@@ -102,10 +92,19 @@ mod tests {
 
     #[test]
     fn f_33_3_rutas_seguras() {
-        assert_eq!(safe_path(" src/a.rs ").unwrap(), "src/a.rs");
+        use crate::shared::RepoRelativePath;
+        let path = |raw: &str| {
+            RepoRelativePath::parse(
+                raw.trim(),
+                "review.invalid-path",
+                format!("Ruta no válida: {raw}"),
+            )
+            .map(RepoRelativePath::into_inner)
+        };
+        assert_eq!(path(" src/a.rs ").unwrap(), "src/a.rs");
         for bad in ["", "-p", "/etc/passwd", "../x", "a/../../x"] {
             assert_eq!(
-                safe_path(bad).unwrap_err().code,
+                path(bad).unwrap_err().code,
                 "review.invalid-path",
                 "{bad:?}"
             );

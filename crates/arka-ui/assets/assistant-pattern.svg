@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="428" height="308" viewBox="0 0 428 308" fill="none" stroke="#fff" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Git · ramas, commit, fusión y revisión -->
+  <g transform="translate(36 36) rotate(-17)">
+    <circle cx="-10" cy="-12" r="4"/><circle cx="-10" cy="14" r="4"/><circle cx="11" cy="-9" r="4"/>
+    <path d="M-10-8v18m0-4C-9-5 11 8 11-5"/>
+  </g>
+  <g transform="translate(174 30) rotate(12)">
+    <circle r="7"/><path d="M-19 0h12M7 0h12"/>
+  </g>
+  <g transform="translate(335 119) rotate(14)">
+    <circle cx="-10" cy="11" r="4"/><circle cx="11" cy="-12" r="4"/><circle cx="-10" cy="-12" r="4"/>
+    <path d="M-10 7V-8m21 0V6q0 5-6 5H-1m4-4-4 4 4 4"/>
+  </g>
+  <g transform="translate(106 190) rotate(14)">
+    <path d="m-20 1 4-14a4 4 0 0 1 4-3h14l16 16a3 3 0 0 1 0 5L6 17a3 3 0 0 1-5 0Z"/><circle cx="-8" cy="-7" r="2.5"/>
+  </g>
+  <!-- Terminal, código y documentos -->
+  <g transform="translate(249 51) rotate(-10)">
+    <rect x="-20" y="-15" width="40" height="30" rx="5"/><path d="M-20-7h40m-33 5 5 5-5 5m10 0h8M-14-11h.1m4 0h.1"/>
+  </g>
+  <path d="m87 105-9 10 12 7m10-21-5 23m12-21 11 7-8 10M301 260l-9-5 7-8m9-2-2 17m7-16 8 6-7 7"/>
+  <g transform="translate(378 34) rotate(18)">
+    <path d="M-6-14q-7 0-7 6v4q0 4-5 4 5 0 5 4v4q0 6 7 6M6-14q7 0 7 6v4q0 4 5 4-5 0-5 4v4q0 6-7 6"/>
+  </g>
+  <g transform="translate(190 139) rotate(-10)">
+    <path d="M-12-17H4l10 10v22q0 3-3 3h-23q-3 0-3-3v-29q0-3 3-3ZM4-17v10h10M-9-5h7m-7 7H8m-17 6H2"/>
+  </g>
+  <g transform="translate(395 202) rotate(-13)">
+    <path d="M-21-10q0-3 4-3h10l6 6h17q4 0 4 4v14q0 3-4 3h-33q-4 0-4-3Z M-20-4h39"/>
+  </g>
+  <g transform="translate(238 233) rotate(8)">
+    <rect x="-10" y="-8" width="20" height="19" rx="8"/><path d="M-6-8q0-10 12 0m-9-5-3-4m9 4 3-4M0-2v13M-10-4l-5-3m5 9h-6m7 5-5 5M10-4l5-3m-5 9h6m-7 5 5 5"/>
+  </g>
+  <g transform="translate(39 261) rotate(12)">
+    <rect x="-18" y="-11" width="36" height="25" rx="7"/><path d="M0-11v-6m-22 14v8m44-8v8M-8-1v4M8-1v4M-4 8h8"/><circle cy="-20" r="2.5"/>
+  </g>
+  <g transform="translate(351 283) rotate(-14)">
+    <path d="M-13 9q-5-4-5-11c0-18 36-19 36 0q0 15-23 13l-11 5Z M-8-2h.1M0-2h.1M8-2h.1"/>
+  </g>
+  <g transform="translate(162 265) rotate(-12)">
+    <path d="m-5-13-5 26M6-13 1 13M-14-5h27m-29 10h27"/>
+  </g>
+  <path d="M260 146c-4-17 12-29 24-19 10 9 2 17-3 10s6-14 17-11M30 166l3 9 9 3-9 3-3 9-3-9-9-3 9-3ZM344 191l2 6 6 2-6 2-2 6-2-6-6-2 6-2ZM115 24l2 7 7 2-7 2-2 7-2-7-7-2 7-2ZM391 94h11m-5-5v11m-232 94h10m-5-5v10M75 279q10-15 17-6t16-4M294 55l-5 12m15-10-5 12M130 75q8-11 14-3t13-2"/>
+  <path stroke-width="3.2" d="M71 59h.1M17 107h.1M55 140h.1M136 139h.1M212 91h.1M276 187h.1M206 281h.1M139 227h.1M60 210h.1M323 33h.1M365 154h.1M402 265h.1M308 171h.1M230 174h.1M265 291h.1"/>
+</svg>

@@ -218,7 +218,7 @@ pub(crate) fn SshKeysSection() -> impl IntoView {
     view! {
         <div class="col ssh-keys" style="gap: 18px">
             <ViewHeader
-                title=move || t("settings.ssh_keys_section")
+                icon="key" title=move || t("settings.ssh_keys_section")
                 description=Signal::derive(move || Some(t("ssh_keys.intro")))
             >
                 <button

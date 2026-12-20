@@ -6,35 +6,37 @@ use arka_contract::{
     AgentModeDto, AgentProgressDto, AgentRun, AgentRunDto, AgentStepDto, AgentStepStatusDto,
     AiModelDto, AiProviderInfoDto, AiProviderKind, AiSettings, AiSettingsDto, Chat,
     ChatAttachmentDto, ChatAttachmentKind, ChatAttachmentPreviewDto, ChatContextPreview,
-    ChatConversationDto, ChatConversationSummaryDto, ChatHistoryDelete, ChatHistoryGet,
-    ChatHistoryList, ChatHistorySave, ChatIntentDto, ChatPreviewDto, ChatPrompts, ChatPromptsDto,
-    ChatReplyDto, ChatRole, CommitSuggestionDto, ConfidenceDto, ConfigureProvider,
-    ConflictConfidenceDto, ConflictFileSuggestionDto, ConflictSuggestionDto, ContextIntentDto,
-    ContextScopeDto, DeleteChatPrompt, ExplainCommit, GenerateCommitMessage, GeneratePullRequest,
-    LatencyDto, ListModels, MemoryRepoMap, PullRequestSuggestionDto, RemoveProviderKey,
-    RenderChatPrompt, ResolveAllConflicts, SaveChatPrompt, SuggestConflictResolution,
-    TestConnection, UpdateAiPreferences,
+    ChatConversationDto, ChatConversationSummaryDto, ChatHistoryArchive, ChatHistoryDelete,
+    ChatHistoryGet, ChatHistoryList, ChatHistoryRename, ChatHistorySave, ChatIntentDto,
+    ChatPreviewDto, ChatPrompts, ChatPromptsDto, ChatReplyDto, ChatRole, CommitSuggestionDto,
+    ConfidenceDto, ConfigureProvider, ConflictConfidenceDto, ConflictFileSuggestionDto,
+    ConflictSuggestionDto, ContextIntentDto, ContextScopeDto, DeleteChatPrompt, ExplainCommit,
+    GenerateCommitMessage, GeneratePullRequest, LatencyDto, ListModels, MemoryRepoMap,
+    PullRequestSuggestionDto, RemoveProviderKey, RenderChatPrompt, ResolveAllConflicts,
+    SaveChatPrompt, SuggestConflictResolution, TestConnection, UpdateAiPreferences,
 };
 use async_trait::async_trait;
 use chrono::SecondsFormat;
 
 use super::ports::{
-    AiCompletionPort, ChatIdGenerator, CommitContext, CompletionRequest, ConflictContext,
-    ConflictContextSource, ReasoningEffort, RepoTextSource, SecretStore, secret_key,
+    ChatIdGenerator, CommitContext, ConflictContext, ConflictContextSource, RepoTextSource,
+    SecretStore, secret_key,
 };
 use crate::assistant::domain::{
     AgentAction, AiProviderConfig, AiSettingsState, Attachment, ChatHistoryState, CommitPrompt,
-    ConflictPrompt, MEMORY_ATTACHMENT_LABEL, Prompt, PromptBuilder, PromptLibrary, PromptMessage,
-    SavedConversation, SavedPrompt, agent_final_text, attachment_block, estimate_tokens,
-    extract_findings, normalize_title, parse_agent_action, parse_commit_suggestion,
-    parse_conflict_suggestion, parse_pull_request, provider_info, providers, render_template,
-    validate_prompt,
+    ConflictPrompt, MEMORY_ATTACHMENT_LABEL, PromptBuilder, PromptLibrary, PromptMessage,
+    PromptMessages, SavedConversation, SavedPrompt, agent_final_text, attachment_block,
+    estimate_tokens, extract_findings, normalize_title, parse_agent_action,
+    parse_commit_suggestion, parse_conflict_suggestion, parse_pull_request, provider_info,
+    providers, render_template, validate_prompt,
 };
-use crate::memory::application::ports::ContextFacade;
+use crate::memory::application::ports::{ContextFacade, InsightModel};
 use crate::memory::application::{
     ContextRequest, render_bundle_for_chat, render_readme, render_repo_overview,
 };
-use crate::shared::ai::SecretsPolicy;
+use crate::shared::ai::{
+    AiCompletionPort, CompletionRequest, Prompt, ReasoningEffort, SecretsPolicy,
+};
 use crate::shared::{
     AppResult, Clock, Ctx, DocumentStore, DocumentStoreExt, DomainError, Handler, fail,
 };
@@ -206,6 +208,23 @@ impl Completion {
     /// F-33.6: idioma en el que deben responder los modelos.
     pub async fn language(&self) -> AppResult<arka_contract::Language> {
         Ok(self.store.load().await?.language)
+    }
+}
+
+/// El proveedor de IA activo (F-12) redacta las notas de commits de memoria (F-21.33).
+#[async_trait]
+impl InsightModel for Completion {
+    async fn describe(&self) -> Option<(String, String)> {
+        Completion::describe(self).await.ok()
+    }
+    async fn language(&self) -> arka_contract::Language {
+        Completion::language(self)
+            .await
+            .unwrap_or(arka_contract::Language::Es)
+    }
+    async fn complete(&self, prompt: Prompt, ctx: &Ctx) -> AppResult<(String, String)> {
+        let reply = self.run_reporting(prompt, &ctx.silent()).await?;
+        Ok((reply.text, reply.model))
     }
 }
 
@@ -1426,19 +1445,19 @@ impl AgentRunHandler {
     async fn final_without_tools(
         &self,
         mode: AgentModeDto,
-        messages: &[PromptMessage],
+        mut messages: PromptMessages,
         ctx: &Ctx,
     ) -> AppResult<String> {
-        let mut prompt = Prompt {
-            system: agent_system(mode),
-            messages: messages.to_vec(),
-            max_tokens: 4096,
-        };
-        prompt.messages.push(PromptMessage {
+        Arc::make_mut(&mut messages).push(PromptMessage {
             role: ChatRole::User,
             content: "Se agotaron los pasos o el presupuesto. Responde ahora con la evidencia reunida; si no alcanza, dilo explícitamente."
                 .into(),
         });
+        let prompt = Prompt {
+            system: agent_system(mode),
+            messages,
+            max_tokens: 4096,
+        };
         self.completion.run(prompt, ctx).await
     }
 }
@@ -1452,10 +1471,10 @@ impl Handler<AgentRun> for AgentRunHandler {
         self.completion.ensure_configured().await?;
         let status = self.memory.status(&p.repo, ctx).await.ok();
         let mut steps = Vec::new();
-        let mut messages = vec![PromptMessage {
+        let mut messages: PromptMessages = Arc::new(vec![PromptMessage {
             role: ChatRole::User,
             content: p.task.clone(),
-        }];
+        }]);
         let mut total_bytes = 0u64;
         let mut truncated = false;
         let max_steps = p.max_steps.clamp(1, 16);
@@ -1472,7 +1491,7 @@ impl Handler<AgentRun> for AgentRunHandler {
             emit_progress(ctx, &AgentProgressDto::Thinking { index });
             let prompt = Prompt {
                 system: agent_system(p.mode),
-                messages: messages.clone(),
+                messages: Arc::clone(&messages),
                 max_tokens: 4096,
             };
             let raw = self.completion.run(prompt, &model_ctx).await?;
@@ -1533,11 +1552,12 @@ impl Handler<AgentRun> for AgentRunHandler {
                         },
                     );
                     steps.push(step);
-                    messages.push(PromptMessage {
+                    let history = Arc::make_mut(&mut messages);
+                    history.push(PromptMessage {
                         role: ChatRole::Assistant,
                         content: tool_call_json(&name, &args),
                     });
-                    messages.push(PromptMessage {
+                    history.push(PromptMessage {
                         role: ChatRole::User,
                         content: format!(
                             "RESULTADO DE {} ({}):\n{}\n\nContinúa. Responde con la siguiente herramienta o con {{\"final\":\"...\"}}.",
@@ -1555,7 +1575,7 @@ impl Handler<AgentRun> for AgentRunHandler {
             Some(answer) if !answer.is_empty() => answer,
             _ => {
                 emit_progress(ctx, &AgentProgressDto::Answering);
-                self.final_without_tools(p.mode, &messages, &model_ctx)
+                self.final_without_tools(p.mode, messages, &model_ctx)
                     .await?
             }
         };
@@ -2057,6 +2077,7 @@ impl Handler<ChatHistorySave> for SaveChatHistoryHandler {
                 let id = existing
                     .as_ref()
                     .map_or_else(|| self.ids.next_id(), |c| c.id.clone());
+                let archived = existing.as_ref().is_some_and(|c| c.archived);
                 let conversation = SavedConversation {
                     id,
                     repo: p.repo,
@@ -2065,6 +2086,7 @@ impl Handler<ChatHistorySave> for SaveChatHistoryHandler {
                     updated_at: now,
                     messages: p.messages,
                     attachments: p.attachments,
+                    archived,
                 };
                 Ok(state.upsert(conversation))
             })
@@ -2089,6 +2111,55 @@ impl Handler<ChatHistoryDelete> for DeleteChatHistoryHandler {
         self.store
             .modify(|state| {
                 if !state.delete(&p.repo, &p.id) {
+                    return fail("chat.not-found", "Esa conversación ya no existe");
+                }
+                Ok(())
+            })
+            .await
+    }
+}
+
+/// #392: renombra una conversación guardada.
+pub struct RenameChatHistoryHandler {
+    store: Arc<ChatHistoryStore>,
+}
+
+impl RenameChatHistoryHandler {
+    pub fn new(store: Arc<ChatHistoryStore>) -> Self {
+        Self { store }
+    }
+}
+
+#[async_trait]
+impl Handler<ChatHistoryRename> for RenameChatHistoryHandler {
+    async fn handle(&self, p: ChatHistoryRename, _ctx: &Ctx) -> AppResult<()> {
+        self.store
+            .modify(|state| match state.rename(&p.repo, &p.id, &p.title) {
+                Ok(true) => Ok(()),
+                Ok(false) => fail("chat.not-found", "Esa conversación ya no existe"),
+                Err((code, message)) => fail(code, message),
+            })
+            .await
+    }
+}
+
+/// #392: archiva o desarchiva una conversación guardada.
+pub struct ArchiveChatHistoryHandler {
+    store: Arc<ChatHistoryStore>,
+}
+
+impl ArchiveChatHistoryHandler {
+    pub fn new(store: Arc<ChatHistoryStore>) -> Self {
+        Self { store }
+    }
+}
+
+#[async_trait]
+impl Handler<ChatHistoryArchive> for ArchiveChatHistoryHandler {
+    async fn handle(&self, p: ChatHistoryArchive, _ctx: &Ctx) -> AppResult<()> {
+        self.store
+            .modify(|state| {
+                if !state.set_archived(&p.repo, &p.id, p.archived) {
                     return fail("chat.not-found", "Esa conversación ya no existe");
                 }
                 Ok(())
@@ -2245,7 +2316,8 @@ impl Handler<TestConnection> for TestConnectionHandler {
             messages: vec![PromptMessage {
                 role: ChatRole::User,
                 content: "ping".into(),
-            }],
+            }]
+            .into(),
             max_tokens: 16,
             effort: Default::default(),
         };
@@ -2343,6 +2415,91 @@ mod tests {
             max_steps: 8,
             budget_bytes: 24_000,
         }
+    }
+
+    struct SharingAi {
+        replies: std::sync::Mutex<std::collections::VecDeque<String>>,
+        ptrs: std::sync::Mutex<Vec<usize>>,
+        strongs: std::sync::Mutex<Vec<usize>>,
+        lens: std::sync::Mutex<Vec<usize>>,
+    }
+
+    #[async_trait]
+    impl AiCompletionPort for SharingAi {
+        fn kind(&self) -> AiProviderKind {
+            AiProviderKind::Openrouter
+        }
+        async fn complete(
+            &self,
+            req: CompletionRequest,
+            _api_key: &str,
+            _ctx: &Ctx,
+        ) -> AppResult<String> {
+            self.ptrs
+                .lock()
+                .unwrap()
+                .push(Arc::as_ptr(&req.messages) as usize);
+            self.strongs
+                .lock()
+                .unwrap()
+                .push(Arc::strong_count(&req.messages));
+            self.lens.lock().unwrap().push(req.messages.len());
+            Ok(self
+                .replies
+                .lock()
+                .unwrap()
+                .pop_front()
+                .unwrap_or_else(|| r#"{"final":"ok"}"#.into()))
+        }
+        async fn list_models(&self, _api_key: &str) -> AppResult<Vec<AiModelDto>> {
+            Ok(Vec::new())
+        }
+    }
+
+    /// #420: el bucle del agente comparte el historial (mismo Arc) en cada paso, sin clonarlo.
+    #[test]
+    fn s1_el_bucle_del_agente_comparte_el_historial_sin_clonarlo() {
+        use crate::memory::application::fakes::FakeFacade;
+        let ai = Arc::new(SharingAi {
+            replies: std::sync::Mutex::new(std::collections::VecDeque::from([
+                r#"{"tool":"search","args":{"query":"x"}}"#.to_string(),
+            ])),
+            ptrs: std::sync::Mutex::default(),
+            strongs: std::sync::Mutex::default(),
+            lens: std::sync::Mutex::default(),
+        });
+        let store = Arc::new(InMemoryDocumentStore::new(AiSettingsState {
+            active_provider: Some(AiProviderKind::Openrouter),
+            ..Default::default()
+        }));
+        let secrets = Arc::new(MemorySecrets::default());
+        block_on(secrets.set(&secret_key(AiProviderKind::Openrouter), KEY)).unwrap();
+        let handler = AgentRunHandler::new(
+            Completion::new(
+                store,
+                secrets,
+                Arc::new(AiProviderRegistry::new(vec![ai.clone()])),
+            ),
+            Arc::new(FakeFacade {
+                context: None,
+                repo_map: None,
+            }),
+            Arc::new(FakeSource::default()),
+        );
+        let out = run(&handler, agent_task("x")).unwrap();
+        assert_eq!(out.answer, "ok");
+        let ptrs = ai.ptrs.lock().unwrap().clone();
+        assert_eq!(ptrs.len(), 2, "dos llamadas al modelo");
+        assert_eq!(
+            ptrs[0], ptrs[1],
+            "el historial es el mismo Arc en cada paso"
+        );
+        let strongs = ai.strongs.lock().unwrap().clone();
+        assert!(
+            strongs.iter().all(|&n| n >= 2),
+            "el bucle y la petición comparten el historial: {strongs:?}"
+        );
+        assert_eq!(*ai.lens.lock().unwrap(), vec![1, 3]);
     }
 
     #[test]
@@ -2475,6 +2632,33 @@ mod tests {
         assert!(out.text.contains("diff --git a/a.ts"));
         assert!(out.text.contains("contenido"));
         assert!(agent_system(AgentModeDto::Investigate).contains("status|"));
+    }
+
+    /// S7 (#414): el bucle del agente aplica la política con el home a lo que leen las herramientas.
+    #[test]
+    fn s7_el_agente_redacta_el_home_en_la_evidencia_de_las_herramientas() {
+        let source = FakeSource {
+            staged: "diff --git a/app.ts b/app.ts\n+const p = \"/home/ana/secreto/app.ts\";\n"
+                .into(),
+            ..FakeSource::default()
+        };
+        let s = setup_with(
+            FakeAi::scripted(
+                &[
+                    r#"{"tool":"git","args":{"kind":"staged"}}"#,
+                    r#"{"final":"listo"}"#,
+                ],
+                Ok("no se usa".into()),
+            ),
+            source,
+        );
+        s.configure("m", Some(KEY), true).unwrap();
+        let handler = agent_handler(&s).with_secrets_policy(SecretsPolicy::new("/home/ana"));
+        run(&handler, agent_task("revisa")).unwrap();
+        let requests = s.ai.requests();
+        let content = &requests[1].0.messages[2].content;
+        assert!(!content.contains("/home/ana"), "{content}");
+        assert!(content.contains("$HOME/secreto/app.ts"), "{content}");
     }
 
     #[test]
@@ -2798,6 +2982,26 @@ mod tests {
                 ChatHistoryDelete {
                     repo: repo.into(),
                     id: id.into(),
+                },
+            )
+        }
+        fn rename_history(&self, repo: &str, id: &str, title: &str) -> AppResult<()> {
+            run(
+                &RenameChatHistoryHandler::new(self.history.clone()),
+                ChatHistoryRename {
+                    repo: repo.into(),
+                    id: id.into(),
+                    title: title.into(),
+                },
+            )
+        }
+        fn archive_history(&self, repo: &str, id: &str, archived: bool) -> AppResult<()> {
+            run(
+                &ArchiveChatHistoryHandler::new(self.history.clone()),
+                ChatHistoryArchive {
+                    repo: repo.into(),
+                    id: id.into(),
+                    archived,
                 },
             )
         }
@@ -3973,6 +4177,62 @@ mod tests {
         );
         let json = serde_json::to_string(&block_on(s.history.load()).unwrap()).unwrap();
         assert!(!json.contains("apiKey") && !json.contains("sk-"));
+    }
+
+    #[test]
+    fn i392_renombra_y_archiva_conversaciones_guardadas() {
+        let s = setup();
+        let saved = s
+            .save_history(ChatHistorySave {
+                repo: "/r/arka".into(),
+                id: None,
+                title: None,
+                messages: vec![user("hola")],
+                attachments: vec![],
+            })
+            .unwrap();
+        assert!(!saved.archived);
+
+        s.rename_history("/r/arka", &saved.id, "  Título nuevo  ")
+            .unwrap();
+        assert_eq!(
+            s.history_get("/r/arka", &saved.id).unwrap().title,
+            "Título nuevo"
+        );
+        assert_eq!(s.history("/r/arka")[0].title, "Título nuevo");
+        assert_eq!(
+            s.rename_history("/r/arka", &saved.id, " ")
+                .unwrap_err()
+                .code,
+            "chat.title-required"
+        );
+        assert_eq!(
+            s.rename_history("/otro", &saved.id, "X").unwrap_err().code,
+            "chat.not-found"
+        );
+
+        s.archive_history("/r/arka", &saved.id, true).unwrap();
+        assert!(s.history_get("/r/arka", &saved.id).unwrap().archived);
+        assert!(s.history("/r/arka")[0].archived);
+        assert_eq!(
+            s.archive_history("/otro", &saved.id, true)
+                .unwrap_err()
+                .code,
+            "chat.not-found"
+        );
+        // Guardar de nuevo una conversación archivada conserva su estado.
+        let updated = s
+            .save_history(ChatHistorySave {
+                repo: "/r/arka".into(),
+                id: Some(saved.id.clone()),
+                title: None,
+                messages: vec![user("hola"), user("sigo")],
+                attachments: vec![],
+            })
+            .unwrap();
+        assert!(updated.archived);
+        s.archive_history("/r/arka", &saved.id, false).unwrap();
+        assert!(!s.history_get("/r/arka", &saved.id).unwrap().archived);
     }
 
     #[test]

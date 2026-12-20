@@ -275,6 +275,11 @@ fn audit_7_assistant_y_memory_no_forman_un_ciclo_de_dominio() {
         "el dominio de memory no puede depender de assistant (usa shared::ai)"
     );
     assert_eq!(
+        files_mentioning("memory/application", "assistant::"),
+        Vec::<String>::new(),
+        "la aplicación de memory no puede depender de assistant (usa shared::ai)"
+    );
+    assert_eq!(
         files_mentioning("assistant", "memory::domain"),
         Vec::<String>::new(),
         "assistant no puede depender del dominio de memory (usa shared::ai o memory::application)"

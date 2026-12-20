@@ -11,7 +11,7 @@ use arka_contract::{
 use async_trait::async_trait;
 
 use super::handlers::safe_diff_path;
-use super::ports::{ConflictGateway, IntegrationGateway};
+use super::ports::{ConflictGateway, IntegrationReader};
 use crate::shared::{AppResult, Ctx, Handler, fail};
 use crate::version_control::domain::{
     BlockResolution, ConflictChoice, ConflictFile, ConflictMarkerKind, can_skip, diff_fingerprint,
@@ -233,13 +233,13 @@ impl Handler<MarkConflictResolved> for MarkConflictResolvedHandler {
 
 /// F-07.6: resumen del Conflict Wizard (operación, lados, paso y archivos pendientes).
 pub struct ConflictSessionQueryHandler {
-    integration: Arc<dyn IntegrationGateway>,
+    integration: Arc<dyn IntegrationReader>,
     conflicts: Arc<dyn ConflictGateway>,
 }
 
 impl ConflictSessionQueryHandler {
     pub fn new(
-        integration: Arc<dyn IntegrationGateway>,
+        integration: Arc<dyn IntegrationReader>,
         conflicts: Arc<dyn ConflictGateway>,
     ) -> Self {
         Self {

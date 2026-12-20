@@ -2,13 +2,13 @@
 //! a medias sobrevive a cerrar Arka; aquí solo se ejecuta git y se devuelven salidas crudas.
 
 use arka_contract::BisectVerdictDto;
-use arka_core::shared::{AppResult, fail};
+use arka_core::shared::{AppResult, GitRevision, fail};
 use arka_core::version_control::application::ports::BisectGateway;
 use arka_core::version_control::domain::BISECT_LOG_FORMAT;
 use async_trait::async_trait;
 
 use super::runner::{GitOptions, GitRunner};
-use super::version_control::{absolute_git_dir, safe_ref};
+use super::version_control::absolute_git_dir;
 use crate::git_args;
 
 #[derive(Clone)]
@@ -34,7 +34,11 @@ impl GitBisect {
 #[async_trait]
 impl BisectGateway for GitBisect {
     async fn resolve(&self, repo: &str, reference: &str) -> AppResult<String> {
-        let r = safe_ref(reference)?;
+        let r = GitRevision::parse(
+            reference,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {reference}"),
+        )?;
         match self
             .git
             .try_exec(
@@ -43,7 +47,7 @@ impl BisectGateway for GitBisect {
                     "rev-parse",
                     "--verify",
                     "--quiet",
-                    format!("{r}^{{commit}}")
+                    format!("{}^{{commit}}", r.value())
                 ],
             )
             .await
@@ -57,21 +61,47 @@ impl BisectGateway for GitBisect {
     }
 
     async fn is_ancestor(&self, repo: &str, ancestor: &str, descendant: &str) -> AppResult<bool> {
-        let (a, d) = (safe_ref(ancestor)?, safe_ref(descendant)?);
+        let a = GitRevision::parse(
+            ancestor,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {ancestor}"),
+        )?;
+        let d = GitRevision::parse(
+            descendant,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {descendant}"),
+        )?;
         Ok(self
             .git
-            .try_exec(repo, &git_args!["merge-base", "--is-ancestor", a, d])
+            .try_exec(
+                repo,
+                &git_args!["merge-base", "--is-ancestor", a.value(), d.value()],
+            )
             .await
             .is_some())
     }
 
     async fn count_range(&self, repo: &str, good: &str, bad: &str) -> AppResult<u32> {
-        let (g, b) = (safe_ref(good)?, safe_ref(bad)?);
+        let g = GitRevision::parse(
+            good,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {good}"),
+        )?;
+        let b = GitRevision::parse(
+            bad,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {bad}"),
+        )?;
         let out = self
             .git
             .exec(
                 repo,
-                &git_args!["rev-list", "--count", format!("{g}..{b}"), "--"],
+                &git_args![
+                    "rev-list",
+                    "--count",
+                    format!("{}..{}", g.value(), b.value()),
+                    "--"
+                ],
             )
             .await?;
         Ok(out.trim().parse().unwrap_or(0))
@@ -101,7 +131,11 @@ impl BisectGateway for GitBisect {
     }
 
     async fn describe(&self, repo: &str, rev: &str) -> AppResult<String> {
-        let r = safe_ref(rev)?;
+        let r = GitRevision::parse(
+            rev,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {rev}"),
+        )?;
         Ok(self
             .git
             .try_exec(
@@ -110,7 +144,7 @@ impl BisectGateway for GitBisect {
                     "log",
                     "-1",
                     format!("--format={BISECT_LOG_FORMAT}"),
-                    r,
+                    r.value(),
                     "--"
                 ],
             )
@@ -119,23 +153,41 @@ impl BisectGateway for GitBisect {
     }
 
     async fn range(&self, repo: &str, bad: &str, good: &[String]) -> AppResult<String> {
+        let bad = GitRevision::parse(
+            bad,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {bad}"),
+        )?;
         let mut args = git_args![
             "log",
             format!("--format={BISECT_LOG_FORMAT}"),
-            safe_ref(bad)?,
+            bad.value(),
             "--not"
         ];
         for g in good {
-            args.push(safe_ref(g)?.to_string());
+            let g = GitRevision::parse(g, "vc.invalid-ref", format!("Referencia no válida: {g}"))?;
+            args.push(g.into_inner());
         }
         args.push("--".into());
         self.git.exec(repo, &args).await
     }
 
     async fn start(&self, repo: &str, bad: &str, good: &str) -> AppResult<()> {
-        let (b, g) = (safe_ref(bad)?, safe_ref(good)?);
+        let b = GitRevision::parse(
+            bad,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {bad}"),
+        )?;
+        let g = GitRevision::parse(
+            good,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {good}"),
+        )?;
         self.git
-            .exec(repo, &git_args!["bisect", "start", b, g, "--"])
+            .exec(
+                repo,
+                &git_args!["bisect", "start", b.value(), g.value(), "--"],
+            )
             .await
             .map(drop)
     }

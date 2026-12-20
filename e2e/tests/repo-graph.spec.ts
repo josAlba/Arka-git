@@ -201,7 +201,7 @@ test.describe('F-54 E2E · Grafo del repositorio', () => {
     await expect(stage.locator('.diff')).toBeVisible();
     await expect(stage.locator('.diff')).toContainText('Nueva línea E2E');
 
-    await stage.getByRole('button', { name: 'Historial' }).click();
+    await stage.locator('.file-stage-back').click();
     await expect(stage).toBeHidden();
     await expect(page.locator('.graph-row').first()).toBeVisible();
   });

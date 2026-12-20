@@ -476,6 +476,7 @@ pub fn CommitFilesPanel(
     #[prop(into)] files: Signal<Vec<TreeFile>>,
     #[prop(into)] loading: Signal<bool>,
     selected: RwSignal<Option<String>>,
+    #[prop(into)] on_history: Callback<String>,
 ) -> impl IntoView {
     let store = Store::get();
     let filter = RwSignal::new(String::new());
@@ -518,6 +519,7 @@ pub fn CommitFilesPanel(
                     .map(|(path, x, y)| {
                         let copy = path.clone();
                         let view = path.clone();
+                        let history = path.clone();
                         view! {
                             <div class="ctx-backdrop" on:click=move |_| menu.set(None)></div>
                             <div
@@ -535,6 +537,16 @@ pub fn CommitFilesPanel(
                                     }
                                 >
                                     {move || t("changed_files.view_diff")}
+                                </button>
+                                <button
+                                    class="ctx-item"
+                                    role="menuitem"
+                                    on:click=move |_| {
+                                        on_history.run(history.clone());
+                                        menu.set(None);
+                                    }
+                                >
+                                    {move || t("file_history.title")}
                                 </button>
                                 <button
                                     class="ctx-item"
@@ -567,6 +579,9 @@ pub fn WipPanel(
     /// X de la cabecera: oculta el panel derecho del Historial.
     #[prop(optional, into)]
     on_close: Option<Callback<()>>,
+    /// F-11 (#372): abre el historial central de una ruta del árbol.
+    #[prop(into)]
+    on_file_history: Callback<String>,
 ) -> impl IntoView {
     let store = Store::get();
     let path = StoredValue::new(repo);
@@ -808,6 +823,7 @@ pub fn WipPanel(
                         let unstage_file = file.clone();
                         let discard_file = file.clone();
                         let open_file = file.clone();
+                        let history_file = file.clone();
                         let copy_file = file.clone();
                         let menu_file = file.clone();
                         view! {
@@ -873,6 +889,16 @@ pub fn WipPanel(
                                     }
                                 >
                                     {move || t("changed_files.open_in_changes")}
+                                </button>
+                                <button
+                                    class="ctx-item"
+                                    role="menuitem"
+                                    on:click=move |_| {
+                                        on_file_history.run(history_file.clone());
+                                        menu.set(None);
+                                    }
+                                >
+                                    {move || t("file_history.title")}
                                 </button>
                                 <button
                                     class="ctx-item"

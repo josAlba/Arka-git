@@ -4,13 +4,12 @@
 use std::path::Path;
 
 use arka_core::assistant::application::ports::{ConflictContext, ConflictContextSource};
-use arka_core::shared::{AppResult, DomainError, fail};
+use arka_core::shared::{AppResult, DomainError, RepoRelativePath, fail};
 use arka_core::version_control::application::ports::{ConflictGateway, ConflictVersions};
 use arka_core::version_control::domain::ConflictFile;
 use async_trait::async_trait;
 
 use super::runner::GitRunner;
-use super::version_control::safe_ref;
 use crate::git_args;
 
 #[derive(Clone)]
@@ -119,7 +118,11 @@ impl ConflictGateway for GitConflict {
     }
 
     async fn versions(&self, repo: &str, path: &str) -> AppResult<ConflictVersions> {
-        safe_ref(path)?;
+        RepoRelativePath::parse(
+            path,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {path}"),
+        )?;
         let base = self.show(repo, 1, path).await;
         let ours = self.show(repo, 2, path).await.unwrap_or_default();
         let theirs = self.show(repo, 3, path).await.unwrap_or_default();
@@ -142,7 +145,11 @@ impl ConflictGateway for GitConflict {
     }
 
     async fn result_diff(&self, repo: &str, path: &str) -> AppResult<String> {
-        safe_ref(path)?;
+        RepoRelativePath::parse(
+            path,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {path}"),
+        )?;
         self.git
             .exec(repo, &git_args!["diff", "--no-color", "HEAD", "--", path])
             .await

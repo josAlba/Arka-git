@@ -1,13 +1,12 @@
 //! Adaptador de worktrees sobre `git worktree` (F-16).
 
-use arka_core::shared::{AppResult, DomainError};
-use arka_core::version_control::application::ports::WorktreeGateway;
+use arka_core::shared::{AppResult, DomainError, GitRevision};
+use arka_core::version_control::application::ports::{WorktreeReader, WorktreeWriter};
 use arka_core::version_control::domain::{Worktree, WorktreePathState, validate_worktree_path};
 use async_trait::async_trait;
 use std::path::{Path, PathBuf};
 
 use super::runner::GitRunner;
-use super::version_control::safe_ref;
 use crate::git_args;
 
 #[derive(Clone)]
@@ -282,7 +281,7 @@ impl GitWorktrees {
 }
 
 #[async_trait]
-impl WorktreeGateway for GitWorktrees {
+impl WorktreeReader for GitWorktrees {
     async fn list(&self, repo: &str) -> AppResult<Vec<Worktree>> {
         let out = self
             .git
@@ -291,6 +290,52 @@ impl WorktreeGateway for GitWorktrees {
         Ok(parse_worktree_list(&out))
     }
 
+    async fn path_state(&self, path: &str) -> AppResult<WorktreePathState> {
+        let path = validate_worktree_path(path)?;
+        match tokio::fs::metadata(path).await {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(WorktreePathState::Missing),
+            Err(_) => Ok(WorktreePathState::Occupied),
+            Ok(meta) if !meta.is_dir() => Ok(WorktreePathState::Occupied),
+            Ok(_) => {
+                let mut entries = tokio::fs::read_dir(path).await.map_err(|e| {
+                    DomainError::new(
+                        "worktree.invalid-path",
+                        format!("No se puede leer la carpeta {path}: {e}"),
+                    )
+                })?;
+                match entries.next_entry().await {
+                    Ok(Some(_)) => Ok(WorktreePathState::Occupied),
+                    Ok(None) => Ok(WorktreePathState::Empty),
+                    Err(e) => Err(DomainError::new(
+                        "worktree.invalid-path",
+                        format!("No se puede leer la carpeta {path}: {e}"),
+                    )),
+                }
+            }
+        }
+    }
+
+    async fn is_branch_merged(&self, repo: &str, branch: &str) -> AppResult<bool> {
+        let branch = GitRevision::parse(
+            branch,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {branch}"),
+        )?;
+        let out = self
+            .git
+            .exec(repo, &git_args!["branch", "--merged"])
+            .await?;
+        Ok(out.lines().any(|line| {
+            line.trim()
+                .trim_start_matches(['*', '+'])
+                .trim()
+                .eq(branch.value())
+        }))
+    }
+}
+
+#[async_trait]
+impl WorktreeWriter for GitWorktrees {
     async fn add(
         &self,
         repo: &str,
@@ -299,27 +344,33 @@ impl WorktreeGateway for GitWorktrees {
         new_branch: Option<&str>,
     ) -> AppResult<()> {
         let path = validate_worktree_path(path)?;
-        let reference = safe_ref(reference)?;
+        let reference = GitRevision::parse(
+            reference,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {reference}"),
+        )?;
         let mut args = git_args!["worktree", "add"];
-        let branch = new_branch.map(safe_ref).transpose()?;
-        if let Some(branch) = branch {
-            args.extend(git_args!["-b", branch]);
+        let branch = new_branch
+            .map(|b| GitRevision::parse(b, "vc.invalid-ref", format!("Referencia no válida: {b}")))
+            .transpose()?;
+        if let Some(branch) = &branch {
+            args.extend(git_args!["-b", branch.value()]);
         }
-        args.extend(git_args!["--", path, reference]);
+        args.extend(git_args!["--", path, reference.value()]);
         // #370: con `-b`, git crea la rama antes de preparar la carpeta y no la deshace si
         // falla. Solo se borra si no existía antes de esta operación.
-        let existed = match branch {
-            Some(branch) => self.local_branch_exists(repo, branch).await,
+        let existed = match &branch {
+            Some(branch) => self.local_branch_exists(repo, branch.value()).await,
             None => true,
         };
         let result = self.git.exec(repo, &args).await.map(drop);
-        if let (Err(_), Some(branch)) = (&result, branch)
+        if let (Err(_), Some(branch)) = (&result, &branch)
             && !existed
-            && self.local_branch_exists(repo, branch).await
+            && self.local_branch_exists(repo, branch.value()).await
         {
             let _ = self
                 .git
-                .exec(repo, &git_args!["branch", "-D", "--", branch])
+                .exec(repo, &git_args!["branch", "-D", "--", branch.value()])
                 .await;
         }
         result
@@ -361,42 +412,6 @@ impl WorktreeGateway for GitWorktrees {
             .exec(repo, &git_args!["worktree", "prune", "-v"])
             .await
             .map(drop)
-    }
-
-    async fn path_state(&self, path: &str) -> AppResult<WorktreePathState> {
-        let path = validate_worktree_path(path)?;
-        match tokio::fs::metadata(path).await {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(WorktreePathState::Missing),
-            Err(_) => Ok(WorktreePathState::Occupied),
-            Ok(meta) if !meta.is_dir() => Ok(WorktreePathState::Occupied),
-            Ok(_) => {
-                let mut entries = tokio::fs::read_dir(path).await.map_err(|e| {
-                    DomainError::new(
-                        "worktree.invalid-path",
-                        format!("No se puede leer la carpeta {path}: {e}"),
-                    )
-                })?;
-                match entries.next_entry().await {
-                    Ok(Some(_)) => Ok(WorktreePathState::Occupied),
-                    Ok(None) => Ok(WorktreePathState::Empty),
-                    Err(e) => Err(DomainError::new(
-                        "worktree.invalid-path",
-                        format!("No se puede leer la carpeta {path}: {e}"),
-                    )),
-                }
-            }
-        }
-    }
-
-    async fn is_branch_merged(&self, repo: &str, branch: &str) -> AppResult<bool> {
-        let branch = safe_ref(branch)?;
-        let out = self
-            .git
-            .exec(repo, &git_args!["branch", "--merged"])
-            .await?;
-        Ok(out
-            .lines()
-            .any(|line| line.trim().trim_start_matches(['*', '+']).trim().eq(branch)))
     }
 }
 

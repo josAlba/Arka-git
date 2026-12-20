@@ -74,16 +74,50 @@ test.describe('F-26 E2E · Dependencias (#229)', () => {
     await expect(page.locator('.lfs-legend li')).toHaveText([/Vídeo y audio/, /Imágenes/]);
   });
 
-  test('estado vacío útil: añadir submódulo y configurar LFS', async ({ page }) => {
-    await openDeps(page, {
-      submodules: [],
-      lfsStatus: { usesLfs: false, installed: true, version: null, patterns: [], files: [], totalBytes: 0, breakdown: [] },
+  test('se oculta sin submódulos ni Git LFS', async ({ page }) => {
+    await gotoProjects(page, {
+      fixtures: {
+        submodules: [],
+        lfsStatus: {
+          usesLfs: false,
+          installed: true,
+          version: null,
+          patterns: [],
+          files: [],
+          totalBytes: 0,
+          breakdown: [],
+        },
+      },
     });
+    await openMainRepo(page);
+    await expect(page.locator('.viewtabs').getByRole('tab', { name: 'Dependencias' })).toHaveCount(0);
+    await page.locator('.viewtabs-more-btn').click();
+    const menu = page.locator('.viewtabs-menu');
+    await expect(menu).toBeVisible();
+    await expect(menu.getByRole('menuitemradio', { name: 'Dependencias' })).toHaveCount(0);
+  });
+
+  test('solo con Git LFS sigue visible y su estado vacío permite añadir submódulo', async ({ page }) => {
+    await openDeps(page, { submodules: [] });
     await expect(page.locator('.deps-empty .deps-illustration')).toBeVisible();
     await page.locator('.deps-empty-add').click();
     await expect(page.getByRole('dialog', { name: 'Añadir un submódulo' })).toBeVisible();
     await page.getByRole('dialog').getByRole('button', { name: 'Cancelar' }).click();
+  });
 
+  test('solo con submódulos sigue visible y permite configurar LFS', async ({ page }) => {
+    await openDeps(page, {
+      lfsStatus: {
+        usesLfs: false,
+        installed: true,
+        version: null,
+        patterns: [],
+        files: [],
+        totalBytes: 0,
+        breakdown: [],
+      },
+    });
+    await expect(page.locator('.deps-lfs-empty')).toBeVisible();
     await page.locator('.deps-lfs-empty .lfs-configure').click();
     const wizard = page.getByRole('dialog', { name: 'Configurar Git LFS' });
     await expect(wizard.getByRole('switch', { name: 'Activar Git LFS en este repositorio' })).toBeChecked();

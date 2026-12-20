@@ -31,7 +31,7 @@ use crate::screens::wizards::profile_setup::ProfileSetupWizard;
 use crate::shortcuts::{self, ShortcutAction};
 use crate::store::{Active, RepoCommand, RepoView, Store, ToastKind};
 use crate::tab_status::TabDot;
-use crate::util::{apply_platform, apply_theme, spawn};
+use crate::util::{apply_platform, apply_syntax_theme, apply_theme, spawn};
 
 /// #361: texto del punto de estado de una pestaña (tooltip y lector de pantalla).
 pub(crate) fn tab_dot_label(dot: TabDot) -> String {
@@ -69,6 +69,7 @@ pub fn App() -> impl IntoView {
     spawn(async move {
         if let Ok(settings) = call(GetSettings).await {
             set_language(settings.language);
+            store.syntax_theme.set(settings.syntax_theme);
             store.set_gravatar_enabled(settings.gravatar_enabled);
             store.auto_fetch_minutes.set(settings.auto_fetch_minutes);
             store
@@ -302,6 +303,7 @@ pub fn App() -> impl IntoView {
         }
         if let Ok(s) = call(GetSettings).await {
             apply_theme(&s.theme);
+            apply_syntax_theme(&s.syntax_theme);
         }
         // F-20.6: importa la identidad global una única vez, antes de listar perfiles.
         if let Ok(Some(imported)) = call(ImportGlobalIdentity).await {
@@ -786,6 +788,8 @@ pub fn DetachedAssistant(repo: String) -> impl IntoView {
         }
         if let Ok(settings) = call(GetSettings).await {
             apply_theme(&settings.theme);
+            apply_syntax_theme(&settings.syntax_theme);
+            store.syntax_theme.set(settings.syntax_theme);
             set_language(settings.language);
             store.set_gravatar_enabled(settings.gravatar_enabled);
             store.auto_fetch_minutes.set(settings.auto_fetch_minutes);
@@ -807,6 +811,7 @@ pub fn DetachedAssistant(repo: String) -> impl IntoView {
                 open=Signal::derive(|| true)
                 on_close=close_window
                 on_changed=move |()| {}
+                window_mode=true
                 on_wizard=move |_| {
                     store.toast(ToastKind::Info, t("assistant.detached_wizard"), None);
                 }

@@ -116,6 +116,91 @@ pub fn target_label(target: &ReviewTargetDto) -> String {
     format!("{}…{}", target.base, target.head)
 }
 
+/// GitHub identifica los merges y squash con estos dos formatos.
+pub fn pull_number(summary: &str) -> Option<u32> {
+    let n = if let Some(rest) = summary.strip_prefix("Merge pull request #") {
+        rest.split_whitespace().next()?
+    } else {
+        summary.strip_suffix(')')?.rsplit_once("(#")?.1
+    };
+    n.parse().ok().filter(|n| *n > 0)
+}
+
+/// En un merge de GitHub, seguir el segundo padre hasta encontrar el historial
+/// del primero. Si falta la intersección en esta página, no inferir pertenencia.
+pub fn merged_topics<'a, P: Iterator<Item = &'a str>>(
+    rows: impl Iterator<Item = (&'a str, P, &'a str)>,
+) -> std::collections::BTreeMap<&'a str, u32> {
+    use std::collections::{BTreeMap, BTreeSet};
+    let mut parents = BTreeMap::new();
+    let mut merges = Vec::new();
+    for (hash, mut refs, summary) in rows {
+        if let Some(first) = refs.next() {
+            parents.insert(hash, first);
+            if let Some(second) = refs.next()
+                && refs.next().is_none()
+                && let Some(number) = pull_number(summary)
+            {
+                merges.push((first, second, number));
+            }
+        }
+    }
+    let mut groups = BTreeMap::new();
+    for (mut base, mut topic, number) in merges.into_iter().rev() {
+        let mut common = BTreeSet::new();
+        while common.insert(base) {
+            let Some(parent) = parents.get(base) else {
+                break;
+            };
+            base = parent;
+        }
+        let mut side = BTreeSet::new();
+        while !common.contains(topic) && side.insert(topic) {
+            let Some(parent) = parents.get(topic) else {
+                break;
+            };
+            topic = parent;
+        }
+        if common.contains(topic) {
+            for hash in side {
+                groups.entry(hash).or_insert(number);
+            }
+        }
+    }
+    groups
+}
+
+#[test]
+fn groups_only_explicit_pull_requests() {
+    assert_eq!(
+        pull_number("Merge pull request #425 from org/topic"),
+        Some(425)
+    );
+    assert_eq!(pull_number("feat: publicar (#427)"), Some(427));
+    assert_eq!(pull_number("fix #12"), None);
+    assert_eq!(pull_number("fix (#0)"), None);
+}
+
+#[test]
+fn groups_merged_topic_until_shared_history() {
+    let commits = [
+        (
+            "merge",
+            vec!["main", "b"],
+            "Merge pull request #9 from dev/topic",
+        ),
+        ("b", vec!["a"], "second"),
+        ("a", vec!["base"], "first"),
+        ("main", vec!["base"], "other"),
+        ("base", vec![], "initial"),
+    ];
+    let groups = merged_topics(commits.iter().map(|(h, p, s)| (*h, p.iter().copied(), *s)));
+    assert_eq!(groups.get("a"), Some(&9));
+    assert_eq!(groups.get("b"), Some(&9));
+    assert!(!groups.contains_key("base"));
+    assert!(!groups.contains_key("main"));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -503,7 +503,7 @@ mod tests {
         let req = CompletionRequest {
             model: "m".into(),
             system: "s".into(),
-            messages: Vec::new(),
+            messages: Vec::new().into(),
             max_tokens: 16,
             effort: Default::default(),
         };
@@ -523,7 +523,7 @@ mod tests {
             OpenAiCompatibleProvider::openai().body(&CompletionRequest {
                 model: model.into(),
                 system: "s".into(),
-                messages: Vec::new(),
+                messages: Vec::new().into(),
                 max_tokens,
                 effort: Default::default(),
             })["max_completion_tokens"]
@@ -558,7 +558,7 @@ mod tests {
         let req = |max_tokens| CompletionRequest {
             model: "openrouter/free".into(),
             system: "s".into(),
-            messages: Vec::new(),
+            messages: Vec::new().into(),
             max_tokens,
             effort: Default::default(),
         };
@@ -576,7 +576,7 @@ mod tests {
         let req = CompletionRequest {
             model: "openrouter/free".into(),
             system: "s".into(),
-            messages: Vec::new(),
+            messages: Vec::new().into(),
             max_tokens: 6000,
             effort: ReasoningEffort::Low,
         };

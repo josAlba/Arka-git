@@ -64,7 +64,13 @@ pub fn CloneWizard(
         error: None,
         suggested_name: None,
     });
-    let parent = RwSignal::new(initial_dir.unwrap_or_default());
+    const LAST_PARENT: &str = "arka.clone.parent";
+    let parent = RwSignal::new(
+        initial_dir
+            .filter(|p| !p.is_empty())
+            .or_else(|| crate::store::load_pref(LAST_PARENT))
+            .unwrap_or_default(),
+    );
     let dir = RwSignal::new(String::new());
     let branch = RwSignal::new(String::new());
     let shallow = RwSignal::new(false);
@@ -212,6 +218,7 @@ pub fn CloneWizard(
     };
 
     let start = move || {
+        crate::store::save_pref(LAST_PARENT, &parent.get_untracked());
         step.set(STEP_PROGRESS);
         status.set(Status::Running);
         error.set(None);
@@ -274,6 +281,7 @@ pub fn CloneWizard(
             })
             .await
             {
+                crate::store::save_pref(LAST_PARENT, &d);
                 parent.set(d);
             }
         });

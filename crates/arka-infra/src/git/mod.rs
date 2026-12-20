@@ -51,7 +51,7 @@ pub use sparse::GitSparseCheckout;
 pub use submodules::{GitLfs, GitSubmodules};
 pub use version_control::{
     GitBranches, GitHistoryReader, GitRemotes, GitRepoTextSource, GitStashes, GitTags,
-    GitWorkingTree, safe_ref,
+    GitWorkingTree,
 };
 pub use workspace::{GitRepositoryFactory, GitRepositoryInspector};
 pub use worktrees::GitWorktrees;

@@ -32,6 +32,7 @@ impl GeneralGroup {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GeneralSetting {
     Theme,
+    SyntaxTheme,
     Language,
     GitPath,
     GhPath,
@@ -47,8 +48,9 @@ pub enum GeneralSetting {
 }
 
 impl GeneralSetting {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Theme,
+        Self::SyntaxTheme,
         Self::Language,
         Self::GitPath,
         Self::GhPath,
@@ -66,7 +68,7 @@ impl GeneralSetting {
     /// Subsección en la que se muestra el ajuste.
     pub fn group(self) -> GeneralGroup {
         match self {
-            Self::Theme | Self::Language => GeneralGroup::Appearance,
+            Self::Theme | Self::SyntaxTheme | Self::Language => GeneralGroup::Appearance,
             Self::GitPath | Self::GhPath | Self::WorktreesBase => GeneralGroup::Tools,
             Self::PullMode
             | Self::AutoRefresh
@@ -112,12 +114,15 @@ pub fn theme_for_key(current: &Theme, key: &str) -> Option<Theme> {
 /// Un cambio que solo toca el tema no recarga: el control segmentado ya muestra la selección y,
 /// si se repintara, el foco del teclado se perdería a mitad de la navegación con flechas.
 pub fn reloads_section(patch: &SettingsPatch) -> bool {
-    patch.theme.is_none()
-        || *patch
-            != SettingsPatch {
-                theme: patch.theme.clone(),
-                ..Default::default()
-            }
+    if patch.theme.is_none() && patch.syntax_theme.is_none() {
+        return true;
+    }
+    *patch
+        != SettingsPatch {
+            theme: patch.theme.clone(),
+            syntax_theme: patch.syntax_theme,
+            ..Default::default()
+        }
 }
 
 #[cfg(test)]
@@ -131,6 +136,11 @@ mod tests {
             ..Default::default()
         };
         assert!(!reloads_section(&theme));
+        let syntax = SettingsPatch {
+            syntax_theme: Some(arka_contract::SyntaxTheme::Monokai),
+            ..Default::default()
+        };
+        assert!(!reloads_section(&syntax));
         let language = SettingsPatch {
             language: Some(arka_contract::Language::En),
             ..Default::default()
@@ -173,7 +183,11 @@ mod tests {
     fn issue_286_groups_hold_the_expected_settings() {
         assert_eq!(
             settings_in(GeneralGroup::Appearance),
-            [GeneralSetting::Theme, GeneralSetting::Language]
+            [
+                GeneralSetting::Theme,
+                GeneralSetting::SyntaxTheme,
+                GeneralSetting::Language
+            ]
         );
         assert_eq!(
             settings_in(GeneralGroup::Tools),

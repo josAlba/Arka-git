@@ -8,8 +8,7 @@ use std::collections::BTreeMap;
 use arka_contract::{FixStatusDto, ReviewCommentDto, ReviewFileStateDto, ReviewSideDto};
 use serde::{Deserialize, Serialize};
 
-use super::target::safe_path;
-use crate::shared::{AppResult, fail};
+use crate::shared::{AppResult, RepoRelativePath, fail};
 
 /// Longitud máxima del texto de un comentario (la de GitHub).
 pub const MAX_COMMENT_LEN: usize = 65_536;
@@ -46,7 +45,12 @@ fn is_commit_hash(s: &str) -> bool {
 
 impl DraftComment {
     pub fn new(id: String, input: DraftInput<'_>, created_at: String) -> AppResult<Self> {
-        let path = safe_path(input.path)?;
+        let path = RepoRelativePath::parse(
+            input.path.trim(),
+            "review.invalid-path",
+            format!("Ruta no válida: {}", input.path),
+        )?
+        .into_inner();
         if input.line == 0 {
             return fail("review.invalid-line", "La línea debe ser 1 o mayor");
         }

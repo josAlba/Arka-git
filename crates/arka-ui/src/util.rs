@@ -2,7 +2,7 @@
 
 use std::future::Future;
 
-use arka_contract::{ErrorDto, Theme};
+use arka_contract::{ErrorDto, SyntaxTheme, Theme};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
@@ -133,6 +133,28 @@ pub fn apply_theme(theme: &Theme) {
     };
     if let Some(r) = root() {
         let _ = r.set_attribute("data-theme", value);
+    }
+}
+
+/// F-33.9 (#394): ¿el tema de la app resuelto es oscuro?
+pub fn app_is_dark() -> bool {
+    match root()
+        .and_then(|r| r.get_attribute("data-theme"))
+        .as_deref()
+    {
+        Some("light") => false,
+        Some("dark") => true,
+        _ => web_sys::window()
+            .and_then(|w| w.match_media("(prefers-color-scheme: dark)").ok().flatten())
+            .is_none_or(|m| m.matches()),
+    }
+}
+
+/// F-33.9 (#394): fija `data-code-theme` en `<html>` resolviendo «seguir el tema de la app».
+pub fn apply_syntax_theme(theme: &SyntaxTheme) {
+    let value = crate::syntax::resolved_code_theme(*theme, app_is_dark());
+    if let Some(r) = root() {
+        let _ = r.set_attribute("data-code-theme", value);
     }
 }
 

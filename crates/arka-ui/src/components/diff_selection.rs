@@ -6,9 +6,15 @@ use arka_contract::{DiffHunkDto, DiffLineDto, DiffLineKindDto, FileDiffDto};
 use leptos::prelude::*;
 
 use super::blob_viewer::{BlobCompare, BlobSides};
+use super::syntax_code::tokens_view;
+use super::syntax_theme::SyntaxThemeSelect;
 use super::ui::Empty;
 use crate::binary_diff::file_diff_preview;
 use crate::i18n::{t, tf};
+use crate::syntax::{
+    Language, LexState, MAX_HIGHLIGHT_LINES, Token, detect_language, highlight_allowed,
+    tokenize_line,
+};
 
 pub fn line_class(kind: DiffLineKindDto) -> &'static str {
     match kind {
@@ -72,15 +78,49 @@ pub fn SelectableDiff(
         }
         .into_any(),
         Some(file) => {
+            let lang = detect_language(&file.path);
+            let total: usize = file.hunks.iter().map(|h| h.lines.len()).sum();
+            let highlight = lang != Language::PlainText && highlight_allowed(total);
+            let limit_note =
+                (lang != Language::PlainText && total > MAX_HIGHLIGHT_LINES).then(|| {
+                    view! {
+                        <span class="syntax-limit-note" role="status">
+                            {tf(
+                                "syntax.limit_notice",
+                                &[
+                                    ("n", total.to_string()),
+                                    ("max", MAX_HIGHLIGHT_LINES.to_string()),
+                                ],
+                            )}
+                        </span>
+                    }
+                });
+            let mut state = LexState::default();
+            let token_rows: Vec<Vec<Option<Vec<Token>>>> = file
+                .hunks
+                .iter()
+                .map(|h| {
+                    h.lines
+                        .iter()
+                        .map(|line| highlight.then(|| tokenize_line(lang, &line.text, &mut state)))
+                        .collect()
+                })
+                .collect();
             let rows = file
                 .hunks
                 .into_iter()
-                .map(|h| hunk_view(h, selection))
+                .zip(token_rows)
+                .map(|(h, tokens)| hunk_view(h, selection, tokens))
                 .collect_view();
             view! {
+                <div class="diff-syntax-bar">
+                    <span class="muted">{move || t("syntax.theme_quick")}</span>
+                    <SyntaxThemeSelect compact=true />
+                </div>
                 <div class="diff selectable" role="table" aria-label="Diferencias">
                     {rows}
                 </div>
+                {limit_note}
             }
             .into_any()
         }
@@ -88,7 +128,11 @@ pub fn SelectableDiff(
     view! { {preview} {body} }
 }
 
-fn hunk_view(hunk: DiffHunkDto, selection: RwSignal<HashSet<(u32, u32)>>) -> impl IntoView {
+fn hunk_view(
+    hunk: DiffHunkDto,
+    selection: RwSignal<HashSet<(u32, u32)>>,
+    tokens: Vec<Option<Vec<Token>>>,
+) -> impl IntoView {
     let hunk_index = hunk.index;
     let changed = StoredValue::new(changed_lines(&hunk));
     let header = format!(
@@ -126,7 +170,8 @@ fn hunk_view(hunk: DiffHunkDto, selection: RwSignal<HashSet<(u32, u32)>>) -> imp
     let rows = hunk
         .lines
         .into_iter()
-        .map(|line| line_view(hunk_index, line, selection))
+        .zip(tokens)
+        .map(|(line, tokens)| line_view(hunk_index, line, selection, tokens))
         .collect_view();
     view! {
         <div class=move || {
@@ -147,15 +192,29 @@ fn hunk_view(hunk: DiffHunkDto, selection: RwSignal<HashSet<(u32, u32)>>) -> imp
     }
 }
 
+fn line_content(kind: DiffLineKindDto, text: &str, tokens: Option<&[Token]>) -> AnyView {
+    let prefix = line_prefix(kind);
+    match tokens {
+        Some(tokens) => view! {
+            <span>
+                <span class="diff-prefix">{prefix}</span>
+                {tokens_view(tokens)}
+            </span>
+        }
+        .into_any(),
+        None => format!("{prefix}{text}").into_any(),
+    }
+}
+
 fn line_view(
     hunk: u32,
     line: DiffLineDto,
     selection: RwSignal<HashSet<(u32, u32)>>,
+    tokens: Option<Vec<Token>>,
 ) -> impl IntoView {
     let class = line_class(line.kind);
     let old_no = line.old_no.map(|n| n.to_string()).unwrap_or_default();
     let new_no = line.new_no.map(|n| n.to_string()).unwrap_or_default();
-    let text = format!("{}{}", line_prefix(line.kind), line.text);
     let marker = line.no_newline.then(|| {
         view! {
             <div class="ln meta no-newline">
@@ -173,7 +232,7 @@ fn line_view(
                     <span class="pick"></span>
                     <span class="no">{old_no}</span>
                     <span class="no">{new_no}</span>
-                    <span>{text}</span>
+                    <span>{line_content(line.kind, &line.text, tokens.as_deref())}</span>
                 </div>
                 {marker}
             </>
@@ -213,7 +272,7 @@ fn line_view(
                 </span>
                 <span class="no">{old_no}</span>
                 <span class="no">{new_no}</span>
-                <span>{text}</span>
+                <span>{line_content(line.kind, &line.text, tokens.as_deref())}</span>
             </label>
             {marker}
         </>

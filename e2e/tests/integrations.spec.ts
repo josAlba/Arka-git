@@ -228,3 +228,21 @@ test.describe('Capturas de Integraciones', () => {
     await shot('clonar-progreso', clone);
   });
 });
+
+test('Rediseño · recuerda el destino elegido aunque se cierre el asistente', async ({ page }) => {
+  await openCloneWizard(page);
+  const destination = async () => {
+    await page.getByRole('button', { name: 'Siguiente →' }).click();
+    await page.locator('.clone-repo', { hasText: 'ana-e2e/web' }).click();
+  };
+  await destination();
+  await page.getByRole('button', { name: 'Elegir…' }).click();
+  const folder = page.getByLabel('Carpeta donde guardarlo');
+  await expect(folder).not.toHaveValue('');
+  const chosen = await folder.inputValue();
+  await page.reload();
+  await page.locator('.dash-new').click();
+  await page.getByRole('menuitem', { name: 'Clonar' }).click();
+  await destination();
+  await expect(folder).toHaveValue(chosen);
+});

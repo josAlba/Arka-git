@@ -270,7 +270,8 @@ mod tests {
             messages: vec![PromptMessage {
                 role: ChatRole::User,
                 content: "hola".into(),
-            }],
+            }]
+            .into(),
             max_tokens,
             effort: Default::default(),
         }
