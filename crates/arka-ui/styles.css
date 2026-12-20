@@ -3283,7 +3283,7 @@ select {
   transform-origin: 32px top;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .worktree-popover { animation: worktree-open 180ms var(--ease-out); }
+  .worktree-popover { animation: worktree-open var(--dur-1) var(--ease-out); }
 }
 @keyframes worktree-open {
   from { opacity: 0; transform: translateY(-6px) scale(.98); }
