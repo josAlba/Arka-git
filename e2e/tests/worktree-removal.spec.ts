@@ -85,3 +85,17 @@ test.describe('#400 E2E · Eliminar worktree en segundo plano', () => {
     await expect(chip).toHaveCount(0);
   });
 });
+
+test('el selector de worktrees muestra la ruta, respeta movimiento reducido y devuelve el foco', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await gotoProjects(page);
+  await openMainRepo(page);
+  const trigger = page.locator('.worktree-switch');
+  await trigger.click();
+  const menu = page.locator('.worktree-popover');
+  await expect(menu).toHaveCSS('animation-name', 'none');
+  await expect(menu.locator('.worktab-path', { hasText: REPO_BACKUP })).toBeVisible();
+  await expect(menu.locator('.worktab-tab').first()).toHaveCSS('outline-style', 'none');
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+});

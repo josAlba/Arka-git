@@ -385,9 +385,23 @@ pub fn RepoMemoryView(repo: String) -> impl IntoView {
         review,
         notes,
         selected: RwSignal::new(None),
-        center: RwSignal::new(CenterTab::Map),
+        center: RwSignal::new(None),
         review_wizard: RwSignal::new(false),
     };
+    // Elegir solo al recibir el primer estado. Una recarga no debe cambiar la pestaña.
+    Effect::new(move |_| {
+        if ctx.center.get_untracked().is_none()
+            && let Some(indexed) = status
+                .data
+                .with(|s| s.as_ref().map(|s| s.indexed_rev.is_some()))
+        {
+            ctx.center.set(Some(if indexed {
+                CenterTab::Map
+            } else {
+                CenterTab::History
+            }));
+        }
+    });
     let aside_tab = RwSignal::new(AsideTab::Activity);
     // Al terminar una indexación cambian el repo map y el mapa de módulos: recárgalos.
     let running = Memo::new(move |_| status.data.with(|s| s.as_ref().is_some_and(|s| s.running)));

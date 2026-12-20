@@ -120,6 +120,9 @@ test.describe('F-23.3 E2E · Clonar por pasos', () => {
 
     // Paso 2: búsqueda con espera entre pulsaciones.
     await dialog.getByLabel('Buscar repositorio').fill('infra');
+    const search = dialog.getByLabel('Buscar repositorio');
+    await expect(search).toHaveCSS('outline-style', 'none');
+    await expect(search).toHaveCSS('box-shadow', 'none');
     await expect(dialog.locator('.clone-repo')).toHaveCount(1);
     await expectNoSeriousViolations(page, '[role="dialog"]');
     await dialog.locator('.clone-repo', { hasText: 'ana-e2e/infra' }).click();

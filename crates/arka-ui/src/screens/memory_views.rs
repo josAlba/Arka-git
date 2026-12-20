@@ -44,7 +44,7 @@ pub struct MemoryCtx {
     pub notes: Async<Vec<CommitInsightDto>>,
     /// Módulo seleccionado en el mapa (su `id`).
     pub selected: RwSignal<Option<String>>,
-    pub center: RwSignal<CenterTab>,
+    pub center: RwSignal<Option<CenterTab>>,
     /// Abre el asistente «Revisar historial de la rama principal».
     pub review_wizard: RwSignal<bool>,
 }
@@ -911,7 +911,7 @@ fn timeline_item(
                         title=move || t("memory.history.open_module")
                         on:click=move |_| {
                             ctx.selected.set(Some(id.clone()));
-                            ctx.center.set(CenterTab::Map);
+                            ctx.center.set(Some(CenterTab::Map));
                         }
                     >
                         {label}
@@ -1075,6 +1075,7 @@ pub fn MemoryCenter(
     #[prop(into)] on_index: Callback<()>,
     #[prop(into)] on_symbol: Callback<String>,
 ) -> impl IntoView {
+    let active = move || ctx.center.get().unwrap_or(CenterTab::Map);
     let tab = move |which: CenterTab,
                     id: &'static str,
                     panel: &'static str,
@@ -1082,13 +1083,13 @@ pub fn MemoryCenter(
                     label: fn() -> String| {
         view! {
             <button
-                class=move || if ctx.center.get() == which { "mm-viewtab active" } else { "mm-viewtab" }
+                class=move || if active() == which { "mm-viewtab active" } else { "mm-viewtab" }
                 role="tab"
                 id=id
                 aria-controls=panel
-                aria-selected=move || (ctx.center.get() == which).to_string()
-                tabindex=move || if ctx.center.get() == which { "0" } else { "-1" }
-                on:click=move |_| ctx.center.set(which)
+                aria-selected=move || (active() == which).to_string()
+                tabindex=move || if active() == which { "0" } else { "-1" }
+                on:click=move |_| ctx.center.set(Some(which))
             >
                 <Icon name=icon />
                 {move || label()}
@@ -1105,7 +1106,7 @@ pub fn MemoryCenter(
                 on:keydown=move |e: web_sys::KeyboardEvent| {
                     let next = match e.key().as_str() {
                         "ArrowRight" | "ArrowLeft" | "Home" | "End" => {
-                            match (e.key().as_str(), ctx.center.get_untracked()) {
+                            match (e.key().as_str(), ctx.center.get_untracked().unwrap_or(CenterTab::Map)) {
                                 ("Home", _) => CenterTab::Map,
                                 ("End", _) => CenterTab::History,
                                 (_, CenterTab::Map) => CenterTab::History,
@@ -1115,7 +1116,7 @@ pub fn MemoryCenter(
                         _ => return,
                     };
                     e.prevent_default();
-                    ctx.center.set(next);
+                    ctx.center.set(Some(next));
                     let id = match next {
                         CenterTab::Map => "memory-tab-map",
                         CenterTab::History => "memory-tab-history",
@@ -1131,7 +1132,7 @@ pub fn MemoryCenter(
                 {tab(CenterTab::Map, "memory-tab-map", "memory-panel-map", "map", || t("memory.view_map"))}
                 {tab(CenterTab::History, "memory-tab-history", "memory-panel-history", "history", || t("memory.view_history"))}
             </div>
-            {move || match ctx.center.get() {
+            {move || match active() {
                 CenterTab::Map => view! { <ModuleMapView ctx=ctx on_index=on_index on_symbol=on_symbol /> }.into_any(),
                 CenterTab::History => view! { <HistoryView ctx=ctx /> }.into_any(),
             }}
