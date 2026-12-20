@@ -4,6 +4,17 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+## [0.23.1] - 2026-12-20
+
+### Corregido
+
+- **Interfaz** (#438): la paleta ya no se desplaza en horizontal y clonar o editar un commit no duplica el foco. El
+  buscador de ramas se integra en la barra lateral. En el asistente se alinean modelo y memoria, el historial tiene
+  fondo opaco y los paneles de la ventana quedan separados.
+- **Historia se abre aunque el repositorio aún no tenga índice**, respeta la selección manual y mantiene las esquinas
+  al desplazar la columna.
+- El selector de worktrees muestra rama, ruta y acciones, con animación compatible con movimiento reducido.
+
 ## [0.23.0] - 2026-12-20
 
 ### Añadido
