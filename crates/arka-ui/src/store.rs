@@ -485,7 +485,7 @@ pub struct Store {
     terminal_seq: StoredValue<u64>,
 }
 
-fn storage() -> Option<web_sys::Storage> {
+pub(crate) fn storage() -> Option<web_sys::Storage> {
     web_sys::window().and_then(|w| w.local_storage().ok().flatten())
 }
 
@@ -523,7 +523,11 @@ fn load_open(spec: &PanelSpec) -> bool {
     PanelSpec::parse_open(raw.as_deref())
 }
 
-fn save_pref(key: &str, value: &str) {
+pub(crate) fn load_pref(key: &str) -> Option<String> {
+    storage()?.get_item(key).ok().flatten()
+}
+
+pub(crate) fn save_pref(key: &str, value: &str) {
     if let Some(s) = storage() {
         let _ = s.set_item(key, value);
     }

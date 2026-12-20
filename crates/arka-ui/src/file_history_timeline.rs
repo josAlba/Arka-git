@@ -9,7 +9,7 @@ use arka_contract::FileHistoryEntryDto;
 /// Ancho virtual de la línea de vida para agrupar puntos por proximidad visual.
 pub const TIMELINE_WIDTH: f64 = 1000.0;
 /// Distancia mínima (en px del ancho virtual) entre dos puntos para no agruparlos.
-pub const TIMELINE_MIN_GAP: f64 = 16.0;
+pub const TIMELINE_MIN_GAP: f64 = 54.0;
 
 /// Un punto de la línea de vida: un commit o un grupo de commits muy próximos.
 #[derive(Debug, Clone, PartialEq)]
@@ -388,6 +388,19 @@ mod tests {
             path: path.into(),
             previous_path: previous_path.map(str::to_string),
         }
+    }
+
+    #[test]
+    fn agrupa_avatares_al_estrechar_sin_perder_el_commit_activo() {
+        let rows = vec![
+            entry("c3", "2024-01-01T00:00:00Z", "M", "a", None),
+            entry("c2", "2023-12-01T00:00:00Z", "M", "a", None),
+            entry("c1", "2023-01-01T00:00:00Z", "A", "a", None),
+        ];
+        let narrow = timeline_points(&rows, 320.0, TIMELINE_MIN_GAP);
+        assert_eq!(narrow.len(), 2);
+        assert_eq!(selected_point(&narrow, Some(1)), Some(1));
+        assert_eq!(timeline_points(&rows, 900.0, TIMELINE_MIN_GAP).len(), 3);
     }
 
     #[test]

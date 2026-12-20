@@ -4,6 +4,7 @@ pub mod assistant;
 pub mod bisect;
 pub mod branch_pair_flow;
 pub mod changes_view;
+pub mod commit_picker;
 pub mod compare;
 pub mod engram;
 pub mod git_config;

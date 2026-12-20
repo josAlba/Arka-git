@@ -418,7 +418,8 @@ fn Bubble(
         let (name, email) = me.unwrap_or_else(|| (t("assistant.you"), None));
         view! { <Avatar name=name email=email.unwrap_or_default() size=24 /> }.into_any()
     } else {
-        view! { <span class="assistant-avatar-ai" aria-hidden="true"><Icon name="sparkle" /></span> }.into_any()
+        view! { <span class="assistant-avatar-ai" aria-hidden="true"><Icon name="branch" /></span> }
+            .into_any()
     };
     view! {
         <div class=if user { "assistant-msg user" } else { "assistant-msg" }>
@@ -1255,6 +1256,37 @@ pub fn AssistantPanel(
         }
     });
     let history_open = RwSignal::new(false);
+    // La preferencia de escritorio es independiente de la apertura temporal en compacto.
+    let narrow = || {
+        crate::panels::compact_assistant(
+            window()
+                .inner_width()
+                .ok()
+                .and_then(|w| w.as_f64())
+                .unwrap_or(520.0),
+        )
+    };
+    let compact = RwSignal::new(window_mode && narrow());
+    let pinned = RwSignal::new(true);
+    let drawer = RwSignal::new(false);
+    let sidebar_visible = move || {
+        if compact.get() {
+            drawer.get()
+        } else {
+            pinned.get()
+        }
+    };
+    let history_button = NodeRef::<leptos::html::Button>::new();
+    if window_mode {
+        let resize = window_event_listener(leptos::ev::resize, move |_| {
+            let next = narrow();
+            if compact.get_untracked() != next {
+                drawer.set(false);
+                compact.set(next);
+            }
+        });
+        on_cleanup(move || resize.remove());
+    }
     // #392: columna izquierda de conversaciones (solo en ventana aparte).
     let show_archived = RwSignal::new(false);
     let open_menu = RwSignal::new(None::<String>);
@@ -1283,6 +1315,7 @@ pub fn AssistantPanel(
     // #227: modo del composer (chat con contexto, investigar o plan).
     let mode = RwSignal::new(ComposerMode::default());
     let input_ref = NodeRef::<Textarea>::new();
+    let sparks = crate::appearance::Sparks::new();
 
     let branches = use_async(move || {
         call(VcBranches {
@@ -2250,6 +2283,7 @@ pub fn AssistantPanel(
                     title=move || title.get_value()
                     on:click=move |_| {
                         open_menu.set(None);
+                        drawer.set(false);
                         load_conversation.run(id.get_value());
                     }
                 >
@@ -2361,8 +2395,32 @@ pub fn AssistantPanel(
         <aside
             class=move || if open.get() { "assistant-panel open" } else { "assistant-panel closed" }
             aria-label=move || t("assistant.title")
+            on:keydown=move |e: web_sys::KeyboardEvent| {
+                if e.key() == "Escape" && drawer.get_untracked() && !e.default_prevented() {
+                    e.prevent_default();
+                    e.stop_propagation();
+                    drawer.set(false);
+                    if let Some(button) = history_button.get() {
+                        let _ = button.focus();
+                    }
+                }
+            }
         >
             <header class="assistant-head">
+                <Show when=move || window_mode>
+                    <button
+                        type="button" node_ref=history_button class="icon-btn assistant-history-toggle"
+                        aria-expanded=move || sidebar_visible().to_string()
+                        aria-label=move || t("assistant.history_aria")
+                        title=move || t("assistant.history_aria")
+                        on:click=move |_| {
+                            let state = if compact.get_untracked() { drawer } else { pinned };
+                            state.update(|visible| *visible = !*visible);
+                        }
+                    >
+                        <Icon name="panel-left" />
+                    </button>
+                </Show>
                 <Show when=move || !window_mode fallback=|| ()>
                     <button
                         class="icon-btn assistant-history-toggle" aria-expanded=move || history_open.get().to_string()
@@ -2373,7 +2431,7 @@ pub fn AssistantPanel(
                         <Icon name="list" />
                     </button>
                 </Show>
-                <span class="assistant-mark"><Icon name="sparkle" /></span>
+                <span class="assistant-mark"><Icon name="branch" /></span>
                 <div class="grow">
                     <div class="assistant-head-title">{move || t("assistant.panel_title")}</div>
                     <div class="assistant-head-sub ellipsis">{repo_label.clone()}</div>
@@ -2443,19 +2501,24 @@ pub fn AssistantPanel(
 
             <div class="assistant-workspace">
             <Show when=move || window_mode fallback=|| ()>
-                <aside class="assistant-sidebar" role="navigation" aria-label=move || t("assistant.conversations")>
+                <Show when=move || drawer.get()>
+                    <div class="assistant-scrim" aria-hidden="true" on:click=move |_| drawer.set(false)></div>
+                </Show>
+                <aside class="assistant-sidebar" class:collapsed=move || !sidebar_visible()
+                    inert=move || (!sidebar_visible()).then_some("") role="navigation" aria-label=move || t("assistant.conversations")>
                     <div class="assistant-sidebar-head">
                         <button
                             type="button"
-                            class="btn ai sm assistant-sidebar-new"
+                            class="btn ghost sm assistant-sidebar-new"
                             disabled=busy
                             on:click=move |_| {
                                 show_archived.set(false);
                                 open_menu.set(None);
+                                drawer.set(false);
                                 reset();
                             }
                         >
-                            <Icon name="plus" /> " " {move || t("assistant.new_conversation")}
+                            <Icon name="pencil" /> " " {move || t("assistant.new_conversation")}
                         </button>
                     </div>
                     <div class="assistant-sidebar-list">
@@ -2526,7 +2589,7 @@ pub fn AssistantPanel(
                 </div>
             </Show>
 
-            <div class="assistant-content">
+            <div class="assistant-content" inert=move || drawer.get().then_some("")>
                 <nav class="assistant-tabs" aria-label=move || t("app.tabs")>
                     {move || tabs.get().into_iter().map(|(id, title)| {
                         let select = id.clone();
@@ -2553,7 +2616,7 @@ pub fn AssistantPanel(
             <div class="assistant-thread" node_ref=scroller aria-live="polite">
                 <Show when=move || messages.with(Vec::is_empty) && streaming.get().is_none() fallback=|| ()>
                     <div class="assistant-empty">
-                        <div class="assistant-empty-mark" aria-hidden="true"><Icon name="sparkle" /></div>
+                        <div class="assistant-empty-mark" aria-hidden="true"><Icon name="terminal" /></div>
                         <h3 class="assistant-empty-title">{move || t("assistant.ask")}</h3>
                         <p class="assistant-empty-hint">{move || t("assistant.ask_hint")}</p>
                         {move || {
@@ -2823,6 +2886,7 @@ pub fn AssistantPanel(
                         .collect_view()}
                 </div>
                 <div class="assistant-box">
+                    {sparks.layer()}
                     <div class="assistant-chips">{chips}</div>
                     <textarea
                         class="textarea assistant-input" disabled=move || switching.get()
@@ -2835,7 +2899,12 @@ pub fn AssistantPanel(
                             ComposerMode::Plan => t("assistant.placeholder_plan"),
                         }
                         prop:value=move || draft.get()
-                        on:input=move |e| draft.set(event_target_value(&e))
+                        on:input=move |e| {
+                            if wasm_bindgen::JsCast::dyn_ref::<web_sys::InputEvent>(&e).is_some_and(|input| input.input_type().starts_with("insert") && !input.is_composing()) {
+                                sparks.emit();
+                            }
+                            draft.set(event_target_value(&e));
+                        }
                         on:keydown=move |e| {
                             let key = e.key();
                             let pressed = ComposerKey {

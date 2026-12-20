@@ -505,13 +505,14 @@ fn General() -> impl IntoView {
                     <section class="settings-group" aria-labelledby=group.heading_id()>
                         <h3 id=group.heading_id()>{title}</h3>
                         {settings_in(group).into_iter().map(&row).collect_view()}
+                        {(group == GeneralGroup::Appearance).then(|| view! { <crate::appearance::VisualSettings /> })}
                     </section>
                 }
             })
             .collect_view();
         Some(view! {
             <div class="col settings-general">
-                <ViewHeader title=move || t("settings.general") />
+                <ViewHeader icon="gear" title=move || t("settings.general") />
                 {groups}
             </div>
         })
@@ -599,7 +600,7 @@ fn TerminalSection() -> impl IntoView {
         let app = d.terminal_app.clone().unwrap_or_default();
         Some(view! {
             <div class="col" style="gap: 18px">
-                <ViewHeader title=move || t("settings.terminal") />
+                <ViewHeader icon="terminal" title=move || t("settings.terminal") />
                 <p class="muted" style="margin: 0">
                     {move || t("settings.terminal_intro")}
                     <kbd>"Ctrl/Cmd+J"</kbd>
@@ -765,7 +766,7 @@ fn SignaturesSection() -> impl IntoView {
         Some(view! {
             <div class="col settings-signatures" style="gap: 18px">
                 <ViewHeader
-                    title=move || t("settings.signatures")
+                    icon="shield-check" title=move || t("settings.signatures")
                     description=Signal::derive(move || Some(t("settings.signatures_intro")))
                 />
                 <Toggle
@@ -945,7 +946,7 @@ fn AiSection() -> impl IntoView {
         let lang = d.language;
         Some(view! {
             <div class="col" style="gap: 18px">
-                <ViewHeader title=move || t("settings.ai_title")>
+                <ViewHeader icon="sparkle" title=move || t("settings.ai_title")>
                     <button class="btn ai" on:click=move |_| store.set_ai_wizard(true)>
                         <span class="icon sparkle">
                             <Icon name="sparkle" />
@@ -1783,7 +1784,7 @@ fn Profiles() -> impl IntoView {
         let empty = d.profiles.is_empty();
         Some(view! {
             <div class="col" style="gap: 18px">
-                <ViewHeader title=move || t("settings.profiles_title")>
+                <ViewHeader icon="user" title=move || t("settings.profiles_title")>
                     <button class="btn primary" on:click=move |_| editing.set(Some(empty_profile()))>
                         <Icon name="plus" />
                         {move || t("settings.profile_new")}
@@ -1887,7 +1888,7 @@ fn AdvancedSection() -> impl IntoView {
     view! {
         <div class="col settings-advanced" style="gap: 18px">
             <ViewHeader
-                title=move || t("settings.advanced")
+                icon="warn" title=move || t("settings.advanced")
                 description=Signal::derive(move || Some(t("settings.advanced_intro")))
             />
             <section class="settings-card reflog-expire-card" aria-labelledby="reflog-expire-title">
@@ -1998,13 +1999,15 @@ pub fn Settings() -> impl IntoView {
     ];
     view! {
         <div class="settings">
-            <nav>
+            <nav aria-label=move || t("app.settings")>
+                <strong class="settings-label">{move || t("app.settings")}</strong>
                 {items
                     .into_iter()
                     .map(|(id, icon)| {
                         view! {
                             <button
                                 class=move || if section.get() == id { "side-item current" } else { "side-item " }
+                                aria-current=move || (section.get() == id).then_some("page")
                                 on:click=move |_| section.set(id)
                             >
                                 <span class="icon">

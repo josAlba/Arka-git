@@ -318,12 +318,27 @@ pub fn CompareView(
     });
     let datalist_id = "compare-refs";
 
+    let invalidate = move || {
+        seq.update_value(|n| *n += 1);
+        result.set(None);
+        loading.set(false);
+        error.set(None);
+    };
     let picker = move |label: fn() -> String, class: &'static str, value: RwSignal<String>| {
         view! {
-            <label class=format!("compare-picker {class}")>
-                <span class="compare-picker-label">{move || label()}</span>
+            <div class=format!("compare-picker {class}")>
+                <div class="ref-heading">
+                    <Icon name="branch" />
+                <span class="compare-picker-label">{label}</span>
+                    {move || result.with(|r|r.as_ref().map(|d|{
+                        let n=if class=="compare-base"{d.behind}else{d.ahead};
+                        view!{<span class="ref-count">{crate::i18n::tp("visual.single","visual.unique",n as usize)}</span>}
+                    }))}
+                </div>
+                <div class="ref-field">
                 <input
                     class="input mono"
+                    title=move || value.get()
                     type="text"
                     list=datalist_id
                     autocomplete="off"
@@ -331,14 +346,22 @@ pub fn CompareView(
                     placeholder=move || t("compare.ref_placeholder")
                     aria-label=label
                     prop:value=move || value.get()
-                    on:input=move |e| value.set(event_target_value(&e))
-                    on:keydown=move |e: web_sys::KeyboardEvent| {
-                        if e.key() == "Enter" {
-                            run.run(());
-                        }
+                    on:input=move |e| {
+                        value.set(event_target_value(&e));
+                        invalidate();
                     }
                 />
-            </label>
+                <select class="select ref-select" aria-label=move ||format!("{} · {}",t("visual.refs"),label())
+                    on:change=move |e|{
+                        let name=event_target_value(&e);
+                        if !name.is_empty(){value.set(name);invalidate();}
+                        event_target::<web_sys::HtmlSelectElement>(&e).set_selected_index(0);
+                    }>
+                    <option value="">{move ||t("visual.refs")}</option>
+                    {move ||suggestions.get().into_iter().map(|name|view!{<option value=name.clone()>{name.clone()}</option>}).collect_view()}
+                </select>
+                </div>
+            </div>
         }
     };
 
@@ -349,7 +372,7 @@ pub fn CompareView(
                 description=Signal::derive(move || Some(t("compare.subtitle")))
                 icon="swap"
                 class="compare-head"
-            >
+            />
                 <form
                     class="compare-pickers"
                     on:submit=move |e| {
@@ -373,7 +396,7 @@ pub fn CompareView(
                         {move || format!(" {}", t("compare.run"))}
                     </button>
                 </form>
-            </ViewHeader>
+
             <datalist id=datalist_id>
                 {move || {
                     suggestions

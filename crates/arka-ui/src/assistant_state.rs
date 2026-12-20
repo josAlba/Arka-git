@@ -488,6 +488,33 @@ pub fn format_cost(model: &str, input_tokens: u64, output_tokens: u64) -> Option
     }
 }
 
+/// Símbolos del efecto al escribir. Los índices coinciden con las preferencias guardadas.
+pub fn typing_icons(style: u8) -> &'static [&'static str] {
+    if style == 0 {
+        &[
+            "branch",
+            "commit",
+            "pull-request",
+            "merge",
+            "tag",
+            "push",
+            "stash",
+            "pull",
+        ]
+    } else {
+        &[
+            "terminal",
+            "branch",
+            "bug",
+            "commit",
+            "pull-request",
+            "file-text",
+            "merge",
+            "tag",
+        ]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -789,4 +816,25 @@ mod tests {
         assert!(!Suggestion::Release.attaches_changes());
         assert_eq!(Suggestion::Overview.icon(), "map");
     }
+}
+
+#[test]
+fn typing_effects_rotate_git_and_developer_symbols() {
+    for style in [0, 1] {
+        let icons = typing_icons(style);
+        assert!(icons.contains(&"branch"));
+        assert!(icons.contains(&"commit"));
+        assert!(
+            icons
+                .iter()
+                .all(|name| crate::icon_set::svg(name).is_some())
+        );
+        assert!(
+            !icons
+                .iter()
+                .any(|name| matches!(*name, "package" | "send" | "sparkle"))
+        );
+    }
+    assert!(typing_icons(1).contains(&"terminal"));
+    assert!(typing_icons(0).contains(&"merge"));
 }

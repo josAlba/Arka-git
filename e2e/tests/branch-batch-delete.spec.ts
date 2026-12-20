@@ -153,7 +153,10 @@ test.describe('#407 F-05 · selección múltiple y borrado en lote de ramas', ()
   }) => {
     await branchButton(page, 'feature/a').click({ modifiers: ['ControlOrMeta'] });
     await expect(branchRow(page, 'feature/a').locator('.branch-check')).toBeChecked();
-    await expect(page.locator('.branch-selection-bar')).toContainText('1 seleccionadas');
+    const selection = page.locator('.branch-selection-bar');
+    await expect(selection).toContainText('1 seleccionada');
+    expect(await selection.evaluate(el => el.clientHeight)).toBeLessThanOrEqual(40);
+    await expect(selection.locator('.branch-delete-selected')).toHaveAccessibleName('Eliminar seleccionadas (1)');
 
     await branchButton(page, 'feature/b').click({ modifiers: ['Shift'] });
     await expect(branchRow(page, 'feature/a').locator('.branch-check')).toBeChecked();

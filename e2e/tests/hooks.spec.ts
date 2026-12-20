@@ -47,6 +47,15 @@ async function openHooks(page: Page) {
 }
 
 test.describe('F-29 E2E · Hooks de git', () => {
+  test('sin hooks muestra un ejemplo y una sola acción de instalación', async ({ page }) => {
+    await gotoProjects(page, { fixtures: { hooks: { ...hooks, hooks: [], managers: [] } } });
+    await openMainRepo(page);
+    await openRepoTab(page, 'Hooks');
+    await expect(page.locator('.hooks-empty .hooks-example')).toContainText('feat(ui)');
+    await expect(page.locator('.hooks-install')).toHaveCount(1);
+    await expect(page.locator('.hooks-empty .hooks-install')).toBeEnabled();
+  });
+
   test('lista los hooks con estado, gestor, permisos y última salida', async ({ page }) => {
     await gotoProjects(page);
     await openMainRepo(page);

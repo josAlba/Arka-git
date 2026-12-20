@@ -507,7 +507,7 @@ pub(crate) fn GitConfigSection() -> impl IntoView {
     view! {
         <div class="col git-config" style="gap: 18px">
             <ViewHeader
-                title=move || t("settings.git_config_section")
+                icon="file-text" title=move || t("settings.git_config_section")
                 description=Signal::derive(move || Some(t("git_config.intro")))
             />
             <div class="row git-config-scope">

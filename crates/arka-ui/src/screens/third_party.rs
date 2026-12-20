@@ -49,7 +49,7 @@ pub fn ThirdPartySection() -> impl IntoView {
     view! {
         <div class="col third-party" style="gap: 18px">
             <ViewHeader
-                title=move || t("settings.third_party")
+                icon="package" title=move || t("settings.third_party")
                 description=Signal::derive(move || Some(t("third_party.intro")))
                 status=ViewFn::from(summary)
             >

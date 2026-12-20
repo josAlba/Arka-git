@@ -81,6 +81,19 @@ impl PanelSpec {
     }
 }
 
+/// El historial no debe quitar espacio al chat en ventanas estrechas.
+pub fn compact_assistant(width: f64) -> bool {
+    width <= 620.0
+}
+
+pub const FILE_HISTORY: PanelSpec = PanelSpec {
+    key: "arka.panel.file-history",
+    min: 216,
+    max: 420,
+    default: 284,
+    invert: false,
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,4 +139,16 @@ mod tests {
         assert_eq!(ASSISTANT.dragged(380, -10_000.0), ASSISTANT.max);
         assert_eq!(ASSISTANT.width_key(), "arka.panel.assistant.width");
     }
+}
+
+#[test]
+fn conversation_drawer_and_history_split_fit_small_windows() {
+    assert!(compact_assistant(360.0));
+    assert!(compact_assistant(520.0));
+    assert!(compact_assistant(620.0));
+    assert!(!compact_assistant(621.0));
+    assert_eq!(FILE_HISTORY.parse_width(None), 284);
+    assert_eq!(FILE_HISTORY.dragged(284, -300.0), 216);
+    assert_eq!(FILE_HISTORY.stepped(284, true), 300);
+    assert_eq!(FILE_HISTORY.parse_width(Some("9999")), 420);
 }

@@ -17,6 +17,7 @@
   },
   "app": {
     "withGlobalTauri": true,
+    "macOSPrivateApi": true,
     "windows": [
       {
         "label": "main",
@@ -27,7 +28,8 @@
         "minHeight": 640,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
-        "backgroundColor": "#0b0e14",
+        "transparent": true,
+        "windowEffects": { "effects": ["sidebar"], "state": "active" },
         "backgroundThrottling": "disabled",
         "visible": false
       }
