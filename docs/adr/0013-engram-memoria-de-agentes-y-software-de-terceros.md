@@ -19,7 +19,8 @@ esquema SQLite de Engram.
 1. **Vista de solo lectura por la API HTTP local de Engram** (`127.0.0.1:7437`, `ENGRAM_PORT`, `ENGRAM_HTTP_URL`):
    `/health`, `/project/current?cwd=`, `/observations/recent` y `/search`. Puerto `EngramGateway` en el contexto nuevo
    `agent_memory` de `arka-core`; adaptador `EngramHttp` en `arka-infra`. Si el servicio no responde y Engram está
-   instalado, «Iniciar Engram» ejecuta `engram run -d` (el demonio oficial).
+   instalado, «Iniciar Engram» ejecuta `engram run -d` (el demonio oficial). `/project/current` (que lleva la ruta del
+   repositorio) solo se pide a un Engram local; con uno remoto el proyecto es el nombre de la carpeta.
 2. **Puente MCP por stdio, un proceso por petición.** El MCP de Arka añade a `tools/list` las herramientas `mem_*` de
    `engram mcp --tools=agent` (mismos nombres y esquemas, con un argumento opcional `repo`) y reenvía `tools/call`:
    lanza `engram mcp` con el repositorio como directorio de trabajo, escribe `initialize` + la llamada en stdin y lee
