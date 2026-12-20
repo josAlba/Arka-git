@@ -1,13 +1,12 @@
 //! F-25: reflog, foto de referencias y movimientos seguros de HEAD/ramas sobre la CLI de git.
 
 use arka_contract::ReflogActionDto;
-use arka_core::shared::AppResult;
+use arka_core::shared::{AppResult, GitRevision};
 use arka_core::version_control::application::ports::{RefGateway, RestoreMode};
 use arka_core::version_control::domain::{RefSnapshot, ReflogEntry, UnreachableCommit};
 use async_trait::async_trait;
 
 use super::runner::{GitOptions, GitRunner};
-use super::version_control::safe_ref;
 use crate::git_args;
 
 /// `%H␟%gd␟%gs`: hash, selector con fecha (`--date=iso-strict`) y asunto del reflog.
@@ -155,14 +154,18 @@ impl RefGateway for GitRefs {
             .await;
         let tracked = match tracked {
             Some(name) => {
-                let name = safe_ref(name)?;
+                let name = GitRevision::parse(
+                    name,
+                    "vc.invalid-ref",
+                    format!("Referencia no válida: {name}"),
+                )?;
                 self.optional(
                     repo,
                     &git_args![
                         "rev-parse",
                         "--verify",
                         "--quiet",
-                        format!("refs/heads/{name}")
+                        format!("refs/heads/{}", name.value())
                     ],
                 )
                 .await
@@ -173,11 +176,16 @@ impl RefGateway for GitRefs {
             branch,
             head,
             tracked,
+            tracked_branches: Vec::new(),
         })
     }
 
     async fn reflog(&self, repo: &str, reference: &str, limit: u32) -> AppResult<Vec<ReflogEntry>> {
-        let reference = safe_ref(reference)?;
+        let reference = GitRevision::parse(
+            reference,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {reference}"),
+        )?;
         // Un repo sin commits no tiene reflog: lista vacía en vez de error.
         let out = self
             .git
@@ -190,49 +198,75 @@ impl RefGateway for GitRefs {
                     format!("--format={REFLOG_FORMAT}"),
                     "-n",
                     limit.to_string(),
-                    reference,
+                    reference.value(),
                     "--"
                 ],
             )
             .await
             .unwrap_or_default();
-        Ok(parse_reflog(&out, reference))
+        Ok(parse_reflog(&out, reference.value()))
     }
 
     async fn reset_to(&self, repo: &str, target: &str, mode: RestoreMode) -> AppResult<()> {
-        let target = safe_ref(target)?;
+        let target = GitRevision::parse(
+            target,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {target}"),
+        )?;
         let flag = match mode {
             RestoreMode::Soft => "--soft",
             RestoreMode::Keep => "--keep",
         };
         self.git
-            .exec(repo, &git_args!["reset", flag, target, "--"])
+            .exec(repo, &git_args!["reset", flag, target.value(), "--"])
             .await
             .map(drop)
     }
 
     async fn move_branch(&self, repo: &str, branch: &str, target: &str) -> AppResult<()> {
-        let branch = safe_ref(branch)?;
-        let target = safe_ref(target)?;
+        let branch = GitRevision::parse(
+            branch,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {branch}"),
+        )?;
+        let target = GitRevision::parse(
+            target,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {target}"),
+        )?;
         self.git
-            .exec(repo, &git_args!["branch", "-f", branch, target])
+            .exec(
+                repo,
+                &git_args!["branch", "-f", branch.value(), target.value()],
+            )
             .await
             .map(drop)
     }
 
     async fn diff_to(&self, repo: &str, target: &str, own_changes: bool) -> AppResult<String> {
-        let target = safe_ref(target)?;
+        let target = GitRevision::parse(
+            target,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {target}"),
+        )?;
         let args = if own_changes {
             git_args![
                 "show",
                 "--format=",
                 "--no-ext-diff",
                 "--no-color",
-                target,
+                target.value(),
                 "--"
             ]
         } else {
-            git_args!["diff", "--no-ext-diff", "--no-color", "HEAD", target, "--"]
+            git_args![
+                "diff",
+                "--no-ext-diff",
+                "--no-color",
+                "HEAD",
+                target.value(),
+                "--"
+            ]
         };
         self.git.exec(repo, &args).await
     }

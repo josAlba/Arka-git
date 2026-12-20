@@ -20,5 +20,5 @@ pub use improvements::{
     validate_patch,
 };
 pub use raw_diff::parse_raw_blobs;
-pub use target::{ReviewTarget, safe_path};
+pub use target::ReviewTarget;
 pub use tracking::{commented_lines_changed, fix_status, same_commit};

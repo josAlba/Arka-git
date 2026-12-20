@@ -6,7 +6,7 @@ use std::time::Duration;
 use arka_contract::{
     AiProviderKind, ChatAttachmentDto, DEFAULT_AUTO_FETCH_MINUTES, DEFAULT_GRAVATAR_ENABLED,
     DEFAULT_NOTIFICATIONS_ENABLED, DEFAULT_SIGNATURE_BADGES, ErrorDto, HistoryFilterDto,
-    HookFailureDto, ProjectSnapshotDto, ReviewTargetDto, WorkspaceSnapshot,
+    HookFailureDto, ProjectSnapshotDto, ReviewTargetDto, SyntaxTheme, WorkspaceSnapshot,
 };
 use leptos::prelude::*;
 
@@ -69,6 +69,14 @@ pub enum RepoCommand {
     Undo,
     /// #375: abre el editor de reglas de ignorado (F-27.3) desde cualquier vista.
     IgnoreRules,
+}
+
+/// F-11 (#372): vista central del historial de un archivo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileHistoryTarget {
+    /// Worktree cuyo historial se consulta.
+    pub repo: String,
+    pub path: String,
 }
 
 /// F-12.9: mensaje de commit propuesto por el asistente y pendiente de aplicar al formulario.
@@ -173,6 +181,8 @@ struct RepoArc {
     graph_focus_seen: ArcRwSignal<u32>,
     /// #94: archivo (ruta, preparado) que el panel WIP pide mostrar en Cambios.
     changes_focus: ArcRwSignal<Option<(String, bool)>>,
+    /// #372: historial de archivo abierto en el área central de esta pestaña.
+    file_history: ArcRwSignal<Option<FileHistoryTarget>>,
     /// F-30: comparación pedida desde la barra lateral o la paleta.
     compare_request: ArcRwSignal<Option<CompareRequest>>,
     /// F-30: adjunto que otra vista pide añadir al asistente.
@@ -227,6 +237,7 @@ impl RepoArc {
             graph_focus_tick: ArcRwSignal::new(0),
             graph_focus_seen: ArcRwSignal::new(0),
             changes_focus: ArcRwSignal::new(None),
+            file_history: ArcRwSignal::new(None),
             compare_request: ArcRwSignal::new(None),
             assistant_attachment: ArcRwSignal::new(None),
             assistant_explain: ArcRwSignal::new(None),
@@ -435,6 +446,8 @@ pub struct Store {
     pub auto_fetch_minutes: RwSignal<u32>,
     /// F-28: notificaciones del sistema activas.
     pub notifications_enabled: RwSignal<bool>,
+    /// F-33.9 (#394): tema de resaltado de sintaxis (se aplica al instante en toda la UI).
+    pub syntax_theme: RwSignal<SyntaxTheme>,
     /// F-31: badges de firma en el Historial.
     pub signature_badges: RwSignal<bool>,
     /// Sección destino al abrir Ajustes desde un acceso directo (perfil, IA…).
@@ -595,6 +608,7 @@ impl Store {
             gravatar_enabled: RwSignal::new(DEFAULT_GRAVATAR_ENABLED),
             auto_fetch_minutes: RwSignal::new(DEFAULT_AUTO_FETCH_MINUTES),
             notifications_enabled: RwSignal::new(DEFAULT_NOTIFICATIONS_ENABLED),
+            syntax_theme: RwSignal::new(SyntaxTheme::Follow),
             signature_badges: RwSignal::new(DEFAULT_SIGNATURE_BADGES),
             settings_target: RwSignal::new(None),
             sidebar_open: RwSignal::new(load_open(&panels::SIDEBAR)),
@@ -1286,5 +1300,20 @@ impl Store {
     /// #94: pide a Cambios que seleccione un archivo concreto (y su estado staged).
     pub fn request_changes_focus(&self, repo: &str, path: String, staged: bool) {
         self.arc(repo).changes_focus.set(Some((path, staged)));
+    }
+
+    /// F-11 (#372): historial abierto en el área central de la pestaña `tab`.
+    pub fn file_history(&self, tab: &str) -> RwSignal<Option<FileHistoryTarget>> {
+        RwSignal::from(self.arc(tab).file_history)
+    }
+
+    /// F-11 (#372): abre la vista central del historial de un archivo.
+    pub fn open_file_history(&self, tab: &str, target: FileHistoryTarget) {
+        self.arc(tab).file_history.set(Some(target));
+    }
+
+    /// F-11 (#372): cierra la vista central del historial.
+    pub fn close_file_history(&self, tab: &str) {
+        self.arc(tab).file_history.set(None);
     }
 }

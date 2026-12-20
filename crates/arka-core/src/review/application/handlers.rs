@@ -16,13 +16,16 @@ use super::ports::{
     ReviewStateStore, ReviewSubmission, SubmissionComment,
 };
 use crate::assistant::application::Completion;
-use crate::assistant::application::ports::{Prompt, PromptMessage};
 use crate::review::domain::{
     DraftComment, DraftInput, MAX_AI_DIFF_CHARS, ReviewTarget, annotate_diff, fix_status,
-    parse_findings, parse_raw_blobs, review_system_prompt, review_user_prompt, safe_path,
-    same_commit, truncate_diff,
+    parse_findings, parse_raw_blobs, review_system_prompt, review_user_prompt, same_commit,
+    truncate_diff,
 };
-use crate::shared::{AppResult, Clock, Ctx, DocumentStoreExt, DomainError, Handler, fail};
+use crate::shared::ai::SecretsPolicy;
+use crate::shared::ai::{Prompt, PromptMessage};
+use crate::shared::{
+    AppResult, Clock, Ctx, DocumentStoreExt, DomainError, Handler, RepoRelativePath, fail,
+};
 use crate::version_control::application::ports::RefCompareGateway;
 
 /// Tokens de respuesta para los hallazgos de la IA.
@@ -222,7 +225,12 @@ impl MarkReviewFileHandler {
 impl Handler<MarkReviewFile> for MarkReviewFileHandler {
     async fn handle(&self, p: MarkReviewFile, _ctx: &Ctx) -> AppResult<()> {
         let target = ReviewTarget::parse(&p.target)?;
-        let path = safe_path(&p.path)?;
+        let path = RepoRelativePath::parse(
+            p.path.trim(),
+            "review.invalid-path",
+            format!("Ruta no válida: {}", p.path),
+        )?
+        .into_inner();
         let blob = p.blob.trim();
         if !blob.chars().all(|c| c.is_ascii_hexdigit()) || blob.len() > 64 {
             return fail("review.invalid-blob", "Hash de contenido no válido");
@@ -450,6 +458,7 @@ pub struct ReviewWithAiHandler {
     completion: Completion,
     compare: Arc<dyn RefCompareGateway>,
     git: Arc<dyn ReviewGitReader>,
+    policy: SecretsPolicy,
 }
 
 impl ReviewWithAiHandler {
@@ -462,7 +471,14 @@ impl ReviewWithAiHandler {
             completion,
             compare,
             git,
+            policy: SecretsPolicy::default(),
         }
+    }
+
+    /// Política de secretos con el home real: redacta `$HOME` y secretos antes de enviar el diff.
+    pub fn with_secrets_policy(mut self, policy: SecretsPolicy) -> Self {
+        self.policy = policy;
+        self
     }
 }
 
@@ -470,7 +486,18 @@ impl ReviewWithAiHandler {
 impl Handler<ReviewWithAi> for ReviewWithAiHandler {
     async fn handle(&self, p: ReviewWithAi, ctx: &Ctx) -> AppResult<Vec<ReviewSuggestionDto>> {
         let target = ReviewTarget::parse(&p.target)?;
-        let path = p.path.as_deref().map(safe_path).transpose()?;
+        let path = p
+            .path
+            .as_deref()
+            .map(|raw| {
+                RepoRelativePath::parse(
+                    raw.trim(),
+                    "review.invalid-path",
+                    format!("Ruta no válida: {raw}"),
+                )
+                .map(RepoRelativePath::into_inner)
+            })
+            .transpose()?;
         // Sin proveedor no se lee nada del repositorio.
         self.completion.ensure_configured().await?;
         let compare = self.compare.as_ref();
@@ -499,13 +526,15 @@ impl Handler<ReviewWithAi> for ReviewWithAiHandler {
         if diff.trim().is_empty() {
             return Ok(Vec::new());
         }
+        let diff = self.policy.scrub(&diff).text;
         let (annotated, truncated) = truncate_diff(&annotate_diff(&diff), MAX_AI_DIFF_CHARS);
         let prompt = Prompt {
             system: review_system_prompt(self.completion.language().await?),
             messages: vec![PromptMessage {
                 role: ChatRole::User,
                 content: review_user_prompt(&annotated, truncated),
-            }],
+            }]
+            .into(),
             max_tokens: AI_MAX_TOKENS,
         };
         let raw = self.completion.run(prompt, ctx).await?;
@@ -1078,6 +1107,44 @@ mod tests {
                 .contains(&format!("diff:{MB}..{}:src/a.rs", head()))
         );
         assert!(a.s.git.calls().is_empty());
+    }
+
+    /// S7 (#414): la revisión con IA redacta el `$HOME` inyectado antes de enviar el diff.
+    #[test]
+    fn s7_review_ai_redacta_el_home_con_la_politica() {
+        use crate::review::application::fakes::FakeReviewGit;
+        let s = setup_with(compare(), FakeReviewGateway::default());
+        let ai = Arc::new(FakeAi::new(Ok(r#"{"findings":[]}"#.into())));
+        let store = Arc::new(InMemoryDocumentStore::new(AiSettingsState {
+            active_provider: Some(AiProviderKind::Openrouter),
+            ..Default::default()
+        }));
+        let secrets = Arc::new(MemorySecrets::default());
+        futures::executor::block_on(secrets.set(&secret_key(AiProviderKind::Openrouter), "sk-x"))
+            .unwrap();
+        let registry = Arc::new(AiProviderRegistry::new(vec![ai.clone()]));
+        let git = Arc::new(FakeReviewGit {
+            full: "diff --git a/src/a.rs b/src/a.rs\n@@ -1,1 +1,1 @@\n-x\n+const p = \"/home/ana/secreto/a.rs\";\n".into(),
+            ..Default::default()
+        });
+        let handler = ReviewWithAiHandler::new(
+            Completion::new(store, secrets, registry),
+            s.compare.clone(),
+            git,
+        )
+        .with_secrets_policy(crate::shared::ai::SecretsPolicy::new("/home/ana"));
+        run(
+            &handler,
+            ReviewWithAi {
+                repo: "/r".into(),
+                target: target(Some(7)),
+                path: None,
+            },
+        )
+        .unwrap();
+        let content = &ai.requests()[0].0.messages[0].content;
+        assert!(!content.contains("/home/ana"), "{content}");
+        assert!(content.contains("$HOME/secreto/a.rs"), "{content}");
     }
 
     #[test]

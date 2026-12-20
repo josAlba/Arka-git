@@ -205,6 +205,9 @@ pub struct FileHistoryEntryDto {
     pub date: String,
     /// `A`, `M`, `D`, `R`, `C`, `T`…
     pub status: String,
+    /// Ruta del archivo en ese commit (es la anterior tras un renombrado).
+    #[serde(default)]
+    pub path: String,
     /// Ruta anterior cuando el commit renombró o copió el archivo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub previous_path: Option<String>,

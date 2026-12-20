@@ -1,7 +1,7 @@
 //! Adaptador de `RepositoryMaintenanceReader` y `RepositoryMaintenanceWriter` (F-17.1–F-17.4) sobre `git count-objects`, `gc`,
 //! `remote prune`, `fsck` y `maintenance`.
 
-use arka_core::shared::{AppResult, DomainError, Progress};
+use arka_core::shared::{AppResult, DomainError, GitRevision, Progress};
 use arka_core::version_control::application::ports::{
     CancelToken, RepositoryMaintenanceReader, RepositoryMaintenanceWriter,
 };
@@ -13,7 +13,6 @@ use async_trait::async_trait;
 use std::path::{Path, PathBuf};
 
 use super::runner::{GitOptions, GitRunner, check};
-use super::version_control::safe_ref;
 use crate::git_args;
 
 /// Argumentos de `git gc` (siempre en array, nunca a través de un shell).
@@ -212,14 +211,22 @@ impl RepositoryMaintenanceWriter for GitRepositoryMaintenance {
         progress: Option<Progress>,
         cancel: Option<CancelToken>,
     ) -> AppResult<()> {
-        let remote = safe_ref(remote)?;
+        let remote = GitRevision::parse(
+            remote,
+            "vc.invalid-ref",
+            format!("Referencia no válida: {remote}"),
+        )?;
         let opts = GitOptions {
             progress,
             cancel,
             ..Default::default()
         };
         self.git
-            .exec_with(Some(repo), &git_args!["remote", "prune", remote], &opts)
+            .exec_with(
+                Some(repo),
+                &git_args!["remote", "prune", remote.value()],
+                &opts,
+            )
             .await
             .map(drop)
     }

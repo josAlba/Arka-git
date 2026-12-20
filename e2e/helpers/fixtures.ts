@@ -233,14 +233,14 @@ export function commitDetail(hash: string) {
       {
         path: 'crates/arka-ui/src/a11y.rs',
         status: 'A',
-        additions: 96,
+        additions: 3000,
         deletions: 0,
       },
       {
         path: 'e2e/tests/a11y.spec.ts',
         status: 'M',
-        additions: 42,
-        deletions: 3,
+        additions: 296,
+        deletions: 361,
       },
     ],
   };
@@ -271,6 +271,51 @@ export const activity = {
   ],
 };
 
+/** F-11 (#372): historial de archivo con un renombrado, commits en 2018/2020/2023 y dos muy próximos. */
+export const fileHistory = [
+  {
+    hash: 'a372000000000000000000000000000000000001',
+    shortHash: 'a372000',
+    summary: 'refactor: renombra Evaluator',
+    authorName: 'Ana Pruebas',
+    authorEmail: 'ana.pruebas@e2e.test',
+    date: '2023-05-10T10:00:00Z',
+    status: 'R',
+    path: 'crates/arka-ui/src/a11y.rs',
+    previousPath: 'include/swift/AST/OldEvaluator.h',
+  },
+  {
+    hash: 'a372000000000000000000000000000000000002',
+    shortHash: 'a372001',
+    summary: 'fix: ajusta Evaluator',
+    authorName: 'Luis Masa',
+    authorEmail: 'luis.masa@e2e.test',
+    date: '2023-05-09T10:00:00Z',
+    status: 'M',
+    path: 'include/swift/AST/OldEvaluator.h',
+  },
+  {
+    hash: 'a372000000000000000000000000000000000003',
+    shortHash: 'a372002',
+    summary: 'feat: añade parser',
+    authorName: 'Elena Docs',
+    authorEmail: 'elena.docs@e2e.test',
+    date: '2020-12-15T12:00:00Z',
+    status: 'M',
+    path: 'include/swift/AST/OldEvaluator.h',
+  },
+  {
+    hash: 'a372000000000000000000000000000000000004',
+    shortHash: 'a372003',
+    summary: 'feat: crea Evaluator',
+    authorName: 'Ana Pruebas',
+    authorEmail: 'ana.pruebas@e2e.test',
+    date: '2018-03-20T09:00:00Z',
+    status: 'A',
+    path: 'include/swift/AST/OldEvaluator.h',
+  },
+];
+
 export const status = {
   branch: 'develop',
   detached: false,
@@ -290,6 +335,11 @@ export const status = {
   operation: null,
   canCommit: false,
 };
+
+export const branchDeletePreview: Record<
+  string,
+  { merged?: boolean; ahead?: number; isCurrent?: boolean; worktreePaths?: string[] }
+> = {};
 
 export const branches = {
   local: [
@@ -412,6 +462,7 @@ export const environment = {
 
 export const settings = {
   theme: 'dark',
+  syntaxTheme: 'follow',
   language: 'es',
   gitPath: 'git',
   ghPath: 'gh',
@@ -1930,6 +1981,7 @@ export const fixtures = {
   },
   status,
   branches,
+  branchDeletePreview,
   stashes: [],
   tags: branches.tags,
   repoSize,
@@ -1974,6 +2026,14 @@ export const fixtures = {
   /** #224: deja la investigación en curso (el indicador no desaparece). */
   agentHold: false,
   chatReply: 'Hola, soy **Arka**. ¿En qué te ayudo?',
+  /** #392: hallazgos estructurados que devuelve assistant.chat. */
+  chatFindings: [] as Array<{
+    kind: 'bug' | 'risk' | 'strength' | 'suggestion';
+    title: string;
+    detail: string;
+    file?: string;
+    line?: number;
+  }>,
   /** F-21: sobrescribe campos de `memory.status` (p. ej. indexación en curso). */
   memoryStatus: {} as Record<string, unknown>,
   memoryRepoMap,
@@ -1988,6 +2048,15 @@ export const fixtures = {
   lostCommits: lostCommits as Array<Record<string, unknown>>,
   submodules: submodules as Array<Record<string, unknown>>,
   submoduleRemote: submoduleRemote as Record<string, unknown>,
+  /** F-02.3 (#428): sobrescribe los archivos de `vc.commit` (barra de cambios). */
+  commitFiles: null as Array<{
+    path: string;
+    status: string;
+    additions: number;
+    deletions: number;
+  }> | null,
+  /** F-11 (#372): filas de `vc.fileHistory` (el mock pagina con skip/limit). */
+  fileHistory,
   /** F-26.7: sobrescribe el parche de `vc.commitFileDiff` (p. ej. un puntero de submódulo). */
   commitFileDiff: null as string | null,
   /** F-26.4: rutas que ya existen (la vista previa de «Añadir» las marca). */

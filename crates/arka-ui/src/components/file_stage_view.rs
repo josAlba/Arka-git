@@ -27,6 +27,9 @@ pub fn FileStage(
     /// Archivos del commit, en el orden en que se recorren con `[` y `]`.
     #[prop(into)]
     files: Signal<Vec<String>>,
+    /// F-11 (#372): abre el historial central del archivo.
+    #[prop(into)]
+    on_history: Callback<String>,
 ) -> impl IntoView {
     let repo = StoredValue::new(repo);
     let mode = RwSignal::new(DiffMode::Unified);
@@ -96,6 +99,7 @@ pub fn FileStage(
             None => (String::new(), path.clone()),
         };
         let tool_path = path.clone();
+        let history_path = path.clone();
         Some(view! {
             <section
                 class="file-stage"
@@ -160,6 +164,18 @@ pub fn FileStage(
                         on:click=move |_| step(1)
                     >
                         <Icon name="arrow-down" />
+                    </button>
+                    <button
+                        class="btn ghost sm file-stage-history"
+                        type="button"
+                        title=move || t("changes.file_history_hint")
+                        aria-label=move || t("file_history.title")
+                        on:click=move |_| on_history.run(history_path.clone())
+                    >
+                        <Icon name="history" />
+                        <span class="file-stage-history-label">
+                            {move || t("file_history.title")}
+                        </span>
                     </button>
                     <ExternalToolButton
                         repo=repo.get_value()

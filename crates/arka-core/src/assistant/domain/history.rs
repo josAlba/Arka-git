@@ -21,6 +21,9 @@ pub struct SavedConversation {
     pub updated_at: String,
     pub messages: Vec<ChatMessageDto>,
     pub attachments: Vec<ChatAttachmentDto>,
+    /// #392: archivada (fuera de la lista principal, visible en «Archivadas»).
+    #[serde(default)]
+    pub archived: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,6 +65,21 @@ pub fn normalize_title(title: Option<&str>, messages: &[ChatMessageDto]) -> Stri
     }
 }
 
+/// #392: título de conversación al renombrar (obligatorio, máximo 80 caracteres).
+pub fn validate_conversation_title(title: &str) -> Result<String, (&'static str, &'static str)> {
+    let clean = title.trim();
+    if clean.is_empty() {
+        return Err(("chat.title-required", "Ponle un nombre a la conversación"));
+    }
+    if clean.chars().count() > 80 {
+        return Err((
+            "chat.title-too-long",
+            "El nombre no puede superar 80 caracteres",
+        ));
+    }
+    Ok(clean.to_string())
+}
+
 impl ChatHistoryState {
     pub fn find(&self, repo: &str, id: &str) -> Option<&SavedConversation> {
         self.conversations
@@ -88,6 +106,38 @@ impl ChatHistoryState {
         self.conversations.len() != before
     }
 
+    /// #392: renombra una conversación del repositorio. `Ok(false)` si no existe.
+    pub fn rename(
+        &mut self,
+        repo: &str,
+        id: &str,
+        title: &str,
+    ) -> Result<bool, (&'static str, &'static str)> {
+        let title = validate_conversation_title(title)?;
+        let Some(conversation) = self
+            .conversations
+            .iter_mut()
+            .find(|c| c.repo == repo && c.id == id)
+        else {
+            return Ok(false);
+        };
+        conversation.title = title;
+        Ok(true)
+    }
+
+    /// #392: archiva o desarchiva una conversación del repositorio.
+    pub fn set_archived(&mut self, repo: &str, id: &str, archived: bool) -> bool {
+        let Some(conversation) = self
+            .conversations
+            .iter_mut()
+            .find(|c| c.repo == repo && c.id == id)
+        else {
+            return false;
+        };
+        conversation.archived = archived;
+        true
+    }
+
     pub fn list(&self, repo: &str) -> Vec<ChatConversationSummaryDto> {
         let mut list: Vec<_> = self
             .conversations
@@ -110,6 +160,7 @@ impl From<&SavedConversation> for ChatConversationSummaryDto {
             updated_at: c.updated_at.clone(),
             message_count: c.messages.len() as u32,
             attachment_count: c.attachments.len() as u32,
+            archived: c.archived,
         }
     }
 }
@@ -124,6 +175,7 @@ impl From<&SavedConversation> for ChatConversationDto {
             updated_at: c.updated_at.clone(),
             messages: c.messages.clone(),
             attachments: c.attachments.clone(),
+            archived: c.archived,
         }
     }
 }
@@ -154,6 +206,7 @@ mod tests {
                 msg(ChatRole::Assistant, "¿qué tal?"),
             ],
             attachments: vec![],
+            archived: false,
         }
     }
 
@@ -220,6 +273,71 @@ mod tests {
         assert!(!state.delete("/otro", "a"));
         assert!(state.delete("/r", "a"));
         assert!(state.conversations.is_empty());
+    }
+
+    #[test]
+    fn i392_valida_y_normaliza_el_titulo_al_renombrar() {
+        assert_eq!(
+            validate_conversation_title("  Nuevo título  ").unwrap(),
+            "Nuevo título"
+        );
+        assert_eq!(
+            validate_conversation_title("   ").unwrap_err().0,
+            "chat.title-required"
+        );
+        let long = "a".repeat(81);
+        assert_eq!(
+            validate_conversation_title(&long).unwrap_err().0,
+            "chat.title-too-long"
+        );
+        let max = "a".repeat(80);
+        assert_eq!(
+            validate_conversation_title(&max).unwrap().chars().count(),
+            80
+        );
+    }
+
+    #[test]
+    fn i392_renombrar_y_archivar_solo_afecta_al_repo_y_conserva_el_resto() {
+        let mut state = ChatHistoryState::default();
+        state.upsert(conversation("a", "/r", "Uno", "2026-12-05T10:00:00.000Z"));
+        state.upsert(conversation(
+            "b",
+            "/otro",
+            "Dos",
+            "2026-12-05T11:00:00.000Z",
+        ));
+        assert!(state.rename("/r", "a", "  Renombrada  ").unwrap());
+        let renamed = state.find("/r", "a").unwrap();
+        assert_eq!(renamed.title, "Renombrada");
+        assert_eq!(renamed.created_at, "2026-12-05T10:00:00.000Z");
+        assert_eq!(renamed.updated_at, "2026-12-05T10:00:00.000Z");
+        assert_eq!(renamed.messages.len(), 2);
+        assert!(!state.rename("/r", "b", "Nope").unwrap());
+        assert_eq!(
+            state.rename("/r", "a", " ").unwrap_err().0,
+            "chat.title-required"
+        );
+        assert!(state.find("/r", "a").unwrap().title == "Renombrada");
+
+        assert!(state.set_archived("/r", "a", true));
+        assert!(state.find("/r", "a").unwrap().archived);
+        assert!(!state.find("/otro", "b").unwrap().archived);
+        assert!(!state.set_archived("/r", "b", true));
+        let listed = state.list("/r");
+        assert_eq!(listed.len(), 1);
+        assert!(listed[0].archived);
+        assert!(state.set_archived("/r", "a", false));
+        assert!(!state.find("/r", "a").unwrap().archived);
+    }
+
+    #[test]
+    fn i392_historial_antiguo_sin_archived_sigue_siendo_valido() {
+        let old: ChatHistoryState = serde_json::from_str(
+            r#"{"conversations":[{"id":"a","repo":"/r","title":"Uno","createdAt":"t","updatedAt":"t","messages":[],"attachments":[]}]}"#,
+        )
+        .unwrap();
+        assert!(!old.find("/r", "a").unwrap().archived);
     }
 
     #[test]

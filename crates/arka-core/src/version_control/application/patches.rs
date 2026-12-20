@@ -162,6 +162,7 @@ impl Handler<VcApplyPatch> for ApplyPatchHandler {
                     in_progress: out.in_progress,
                     conflicted_files: out.conflicted_files,
                     message: out.message,
+                    branch_results: Vec::new(),
                 })
             }
             PatchApplyModeDto::Apply => {
@@ -174,6 +175,7 @@ impl Handler<VcApplyPatch> for ApplyPatchHandler {
                         "Parche aplicado al árbol de trabajo ({} archivo(s)).",
                         parsed.files.len()
                     ),
+                    branch_results: Vec::new(),
                 })
             }
         }

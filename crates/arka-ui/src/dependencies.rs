@@ -1,7 +1,9 @@
 //! F-26 (#229): lógica pura de la vista «Dependencias» (métricas, árbol de submódulos,
 //! tono del estado y barra de Git LFS). Se prueba en nativo.
 
-use arka_contract::{LfsBreakdownDto, LfsCategoryDto, LfsFileDto, SubmoduleDto, SubmoduleStateDto};
+use arka_contract::{
+    LfsBreakdownDto, LfsCategoryDto, LfsFileDto, LfsStatusDto, SubmoduleDto, SubmoduleStateDto,
+};
 
 /// Métricas de la cabecera.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -13,6 +15,12 @@ pub struct SubmoduleSummary {
     pub updates: usize,
     /// Con cambios locales dentro.
     pub dirty: usize,
+}
+
+/// S13: el repositorio tiene dependencias si declara submódulos o usa Git LFS
+/// (`uses_lfs`, o patrones/archivos gestionados aunque el indicador venga apagado).
+pub fn has_dependencies(submodules: &[SubmoduleDto], lfs: &LfsStatusDto) -> bool {
+    !submodules.is_empty() || lfs.uses_lfs || !lfs.patterns.is_empty() || !lfs.files.is_empty()
 }
 
 pub fn summary(list: &[SubmoduleDto]) -> SubmoduleSummary {
@@ -280,6 +288,38 @@ mod tests {
         assert!((segs[1].percent - 75.0).abs() < 1e-9);
         assert!(lfs_segments(&[]).is_empty());
         assert_eq!(category_class(LfsCategoryDto::Binaries), "binaries");
+    }
+
+    #[test]
+    fn s13_hay_dependencias_con_submodulos_o_lfs() {
+        let no_lfs = LfsStatusDto::default();
+        assert!(!has_dependencies(&[], &no_lfs));
+        assert!(has_dependencies(
+            &[sub("lib", SubmoduleStateDto::UpToDate)],
+            &no_lfs
+        ));
+        let lfs = LfsStatusDto {
+            uses_lfs: true,
+            ..LfsStatusDto::default()
+        };
+        assert!(has_dependencies(&[], &lfs));
+        // El indicador puede venir apagado pero quedar patrones o archivos gestionados.
+        let patterns = LfsStatusDto {
+            patterns: vec!["*.psd".into()],
+            ..LfsStatusDto::default()
+        };
+        assert!(has_dependencies(&[], &patterns));
+        let files = LfsStatusDto {
+            files: vec![LfsFileDto {
+                path: "a.psd".into(),
+                oid: "abc".into(),
+                downloaded: true,
+                size: None,
+                cached: None,
+            }],
+            ..LfsStatusDto::default()
+        };
+        assert!(has_dependencies(&[], &files));
     }
 
     #[test]

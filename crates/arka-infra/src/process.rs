@@ -299,9 +299,8 @@ fn kill_tree(pid: u32) {
 /// se espera de forma síncrona, que ya no bloquea a nadie.
 #[cfg(windows)]
 fn kill_tree(pid: u32) {
-    use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let mut cmd = std::process::Command::new("taskkill");
+    let mut cmd = Command::new("taskkill");
     cmd.args(["/T", "/F", "/PID", &pid.to_string()])
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
@@ -309,13 +308,12 @@ fn kill_tree(pid: u32) {
         .stderr(Stdio::null());
     match tokio::runtime::Handle::try_current() {
         Ok(runtime) => {
-            let mut cmd = Command::from(cmd);
             runtime.spawn(async move {
                 let _ = cmd.status().await;
             });
         }
         Err(_) => {
-            let _ = cmd.status();
+            let _ = futures::executor::block_on(cmd.status());
         }
     }
 }

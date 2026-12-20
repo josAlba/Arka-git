@@ -1,6 +1,8 @@
 //! Prompt que se envía a un modelo de IA: lo construye `assistant` y también lo usan `memory` (revisión
 //! de commits) y `review`.
 
+use std::sync::Arc;
+
 use arka_contract::ChatRole;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -9,10 +11,14 @@ pub struct PromptMessage {
     pub content: String,
 }
 
+/// Historial de mensajes compartido: el bucle del agente y la petición usan el mismo `Arc`
+/// y sólo se copia si otro dueño sigue vivo (`Arc::make_mut`).
+pub type PromptMessages = Arc<Vec<PromptMessage>>;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prompt {
     pub system: String,
-    pub messages: Vec<PromptMessage>,
+    pub messages: PromptMessages,
     pub max_tokens: u32,
 }
 

@@ -22,25 +22,32 @@ pub const PATCH_EXTENSIONS: [&str; 4] = ["patch", "mbox", "diff", "eml"];
 /// Formato de `git log --numstat` que entiende [`parse_export_log`].
 pub const PATCH_LOG_FORMAT: &str = "%x1e%H%x1f%an%x1f%ae%x1f%aI%x1f%s";
 
-/// Ref escrita por el usuario: no vacía, sin espacios, sin aspecto de opción ni de rango.
-fn safe_ref(raw: &str) -> AppResult<&str> {
-    GitRevision::parse(
-        raw,
-        "patch.invalid-ref",
-        format!("Referencia no válida: {raw}"),
-    )?;
-    Ok(raw.trim())
-}
-
 /// Argumentos de revisión de `git format-patch`/`git log` para el rango pedido.
 pub fn patch_range_args(range: &PatchRangeDto) -> AppResult<Vec<String>> {
     match range {
-        PatchRangeDto::Commit { rev } => Ok(vec!["-1".into(), safe_ref(rev)?.to_string()]),
+        PatchRangeDto::Commit { rev } => Ok(vec![
+            "-1".into(),
+            GitRevision::parse(
+                rev,
+                "patch.invalid-ref",
+                format!("Referencia no válida: {rev}"),
+            )?
+            .into_inner(),
+        ]),
         PatchRangeDto::Range { from, to } => {
-            let (from, to) = (safe_ref(from)?, safe_ref(to)?);
+            let from = GitRevision::parse(
+                from,
+                "patch.invalid-ref",
+                format!("Referencia no válida: {from}"),
+            )?;
+            let to = GitRevision::parse(
+                to,
+                "patch.invalid-ref",
+                format!("Referencia no válida: {to}"),
+            )?;
             Ok(vec![
                 format!("--max-count={PATCH_EXPORT_LIMIT}"),
-                format!("{from}..{to}"),
+                format!("{}..{}", from.value(), to.value()),
             ])
         }
     }

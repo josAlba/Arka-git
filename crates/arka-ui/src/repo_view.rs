@@ -41,13 +41,15 @@ impl RepoView {
         has_remote || !self.requires_remote()
     }
 
-    /// #375: la pestaña no se muestra (Cambios sin cambios, GitHub sin `gh`).
+    /// #375 / S13: la pestaña no se muestra (Cambios sin cambios, GitHub sin `gh`,
+    /// Dependencias sin submódulos ni Git LFS).
     ///
     /// Mientras no se conoce el dato (`None`) no se oculta, para no hacerla parpadear.
     pub fn is_hidden(self, ctx: ViewContext) -> bool {
         match self {
             RepoView::Changes => ctx.has_changes == Some(false),
             RepoView::GitHub => ctx.gh_installed == Some(false),
+            RepoView::Submodules => ctx.has_dependencies == Some(false),
             _ => false,
         }
     }
@@ -65,6 +67,8 @@ pub struct ViewContext {
     pub has_remote: Option<bool>,
     pub has_changes: Option<bool>,
     pub gh_installed: Option<bool>,
+    /// S13: el repositorio tiene submódulos o usa Git LFS.
+    pub has_dependencies: Option<bool>,
 }
 
 /// #375: vista a la que ir si `view` no se puede mostrar (restaurada de la sesión, pedida por
@@ -82,6 +86,14 @@ mod tests {
             has_remote: Some(true),
             has_changes: Some(has_changes),
             gh_installed: Some(gh_installed),
+            has_dependencies: Some(true),
+        }
+    }
+
+    fn deps(has_dependencies: bool) -> ViewContext {
+        ViewContext {
+            has_dependencies: Some(has_dependencies),
+            ..known(true, true)
         }
     }
 
@@ -96,6 +108,30 @@ mod tests {
     fn i375_github_se_oculta_sin_gh() {
         assert!(RepoView::GitHub.is_hidden(known(true, false)));
         assert!(!RepoView::GitHub.is_hidden(known(true, true)));
+    }
+
+    #[test]
+    fn s13_dependencias_se_oculta_sin_submodulos_ni_lfs() {
+        assert!(RepoView::Submodules.is_hidden(deps(false)));
+        assert!(!RepoView::Submodules.is_hidden(deps(true)));
+        assert!(!RepoView::Submodules.is_enabled(deps(false)));
+        assert!(RepoView::Submodules.is_enabled(deps(true)));
+    }
+
+    #[test]
+    fn s13_mientras_no_se_sabe_si_hay_dependencias_no_se_oculta_ni_se_redirige() {
+        let unknown = ViewContext::default();
+        assert!(!RepoView::Submodules.is_hidden(unknown));
+        assert_eq!(fallback_view(RepoView::Submodules, unknown), None);
+    }
+
+    #[test]
+    fn s13_una_vista_dependencias_oculta_vuelve_al_historial() {
+        assert_eq!(
+            fallback_view(RepoView::Submodules, deps(false)),
+            Some(RepoView::Graph)
+        );
+        assert_eq!(fallback_view(RepoView::Submodules, deps(true)), None);
     }
 
     #[test]

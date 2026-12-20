@@ -1,9 +1,9 @@
 //! Handlers de entrega que necesitan la ventana o el sistema (diálogos, abrir enlaces).
 
 use arka_contract::{
-    AppSettingsDto, NotifySystem, OpenAssistantWindow, OpenBlob, OpenExternal, OpenSystemTerminal,
-    PickDirectory, PickPatchFiles, SaveMarkdown, ShowInFolder, assistant_window_label,
-    assistant_window_url,
+    AppSettingsDto, AssistantWindowFullscreen, NotifySystem, OpenAssistantWindow, OpenBlob,
+    OpenExternal, OpenSystemTerminal, PickDirectory, PickPatchFiles, SaveMarkdown, ShowInFolder,
+    assistant_window_label, assistant_window_url,
 };
 use arka_core::shared::{AppResult, Ctx, DocumentStore, DomainError, Handler};
 use arka_core::version_control::application::{BlobGateway, validated_side};
@@ -230,6 +230,21 @@ impl<R: Runtime> Handler<OpenAssistantWindow> for OpenAssistantWindowHandler<R> 
             .build()
             .map(|_| ())
             .map_err(error)
+    }
+}
+
+/// #392: pone en pantalla completa (o la restaura) la ventana del asistente del repositorio.
+pub struct AssistantWindowFullscreenHandler<R: Runtime>(pub AppHandle<R>);
+
+#[async_trait]
+impl<R: Runtime> Handler<AssistantWindowFullscreen> for AssistantWindowFullscreenHandler<R> {
+    async fn handle(&self, msg: AssistantWindowFullscreen, _ctx: &Ctx) -> AppResult<()> {
+        let error = |e: tauri::Error| DomainError::new("shell.window", e.to_string());
+        let label = assistant_window_label(&msg.repo);
+        let window = self.0.get_webview_window(&label).ok_or_else(|| {
+            DomainError::new("shell.window", "La ventana del asistente no está abierta")
+        })?;
+        window.set_fullscreen(msg.fullscreen).map_err(error)
     }
 }
 

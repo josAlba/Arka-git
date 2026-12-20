@@ -1313,6 +1313,126 @@ pub const DICT: &[Entry] = &[
         "Si la rama no está fusionada, git rechazará el borrado y no se perderá nada.",
         "If the branch is not merged, git rejects the deletion and nothing is lost."
     ),
+    // #407: selección múltiple y borrado en lote de ramas locales.
+    entry!(
+        "repo.branch_select",
+        "Seleccionar rama {name}",
+        "Select branch {name}"
+    ),
+    entry!(
+        "repo.branch_select_folder",
+        "Seleccionar todas las ramas de {folder}",
+        "Select all branches in {folder}"
+    ),
+    entry!(
+        "repo.branch_selected_count",
+        "{n} seleccionadas",
+        "{n} selected"
+    ),
+    entry!(
+        "repo.branch_delete_selected",
+        "Eliminar seleccionadas ({n})",
+        "Delete selected ({n})"
+    ),
+    entry!(
+        "repo.branch_clear_selection",
+        "Quitar selección",
+        "Clear selection"
+    ),
+    entry!(
+        "repo.folder_delete_all",
+        "Eliminar todas las ramas de la carpeta",
+        "Delete all branches in folder"
+    ),
+    entry!(
+        "repo.folder_select_all",
+        "Seleccionar ramas de la carpeta",
+        "Select branches in folder"
+    ),
+    entry!(
+        "repo.branch_delete_many_title",
+        "Eliminar {n} ramas",
+        "Delete {n} branches"
+    ),
+    entry!(
+        "repo.branch_delete_skipped_notice",
+        "La rama actual y las ramas en un worktree no se pueden borrar: se omitirán.",
+        "The current branch and branches in a worktree cannot be deleted: they will be skipped."
+    ),
+    entry!(
+        "repo.branch_delete_none_deletable",
+        "No hay ramas que se puedan borrar en esta selección.",
+        "No branches in this selection can be deleted."
+    ),
+    entry!(
+        "repo.branch_delete_will_skip",
+        "Se omitirá",
+        "Will be skipped"
+    ),
+    entry!("repo.branch_delete_merged", "Fusionada", "Merged"),
+    entry!("repo.branch_delete_unmerged", "Sin fusionar", "Not merged"),
+    entry!("repo.branch_delete_missing", "No existe", "Does not exist"),
+    entry!(
+        "repo.branch_delete_in_worktree",
+        "En worktree: {paths}",
+        "In worktree: {paths}"
+    ),
+    entry!(
+        "repo.branch_force_batch",
+        "Forzar también las ramas sin fusionar (se pueden perder commits)",
+        "Force even unmerged branches (commits may be lost)"
+    ),
+    entry!(
+        "repo.branch_delete_many_confirm",
+        "Se intentarán borrar {n} ramas.",
+        "Will try to delete {n} branches."
+    ),
+    entry!(
+        "repo.branch_delete_results_title",
+        "Resultado por rama",
+        "Per-branch result"
+    ),
+    entry!(
+        "repo.branch_delete_confirm_button",
+        "Eliminar ramas",
+        "Delete branches"
+    ),
+    entry!("repo.branch_delete_result_deleted", "Borrada", "Deleted"),
+    entry!(
+        "repo.branch_delete_result_skipped_current",
+        "Omitida: es la rama actual",
+        "Skipped: it is the current branch"
+    ),
+    entry!(
+        "repo.branch_delete_result_skipped_worktree",
+        "Omitida: está en un worktree ({paths})",
+        "Skipped: checked out in a worktree ({paths})"
+    ),
+    entry!(
+        "repo.branch_delete_result_missing",
+        "Omitida: ya no existe",
+        "Skipped: it no longer exists"
+    ),
+    entry!(
+        "repo.branch_delete_result_not_merged",
+        "No se borró: no está fusionada (marca «forzar»)",
+        "Not deleted: it is not merged (enable force)"
+    ),
+    entry!(
+        "repo.branch_delete_result_failed",
+        "No se pudo borrar",
+        "Could not delete"
+    ),
+    entry!(
+        "repo.branch_delete_done_batch",
+        "Se borraron {n} ramas",
+        "Deleted {n} branches"
+    ),
+    entry!(
+        "repo.branch_delete_some_failed",
+        "Algunas ramas no se pudieron borrar",
+        "Some branches could not be deleted"
+    ),
     // ─────────── Historial / grafo ───────────
     entry!("graph.filters", "Filtros", "Filters"),
     entry!(
@@ -1377,6 +1497,8 @@ pub const DICT: &[Entry] = &[
         "Commit list. Use Up/Down, Home and End to move; Enter opens the commit details."
     ),
     entry!("graph.detail_title", "Detalle del commit", "Commit details"),
+    entry!("graph.files_count_one", "{n} archivo", "{n} file"),
+    entry!("graph.files_count_many", "{n} archivos", "{n} files"),
     entry!(
         "graph.detail_loading",
         "Cargando detalle del commit…",
@@ -1746,11 +1868,6 @@ pub const DICT: &[Entry] = &[
         "Could not commit"
     ),
     entry!(
-        "changes.file_history",
-        "Ver el historial de este archivo",
-        "View this file's history"
-    ),
-    entry!(
         "changes.file_history_hint",
         "Commits que tocaron este archivo (git log --follow)",
         "Commits that touched this file (git log --follow)"
@@ -1910,6 +2027,36 @@ pub const DICT: &[Entry] = &[
     entry!("settings.theme_dark", "Oscuro", "Dark"),
     entry!("settings.theme_light", "Claro", "Light"),
     entry!("settings.theme_system", "Según el sistema", "Follow system"),
+    entry!(
+        "settings.syntax_theme",
+        "Tema del resaltado de sintaxis",
+        "Syntax highlighting theme"
+    ),
+    entry!(
+        "settings.syntax_theme_help",
+        "Se aplica a los diffs y bloques de código. «Seguir el tema de la app» usa GitHub oscuro o claro según el tema de la app.",
+        "Applies to diffs and code blocks. «Follow app theme» uses GitHub Dark or Light according to the app theme."
+    ),
+    entry!(
+        "syntax.theme_select",
+        "Tema del resaltado de sintaxis",
+        "Syntax highlighting theme"
+    ),
+    entry!("syntax.theme_quick", "Tema de sintaxis", "Syntax theme"),
+    entry!(
+        "syntax.theme_follow",
+        "Seguir el tema de la app",
+        "Follow app theme"
+    ),
+    entry!("syntax.theme_github_light", "GitHub claro", "GitHub Light"),
+    entry!("syntax.theme_github_dark", "GitHub oscuro", "GitHub Dark"),
+    entry!("syntax.theme_monokai", "Monokai", "Monokai"),
+    entry!("syntax.theme_one_dark", "One Dark", "One Dark"),
+    entry!(
+        "syntax.limit_notice",
+        "Resaltado desactivado: el diff tiene {n} líneas (máximo {max}).",
+        "Highlighting disabled: the diff has {n} lines (maximum {max})."
+    ),
     entry!("settings.group_appearance", "Apariencia", "Appearance"),
     entry!("settings.group_tools", "Herramientas", "Tools"),
     entry!("settings.group_behavior", "Comportamiento", "Behavior"),
@@ -5489,8 +5636,8 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "assistant.message_placeholder",
-        "Pregunta sobre el repositorio…",
-        "Ask about the repository…"
+        "Escribe tu petición…",
+        "Write your request…"
     ),
     entry!("assistant.staged", "Cambios preparados", "Staged changes"),
     entry!("assistant.conflicts", "Conflictos", "Conflicts"),
@@ -7296,6 +7443,11 @@ pub const DICT: &[Entry] = &[
     entry!("commands.file_staged", "Preparado", "Staged"),
     entry!("commands.file_unstaged", "Sin preparar", "Unstaged"),
     entry!("commands.file_conflicted", "En conflicto", "Conflicted"),
+    entry!(
+        "commands.file_history",
+        "Historial de {path}",
+        "History of {path}"
+    ),
     // ─────────── Wizards: crear repositorio ───────────
     entry!(
         "wizard.init_name_invalid",
@@ -9175,7 +9327,51 @@ pub const DICT: &[Entry] = &[
         "Historial del archivo",
         "File history"
     ),
-    entry!("file_history.back", "Volver al diff", "Back to diff"),
+    entry!(
+        "file_history.lifeline_aria",
+        "Línea de vida de los commits",
+        "Commit timeline"
+    ),
+    entry!(
+        "file_history.point_aria",
+        "{summary} · {author} · {date} · {hash}",
+        "{summary} · {author} · {date} · {hash}"
+    ),
+    entry!(
+        "file_history.point_group_aria",
+        "{summary} · {author} · {date} · {hash} · {n} commits",
+        "{summary} · {author} · {date} · {hash} · {n} commits"
+    ),
+    entry!(
+        "file_history.list_aria",
+        "Commits que tocaron el archivo",
+        "Commits that touched the file"
+    ),
+    entry!(
+        "file_history.row_aria",
+        "{summary} · {author} · {date} · {hash} · {status}",
+        "{summary} · {author} · {date} · {hash} · {status}"
+    ),
+    entry!(
+        "file_history.renamed_from",
+        "Renombrado desde {path}",
+        "Renamed from {path}"
+    ),
+    entry!(
+        "file_history.diff_aria",
+        "Cambios del archivo en el commit",
+        "File changes in the commit"
+    ),
+    entry!(
+        "file_history.diff_failed",
+        "No se pudo cargar el diff del commit",
+        "Could not load the commit diff"
+    ),
+    entry!(
+        "file_history.view_in_history",
+        "Ver commit en el Historial",
+        "View commit in History"
+    ),
     entry!("file_history.close", "Cerrar {title}", "Close {title}"),
     entry!(
         "file_history.loading",
@@ -9186,11 +9382,6 @@ pub const DICT: &[Entry] = &[
         "file_history.load_failed",
         "No se pudo cargar el historial",
         "Could not load history"
-    ),
-    entry!(
-        "file_history.load_failed_toast",
-        "No se pudo cargar el historial del archivo",
-        "Could not load the file history"
     ),
     entry!(
         "file_history.no_commits",
@@ -9585,6 +9776,11 @@ pub const DICT: &[Entry] = &[
         "undo.action_recreate_branch",
         "Recrear la rama en su último commit",
         "Recreate the branch at its last commit"
+    ),
+    entry!(
+        "undo.action_recreate_branches",
+        "Recrear todas las ramas borradas en su último commit",
+        "Recreate all deleted branches at their last commit"
     ),
     entry!(
         "undo.action_move_branch",
@@ -15060,10 +15256,79 @@ pub const DICT: &[Entry] = &[
         "Redimensionar la columna de hallazgos",
         "Resize the findings column"
     ),
+    // #392: compositor, conversaciones por fecha y ventana aparte
+    entry!("assistant.capability_vision", "Visión", "Vision"),
+    entry!("assistant.memory_label", "Memoria", "Memory"),
+    entry!("assistant.age_today", "hoy", "today"),
+    entry!("assistant.age_days", "hace {n} d", "{n} d ago"),
     entry!(
-        "assistant.findings_copy_place",
-        "Copiar archivo y línea",
-        "Copy file and line"
+        "assistant.context_age_label",
+        "{label} · {age}",
+        "{label} · {age}"
+    ),
+    entry!(
+        "assistant.context_age_hint",
+        "Antigüedad del contexto indexado que se envía con tus preguntas",
+        "Age of the indexed context sent with your questions"
+    ),
+    entry!(
+        "assistant.mentions_hint",
+        "@ menciona archivos, commits o ramas · / comandos rápidos",
+        "@ mentions files, commits or branches · / quick commands"
+    ),
+    entry!(
+        "assistant.cost_estimate_hint",
+        "Coste estimado con precios de referencia; el proveedor no informa del uso real",
+        "Estimated cost at reference prices; the provider does not report real usage"
+    ),
+    entry!("assistant.fullscreen", "Pantalla completa", "Fullscreen"),
+    entry!(
+        "assistant.exit_fullscreen",
+        "Salir de pantalla completa",
+        "Exit fullscreen"
+    ),
+    entry!(
+        "assistant.fullscreen_failed",
+        "No se pudo cambiar la pantalla completa",
+        "Could not toggle fullscreen"
+    ),
+    entry!("assistant.conversations", "Conversaciones", "Conversations"),
+    entry!("assistant.group_today", "Hoy", "Today"),
+    entry!("assistant.group_last7", "Últimos 7 días", "Last 7 days"),
+    entry!("assistant.group_older", "Anteriores", "Older"),
+    entry!("assistant.archived", "Archivadas", "Archived"),
+    entry!(
+        "assistant.archived_with_count",
+        "Archivadas ({n})",
+        "Archived ({n})"
+    ),
+    entry!(
+        "assistant.no_archived",
+        "No hay conversaciones archivadas",
+        "No archived conversations"
+    ),
+    entry!(
+        "assistant.conversation_menu",
+        "Opciones de {title}",
+        "Options for {title}"
+    ),
+    entry!("assistant.rename", "Renombrar", "Rename"),
+    entry!(
+        "assistant.rename_conversation",
+        "Renombrar conversación",
+        "Rename conversation"
+    ),
+    entry!("assistant.archive", "Archivar", "Archive"),
+    entry!("assistant.unarchive", "Desarchivar", "Unarchive"),
+    entry!(
+        "assistant.conversation_rename_failed",
+        "No se pudo renombrar la conversación",
+        "Could not rename the conversation"
+    ),
+    entry!(
+        "assistant.conversation_archive_failed",
+        "No se pudo archivar la conversación",
+        "Could not archive the conversation"
     ),
 ];
 
@@ -16014,6 +16279,47 @@ mod tests {
             assert_ne!(translate(Language::Es, key), key, "sin traducir: {key}");
             assert_ne!(translate(Language::En, key), key, "sin traducir: {key}");
         }
+    }
+
+    /// F-02.3 (#428): el recuento de archivos del detalle de commit ya no está fijo en español.
+    #[test]
+    fn issue_428_commit_file_counts_are_translated() {
+        assert_eq!(
+            tp_lang(
+                Language::Es,
+                "graph.files_count_one",
+                "graph.files_count_many",
+                1
+            ),
+            "1 archivo"
+        );
+        assert_eq!(
+            tp_lang(
+                Language::Es,
+                "graph.files_count_one",
+                "graph.files_count_many",
+                2
+            ),
+            "2 archivos"
+        );
+        assert_eq!(
+            tp_lang(
+                Language::En,
+                "graph.files_count_one",
+                "graph.files_count_many",
+                1
+            ),
+            "1 file"
+        );
+        assert_eq!(
+            tp_lang(
+                Language::En,
+                "graph.files_count_one",
+                "graph.files_count_many",
+                2
+            ),
+            "2 files"
+        );
     }
 
     #[test]

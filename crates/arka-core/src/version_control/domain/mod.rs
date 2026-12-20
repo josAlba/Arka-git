@@ -3,6 +3,7 @@
 pub mod archive;
 pub mod bisect;
 pub mod blob;
+pub mod branch_delete;
 pub mod branch_name;
 pub mod commit_hash;
 pub mod commit_message;
@@ -46,6 +47,10 @@ pub use archive::{
 pub use bisect::{
     BISECT_LOG_FORMAT, BISECT_PENDING_LIMIT, BisectLog, BisectParts, build_bisect_state,
     estimate_steps, parse_bisect_commits, parse_bisect_log,
+};
+pub use branch_delete::{
+    BranchDeletePlanEntry, BranchDeleteSkip, BranchDeleteState, branch_delete_skip,
+    dedupe_branch_names, plan_branch_delete,
 };
 pub use branch_name::BranchName;
 pub use commit_hash::CommitHash;
@@ -133,8 +138,8 @@ pub use submodule::{
 };
 pub use tag::{TagEntry, TagName, parse_tag_list};
 pub use undo::{
-    JournalEntry, JournalOperation, OperationJournal, RefSnapshot, UndoAction, UndoPlan, WorkState,
-    plan_undo,
+    BranchTip, JournalEntry, JournalOperation, OperationJournal, RefSnapshot, UndoAction, UndoPlan,
+    WorkState, plan_undo,
 };
 pub use working_tree_status::WorkingTreeStatus;
 pub use worktree::{

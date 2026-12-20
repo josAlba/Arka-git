@@ -32,6 +32,9 @@ export async function installTauriMock(
       let historyState = [...((data.history as { rows: HistoryRow[] }).rows)];
       const unknown: string[] = [];
       const chats = new Map<string, Record<string, any>>();
+      const chatHistoryState = JSON.parse(JSON.stringify(data.chatHistory ?? [])) as Array<
+        Record<string, any>
+      >;
       let nextChat = 0;
       let forgeAccounts = [...(data.forgeAccounts as Array<Record<string, unknown>>)];
       let sshConnections = [...(data.sshConnections as Array<Record<string, unknown>>)];
@@ -124,20 +127,21 @@ export async function installTauriMock(
           authorDate: row.date,
           committerName: row.authorName,
           committerDate: row.date,
-          files: [
-            {
-              path: 'crates/arka-ui/src/a11y.rs',
-              status: 'A',
-              additions: 96,
-              deletions: 0,
-            },
-            {
-              path: 'e2e/tests/a11y.spec.ts',
-              status: 'M',
-              additions: 42,
-              deletions: 3,
-            },
-          ],
+          files:
+            (data.commitFiles as Array<Record<string, unknown>> | null) ?? [
+              {
+                path: 'crates/arka-ui/src/a11y.rs',
+                status: 'A',
+                additions: 3000,
+                deletions: 0,
+              },
+              {
+                path: 'e2e/tests/a11y.spec.ts',
+                status: 'M',
+                additions: 296,
+                deletions: 361,
+              },
+            ],
         };
       };
 
@@ -186,6 +190,46 @@ export async function installTauriMock(
           additions: 138,
           deletions: 3,
           changedFiles: 3,
+        };
+      };
+
+      // F-05 (#407): resumen y resultado por rama del borrado en lote.
+      const branchDeleteEntry = (name: string) => {
+        const overrides = (data.branchDeletePreview ?? {}) as Record<
+          string,
+          { merged?: boolean; ahead?: number; isCurrent?: boolean; worktreePaths?: string[] }
+        >;
+        const o = overrides[name] ?? {};
+        const locals = (data.branches?.local ?? []) as Array<Record<string, unknown>>;
+        const b = locals.find((x) => x.shortName === name);
+        const worktrees = (data.worktrees ?? []) as Array<Record<string, unknown>>;
+        const paths =
+          o.worktreePaths ??
+          worktrees
+            .filter((w) => w.branch === name && !w.isMain)
+            .map((w) => String(w.path));
+        const exists = Boolean(b);
+        const isCurrent = o.isCurrent ?? Boolean(b?.isCurrent);
+        const merged = o.merged ?? true;
+        const ahead = o.ahead ?? Number(b?.ahead ?? 0);
+        const skip = !exists
+          ? 'not-found'
+          : isCurrent
+            ? 'current'
+            : paths.length > 0
+              ? 'worktree'
+              : null;
+        return {
+          name,
+          exists,
+          isCurrent,
+          merged,
+          head: String(b?.head ?? ''),
+          ahead,
+          upstream: (b?.upstream as string | null | undefined) ?? null,
+          worktreePaths: paths,
+          skip,
+          needsForce: skip === null && !merged,
         };
       };
 
@@ -365,6 +409,13 @@ export async function installTauriMock(
             return { inProgress: false, conflictedFiles: [], message: 'Revert completado.' };
           case 'vc.commit':
             return detailFor(String(payload.hash ?? ''));
+          case 'vc.fileHistory': {
+            const all = data.fileHistory as Array<Record<string, unknown>>;
+            const skip = Number(payload.skip ?? 0);
+            const limit = Number(payload.limit ?? 30);
+            const rows = all.slice(skip, skip + limit);
+            return { rows, hasMore: skip + limit < all.length };
+          }
           case 'vc.commitFileDiff':
           case 'vc.diff':
             if (data.commitFileDiff) return data.commitFileDiff;
@@ -381,6 +432,61 @@ export async function installTauriMock(
             return data.status;
           case 'vc.branches':
             return data.branches;
+          case 'vc.branchDeletePreview': {
+            const names = (payload.names as string[] | undefined) ?? [];
+            return { entries: names.map(branchDeleteEntry) };
+          }
+          case 'vc.deleteBranches': {
+            const names = (payload.names as string[] | undefined) ?? [];
+            const force = Boolean(payload.force);
+            const branchResults = names.map((name) => {
+              const e = branchDeleteEntry(name);
+              if (e.skip === 'current') {
+                return {
+                  name,
+                  status: 'skipped',
+                  code: 'branch.delete-current',
+                  message: 'No puedes borrar la rama en la que estás.',
+                  worktreePaths: [],
+                };
+              }
+              if (e.skip === 'worktree') {
+                return {
+                  name,
+                  status: 'skipped',
+                  code: 'branch.delete-worktree',
+                  message: 'La rama está extraída en un worktree.',
+                  worktreePaths: e.worktreePaths,
+                };
+              }
+              if (e.skip === 'not-found') {
+                return {
+                  name,
+                  status: 'skipped',
+                  code: 'branch.not-found',
+                  message: 'La rama ya no existe.',
+                  worktreePaths: [],
+                };
+              }
+              if (!e.merged && !force) {
+                return {
+                  name,
+                  status: 'failed',
+                  code: 'git.branch-not-merged',
+                  message: 'La rama no está fusionada. Usa "forzar" si estás seguro.',
+                  worktreePaths: [],
+                };
+              }
+              return { name, status: 'deleted' };
+            });
+            return {
+              operation: null,
+              inProgress: false,
+              conflictedFiles: [],
+              message: '',
+              branchResults,
+            };
+          }
           case 'vc.remotes':
             return data.branches.remotes;
           case 'vc.stashes':
@@ -438,24 +544,52 @@ export async function installTauriMock(
           case 'assistant.prompts':
             return data.chatPrompts;
           case 'assistant.history':
-            return [...data.chatHistory, ...Array.from(chats.values(), (c) => ({
-              ...c, messageCount: c.messages.length, attachmentCount: c.attachments.length,
-            }))];
-          case 'assistant.historyGet':
-            return chats.get(String(payload.id)) ?? null;
-          case 'assistant.historyDelete':
-            chats.delete(String(payload.id));
+            return [...chatHistoryState, ...Array.from(chats.values())].map((c) => ({
+              ...c,
+              messageCount: (c.messages ?? []).length,
+              attachmentCount: (c.attachments ?? []).length,
+              archived: Boolean(c.archived),
+            }));
+          case 'assistant.historyGet': {
+            const id = String(payload.id);
+            return chats.get(id) ?? chatHistoryState.find((c) => c.id === id) ?? null;
+          }
+          case 'assistant.historyDelete': {
+            const id = String(payload.id);
+            chats.delete(id);
+            const at = chatHistoryState.findIndex((c) => c.id === id);
+            if (at >= 0) chatHistoryState.splice(at, 1);
             return null;
+          }
+          case 'assistant.historyRename': {
+            const id = String(payload.id);
+            const target = chats.get(id) ?? chatHistoryState.find((c) => c.id === id);
+            if (target) target.title = String(payload.title);
+            return null;
+          }
+          case 'assistant.historyArchive': {
+            const id = String(payload.id);
+            const target = chats.get(id) ?? chatHistoryState.find((c) => c.id === id);
+            if (target) target.archived = Boolean(payload.archived);
+            return null;
+          }
           case 'assistant.historySave': {
-            const id = String(payload.id ?? `conv-${++nextChat}`);
+            const id = String(payload.id ?? 'conv-' + ++nextChat);
+            const existing =
+              chats.get(id) ?? chatHistoryState.find((c) => c.id === id);
             const chat = {
-              id, repo: payload.repo, title: payload.title ?? `Conversación ${nextChat}`,
-              createdAt: '2026-12-09T10:00:00Z',
+              id,
+              repo: payload.repo,
+              title: payload.title ?? existing?.title ?? 'Conversación ' + nextChat,
+              createdAt: existing?.createdAt ?? '2026-12-09T10:00:00Z',
               updatedAt: '2026-12-09T10:00:00Z',
               messages: payload.messages,
               attachments: payload.attachments ?? [],
+              archived: Boolean(existing?.archived),
             };
-            chats.set(id, chat);
+            const at = chatHistoryState.findIndex((c) => c.id === id);
+            if (at >= 0) chatHistoryState[at] = chat;
+            else chats.set(id, chat);
             return chat;
           }
           case 'assistant.chatPreview':
@@ -467,7 +601,13 @@ export async function installTauriMock(
           case 'assistant.agent':
             return data.agentRun;
           case 'assistant.chat':
-            return { text: data.chatReply, model: 'openrouter/free' };
+            return {
+              text: data.chatReply,
+              model: 'openrouter/free',
+              ...(Array.isArray(data.chatFindings) && data.chatFindings.length
+                ? { findings: data.chatFindings }
+                : {}),
+            };
           case 'mcp.status':
             return {
               enabled: true,
@@ -683,7 +823,7 @@ export async function installTauriMock(
             bisect.active = false;
             return null;
           case 'vc.compareFileDiff':
-            return `diff --git a/${payload.path} b/${payload.path}\n--- a/${payload.path}\n+++ b/${payload.path}\n@@ -1,1 +1,2 @@\n # Arka Git\n+Línea de la comparación\n`;
+            return `diff --git a/${payload.path} b/${payload.path}\n--- a/${payload.path}\n+++ b/${payload.path}\n@@ -1,1 +1,6 @@\n # Arka Git\n+Línea de la comparación\n+fn save(x: i32) -> i32 {\n+    // guarda el resultado\n+    let mut total = x + 1;\n+    let html = "<img src=x onerror=alert(1)>";\n+    save(total)\n+}\n`;
           // F-36: exportar e importar parches.
           case 'vc.patchExportPreview': {
             const range = payload.range as Record<string, unknown>;
@@ -1177,6 +1317,7 @@ export async function installTauriMock(
           case 'shell.openExternal':
           case 'shell.showInFolder':
           case 'shell.openAssistantWindow':
+          case 'shell.assistantFullscreen':
           case 'shell.openTerminal':
             return null;
           // F-37: un lado del visor de binarios (`rev^` = padre, `rev` = revisión).

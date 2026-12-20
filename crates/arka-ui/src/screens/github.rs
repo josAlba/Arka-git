@@ -15,6 +15,7 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use crate::components::model_switcher::ModelSwitcher;
+use crate::components::syntax_code::code_view;
 use crate::components::ui::{
     Avatar, Callout, CommandPreview, Dialog, Empty, Field, Toggle, ViewHeader, Wizard,
 };
@@ -26,6 +27,7 @@ use crate::ipc::{Cancel, call, stream};
 use crate::markdown::{Align, Block, Inline, parse_blocks, parse_inline};
 use crate::review::pr_target;
 use crate::store::Store;
+use crate::syntax::Language;
 use crate::util::{copy_to_clipboard, format_date, relative_time, spawn, use_async};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -236,13 +238,20 @@ fn block_view(block: Block) -> AnyView {
             _ => view! { <h5 class="gh-md-h">{inline_nodes(&text)}</h5> }.into_any(),
         },
         Block::Paragraph(text) => view! { <p class="gh-md-p">{inline_nodes(&text)}</p> }.into_any(),
-        Block::Code { language, text } => view! {
-            <pre class="gh-md-pre">
-                {language.map(|language| view! { <span class="gh-md-lang">{language}</span> })}
-                <code>{text}</code>
-            </pre>
+        Block::Code { language, text } => {
+            let label = language.clone();
+            let lang = language
+                .as_deref()
+                .map(Language::from_fence)
+                .unwrap_or(Language::PlainText);
+            view! {
+                <pre class="gh-md-pre">
+                    {label.map(|language| view! { <span class="gh-md-lang">{language}</span> })}
+                    <code>{code_view(lang, &text)}</code>
+                </pre>
+            }
+            .into_any()
         }
-        .into_any(),
         Block::List(items) => {
             let rows: Vec<AnyView> = items
                 .into_iter()

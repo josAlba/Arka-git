@@ -12,7 +12,7 @@ use async_trait::async_trait;
 
 use super::handlers::repo_size_dto;
 use super::ports::{
-    RepositoryMaintenanceReader, RepositoryMaintenanceWriter, WorktreeGateway, progress_of,
+    RepositoryMaintenanceReader, RepositoryMaintenanceWriter, WorktreeReader, progress_of,
 };
 use crate::shared::{AppResult, Clock, Ctx, DocumentStore, DocumentStoreExt, Handler};
 use crate::version_control::domain::{
@@ -71,13 +71,13 @@ fn maintenance_dto(status: &MaintenanceStatus) -> MaintenanceStatusDto {
 /// F-17.2: tamaño, remotos, ramas obsoletas y worktrees huérfanos en una sola lectura.
 pub struct RepoHealthQueryHandler {
     maintenance: Arc<dyn RepositoryMaintenanceReader>,
-    worktrees: Arc<dyn WorktreeGateway>,
+    worktrees: Arc<dyn WorktreeReader>,
 }
 
 impl RepoHealthQueryHandler {
     pub fn new(
         maintenance: Arc<dyn RepositoryMaintenanceReader>,
-        worktrees: Arc<dyn WorktreeGateway>,
+        worktrees: Arc<dyn WorktreeReader>,
     ) -> Self {
         Self {
             maintenance,

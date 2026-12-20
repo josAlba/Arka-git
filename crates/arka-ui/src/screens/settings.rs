@@ -14,6 +14,7 @@ use super::ssh_keys::SshKeysSection;
 use super::updates_card::UpdatesCard;
 use crate::ai_setup::card_actions;
 use crate::autofetch::AUTO_FETCH_OPTIONS;
+use crate::components::syntax_theme::{SyntaxPreview, SyntaxThemeSelect};
 use crate::components::ui::{Avatar, Callout, ConfirmDanger, Dialog, Field, Toggle, ViewHeader};
 use crate::format::{email_looks_valid, lane_color};
 use crate::i18n::{set_language, t, tf};
@@ -23,7 +24,7 @@ use crate::settings_layout::{
     GeneralGroup, GeneralSetting, THEMES, reloads_section, settings_in, theme_for_key,
 };
 use crate::store::{Active, Store, ToastKind};
-use crate::util::{apply_theme, spawn, use_async};
+use crate::util::{apply_syntax_theme, apply_theme, spawn, use_async};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Section {
@@ -68,6 +69,9 @@ fn General() -> impl IntoView {
                     }
                     if let Some(t) = theme {
                         apply_theme(&t);
+                        if let Some(st) = store.syntax_theme.try_get_untracked() {
+                            apply_syntax_theme(&st);
+                        }
                         crate::terminal::refresh_theme();
                     }
                     // F-14: el idioma cambia al instante, sin recargar la aplicación.
@@ -99,6 +103,22 @@ fn General() -> impl IntoView {
                                 initial=theme
                                 on_change=move |theme| update(SettingsPatch { theme: Some(theme), ..Default::default() })
                             />
+                        </Field>
+                    }
+                    .into_any()
+                }
+                GeneralSetting::SyntaxTheme => {
+                    let store = Store::get();
+                    let theme = store.syntax_theme;
+                    view! {
+                        <Field
+                            label=move || t("settings.syntax_theme")
+                            help=move || t("settings.syntax_theme_help")
+                        >
+                            <div class="syntax-theme-field">
+                                <SyntaxThemeSelect />
+                                <SyntaxPreview theme=Signal::derive(move || theme.get()) />
+                            </div>
                         </Field>
                     }
                     .into_any()

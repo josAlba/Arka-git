@@ -16,6 +16,8 @@ use super::commit_picker::{Choice, CommitPicker, record};
 use crate::compare::ref_suggestions;
 use crate::components::improvements_panel::ImprovementsDialog;
 use crate::components::model_switcher::ModelSwitcher;
+use crate::components::syntax_code::tokens_view;
+use crate::components::syntax_theme::SyntaxThemeSelect;
 use crate::components::ui::{Callout, CommandPreview, ConfirmDanger, Empty, ViewHeader, Wizard};
 use crate::diff::{DiffKind, parse_unified_diff};
 use crate::i18n::{t, tf, ts};
@@ -26,6 +28,9 @@ use crate::review::{
     progress_percent, suggestion_body, target_label,
 };
 use crate::store::Store;
+use crate::syntax::{
+    Language, MAX_HIGHLIGHT_LINES, Token, detect_language, highlight_allowed, highlight_diff,
+};
 use crate::util::{relative_time, spawn, use_async};
 
 /// Comentario que se está escribiendo o editando en una línea del diff.
@@ -769,12 +774,44 @@ pub fn ReviewView(
         if !lines.iter().any(|l| l.kind != DiffKind::Meta) {
             return view! { <Empty title=move || t("diff_view.no_text") /> }.into_any();
         }
+        let lang = detect_language(&file);
+        let highlight = lang != Language::PlainText && highlight_allowed(lines.len());
+        let all_tokens = highlight.then(|| highlight_diff(lang, &lines));
+        let limit_note =
+            (lang != Language::PlainText && lines.len() > MAX_HIGHLIGHT_LINES).then(|| {
+                view! {
+                    <span class="syntax-limit-note" role="status">
+                        {tf(
+                            "syntax.limit_notice",
+                            &[
+                                ("n", lines.len().to_string()),
+                                ("max", MAX_HIGHLIGHT_LINES.to_string()),
+                            ],
+                        )}
+                    </span>
+                }
+            });
         let comments = all_comments.get();
         let editing = composer.get();
         let rows = lines
             .into_iter()
-            .filter(|l| l.kind != DiffKind::Meta)
-            .map(|l| {
+            .enumerate()
+            .filter(|(_, l)| l.kind != DiffKind::Meta)
+            .map(|(idx, l)| {
+                let tokens: Option<&[Token]> = all_tokens
+                    .as_ref()
+                    .and_then(|all| all.get(idx))
+                    .map(Vec::as_slice);
+                let content = match tokens {
+                    Some(tokens) if l.kind != DiffKind::Hunk => view! {
+                        <span>
+                            <span class="diff-prefix">{l.kind.prefix()}</span>
+                            {tokens_view(tokens)}
+                        </span>
+                    }
+                    .into_any(),
+                    _ => format!("{}{}", l.kind.prefix(), l.text).into_any(),
+                };
                 let anchor = line_anchor(&l);
                 let thread: Vec<ReviewCommentDto> = anchor
                     .map(|a| comments_at(&comments, &file, a).into_iter().cloned().collect())
@@ -811,7 +848,7 @@ pub fn ReviewView(
                         <span class="review-gutter">{button}</span>
                         <span class="no">{l.old_no.map(|n| n.to_string()).unwrap_or_default()}</span>
                         <span class="no">{l.new_no.map(|n| n.to_string()).unwrap_or_default()}</span>
-                        <span>{format!("{}{}", l.kind.prefix(), l.text)}</span>
+                        <span>{content}</span>
                     </div>
                     {has_thread.then(|| view! {
                         <div class="review-thread">
@@ -843,6 +880,7 @@ pub fn ReviewView(
             <div class="diff review-diff-lines" role="group" aria-label=move || t("diff_view.differences")>
                 {rows}
             </div>
+            {limit_note}
         }
             .into_any()
     };
@@ -1056,6 +1094,8 @@ pub fn ReviewView(
                     <section class="review-diff" aria-label=move || t("review.diff")>
                         <div class="review-diff-head">
                             <span class="mono grow ellipsis">{move || selected.get().unwrap_or_default()}</span>
+                            <span class="muted">{move || t("syntax.theme_quick")}</span>
+                            <SyntaxThemeSelect compact=true />
                             <Show when=move || selected.with(Option::is_some)>
                                 <button
                                     class="btn ai sm review-ai-file"

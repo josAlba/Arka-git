@@ -16,6 +16,8 @@ pub struct FileHistoryEntry {
     pub summary: String,
     /// `A`, `M`, `D`, `R`… del `--name-status` para este archivo.
     pub status: String,
+    /// Ruta del archivo en ese commit (la nueva en un renombrado).
+    pub path: String,
     /// Ruta anterior en un renombrado o copia.
     pub previous_path: Option<String>,
 }
@@ -82,7 +84,7 @@ pub fn parse_file_history(stdout: &str) -> Vec<FileHistoryEntry> {
                     .trim()
                     .to_string()
             };
-            let (status, previous_path) = match lines.find(|l| !l.trim().is_empty()) {
+            let (status, path, previous_path) = match lines.find(|l| !l.trim().is_empty()) {
                 Some(status_line) => {
                     let mut status_fields = status_line.split('\t');
                     let status = status_fields
@@ -92,14 +94,21 @@ pub fn parse_file_history(stdout: &str) -> Vec<FileHistoryEntry> {
                         .next()
                         .map(String::from)
                         .unwrap_or_else(|| "M".into());
-                    let previous_path = matches!(status.as_str(), "R" | "C")
-                        .then(|| status_fields.next().map(str::to_string))
-                        .flatten();
-                    (status, previous_path)
+                    let first = status_fields.next().map(str::to_string);
+                    let second = status_fields.next().map(str::to_string);
+                    if matches!(status.as_str(), "R" | "C") {
+                        // `R083\ruta\u{a0}vieja\truta nueva`: la ruta del commit es la nueva y la
+                        // anterior se conserva para la marca «renombrado desde…».
+                        let previous_path = first.clone();
+                        let path = second.or(first).unwrap_or_default();
+                        (status, path, previous_path)
+                    } else {
+                        (status, first.unwrap_or_default(), None)
+                    }
                 }
                 // Un commit filtrado por ruta siempre debería traer estado; si git no lo imprime,
                 // sigue siendo un commit que tocó el archivo.
-                None => ("M".into(), None),
+                None => ("M".into(), String::new(), None),
             };
             Some(FileHistoryEntry {
                 hash: field(0),
@@ -108,6 +117,7 @@ pub fn parse_file_history(stdout: &str) -> Vec<FileHistoryEntry> {
                 date: field(3),
                 summary: field(4),
                 status,
+                path,
                 previous_path,
             })
         })
@@ -286,7 +296,7 @@ mod tests {
             "\x1e{H2}\x1fAna\x1fana@x.com\x1f2026-12-01T10:00:00+01:00\x1frefactor: renombra\n\n\
              R083\ta b.txt\trenombrado ñ.txt\n\
              \x1e{H1}\x1fLuis\x1fluis@y.com\x1f2026-11-30T09:00:00Z\x1ffeat: inicial\n\n\
-             A\trenombrado ñ.txt\n"
+             A\ta b.txt\n"
         );
         assert_eq!(
             parse_file_history(&out),
@@ -298,6 +308,7 @@ mod tests {
                     date: "2026-12-01T10:00:00+01:00".into(),
                     summary: "refactor: renombra".into(),
                     status: "R".into(),
+                    path: "renombrado ñ.txt".into(),
                     previous_path: Some("a b.txt".into()),
                 },
                 FileHistoryEntry {
@@ -307,6 +318,7 @@ mod tests {
                     date: "2026-11-30T09:00:00Z".into(),
                     summary: "feat: inicial".into(),
                     status: "A".into(),
+                    path: "a b.txt".into(),
                     previous_path: None,
                 },
             ]
