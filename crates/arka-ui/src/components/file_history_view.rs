@@ -3,11 +3,12 @@
 
 use arka_contract::{FileHistoryEntryDto, VcCommitFileDiff, VcFileHistory};
 use leptos::prelude::*;
+use wasm_bindgen::{JsCast, closure::Closure};
 
 use super::blob_viewer::BlobSides;
 use super::diff_view::DiffView;
 use super::external_tool::ExternalToolButton;
-use super::ui::{Avatar, Empty};
+use super::ui::{Avatar, Empty, Splitter};
 use crate::binary_diff::commit_sides;
 use crate::file_history_timeline::{
     AxisUnit, HistoryKey, TIMELINE_MIN_GAP, TIMELINE_WIDTH, axis_ticks_for, history_key,
@@ -17,9 +18,10 @@ use crate::file_history_timeline::{
 use crate::file_stage::DiffMode;
 use crate::file_tree::ChangeStatus;
 use crate::format::{initials, month_short};
-use crate::i18n::{t, tf};
+use crate::i18n::{t, tf, tp};
 use crate::icons::Icon;
 use crate::ipc::call;
+use crate::panels::FILE_HISTORY;
 use crate::store::Store;
 use crate::util::{format_date, spawn};
 
@@ -47,6 +49,9 @@ pub fn FileHistoryView(
     #[prop(into)] on_open_commit: Callback<String>,
 ) -> impl IntoView {
     let store = Store::get();
+    let list_width = RwSignal::new(
+        FILE_HISTORY.parse_width(crate::store::load_pref(&FILE_HISTORY.width_key()).as_deref()),
+    );
     let repo = StoredValue::new(repo);
     let path = StoredValue::new(path);
     let rows = RwSignal::new(Vec::<FileHistoryEntryDto>::new());
@@ -183,26 +188,25 @@ pub fn FileHistoryView(
         });
     });
 
+    let navigate = move |delta| {
+        let len = rows.with_untracked(Vec::len);
+        let next = step_selection(selected.get_untracked(), len, delta);
+        selected.set(next);
+        if delta > 0
+            && should_load_more(next, len, has_more.get_untracked())
+            && !loading_more.get_untracked()
+        {
+            load(false, true);
+        }
+    };
     let on_keydown = move |e: web_sys::KeyboardEvent| {
-        if e.ctrl_key() || e.meta_key() || e.alt_key() {
+        if e.default_prevented() || e.ctrl_key() || e.meta_key() || e.alt_key() {
             return;
         }
         match history_key(&e.key()) {
             Some(HistoryKey::Close) => on_close.run(()),
-            Some(HistoryKey::Older) => {
-                let len = rows.with_untracked(Vec::len);
-                let next = step_selection(selected.get_untracked(), len, 1);
-                selected.set(next);
-                if should_load_more(next, len, has_more.get_untracked())
-                    && !loading_more.get_untracked()
-                {
-                    load(false, true);
-                }
-            }
-            Some(HistoryKey::Newer) => {
-                let len = rows.with_untracked(Vec::len);
-                selected.set(step_selection(selected.get_untracked(), len, -1));
-            }
+            Some(HistoryKey::Older) => navigate(1),
+            Some(HistoryKey::Newer) => navigate(-1),
             Some(HistoryKey::First) => {
                 let len = rows.with_untracked(Vec::len);
                 selected.set(initial_selection(len));
@@ -217,8 +221,28 @@ pub fn FileHistoryView(
         e.stop_propagation();
     };
 
+    // El panel cambia de ancho incluso sin redimensionar la ventana (laterales).
+    let track = NodeRef::<leptos::html::Div>::new();
+    let track_width = RwSignal::new(TIMELINE_WIDTH);
+    Effect::new(move |_| {
+        let Some(el) = track.get() else { return };
+        let target = el.clone();
+        let measure = move || {
+            let width = f64::from(target.client_width());
+            if width > 0.0 && track_width.get_untracked() != width {
+                track_width.set(width);
+            }
+        };
+        measure();
+        let cb = Closure::<dyn FnMut()>::new(measure);
+        if let Ok(observer) = web_sys::ResizeObserver::new(cb.as_ref().unchecked_ref()) {
+            observer.observe(&el);
+            let handle = StoredValue::new_local((observer, cb));
+            on_cleanup(move || handle.with_value(|(observer, _)| observer.disconnect()));
+        }
+    });
     let points = Memo::new(move |_| {
-        rows.with(|rows| timeline_points(rows, TIMELINE_WIDTH, TIMELINE_MIN_GAP))
+        rows.with(|rows| timeline_points(rows, track_width.get(), TIMELINE_MIN_GAP))
     });
     let ticks = Memo::new(move |_| rows.with(|rows| axis_ticks_for(rows)));
     let active_point =
@@ -246,6 +270,7 @@ pub fn FileHistoryView(
                 >
                     <Icon name="chevron-left" />
                 </button>
+                <span class="fh-title-icon"><Icon name="history" /></span>
                 <strong class="file-history-title">{move || t("repo.history")}</strong>
                 <span class="file-history-path mono ellipsis" title=current_path_for_title.clone()>
                     {current_path.clone()}
@@ -267,18 +292,50 @@ pub fn FileHistoryView(
             </header>
 
             <div class="file-history-lifeline">
+                <div class="fh-journey">
+                    <span class="fh-count"><Icon name="commit" />
+                        {move || tp("graph.commits_one", "graph.commits_many", rows.with(Vec::len))}
+                    </span>
+                    <span class="fh-date-range">{move || rows.with(|all| {
+                        let date = |row: &FileHistoryEntryDto| format_date(&row.date).split(',').next().unwrap_or_default().to_owned();
+                        match (all.last(), all.first()) {
+                            (Some(first), Some(last)) if date(first) != date(last) => format!("{} – {}", date(first), date(last)),
+                            (Some(first), _) => date(first),
+                            _ => String::new(),
+                        }
+                    })}</span>
+                    <span class="grow"></span>
+                    <button class="icon-btn fh-older" type="button" on:click=move |_| navigate(1)
+                        disabled=move || selected.get().is_none_or(|i| i + 1 >= rows.with(Vec::len) && !has_more.get())
+                        title=move || t("file_history.older") aria-label=move || t("file_history.older")>
+                        <Icon name="chevron-left" />
+                    </button>
+                    <span class="fh-index">{move || format!("{} / {}", selected.get().map_or(0, |i| rows.with(Vec::len).saturating_sub(i)), rows.with(Vec::len))}</span>
+                    <button class="icon-btn fh-newer" type="button" on:click=move |_| navigate(-1)
+                        disabled=move || selected.get().unwrap_or_default() == 0
+                        title=move || t("file_history.newer") aria-label=move || t("file_history.newer")>
+                        <Icon name="chevron-right" />
+                    </button>
+                </div>
                 <div class="fh-axis" aria-hidden="true">
                     {move || {
                         let ticks_now = ticks.get();
-                        let show_months = ticks_now.len() <= 18;
+                        let show_months = ticks_now.len() as f64 * 46.0 < track_width.get();
+                        let mut last_label = -60.0;
                         ticks_now
                             .into_iter()
                             .map(|tick| {
-                                let label = match tick.unit {
+                                let x = tick.ratio * track_width.get();
+                                let mut label = match tick.unit {
                                     AxisUnit::Year => tick.year.to_string(),
                                     AxisUnit::Month if show_months => month_short(tick.month).to_string(),
                                     AxisUnit::Month => String::new(),
                                 };
+                                if x - last_label < 46.0 {
+                                    label.clear();
+                                } else if !label.is_empty() {
+                                    last_label = x;
+                                }
                                 let class = match tick.unit {
                                     AxisUnit::Year => "fh-tick year",
                                     AxisUnit::Month => "fh-tick month",
@@ -293,7 +350,11 @@ pub fn FileHistoryView(
                     }}
                 </div>
                 <div
-                    class="fh-track"
+                    class="fh-track" node_ref=track
+                    style=move || {
+                        let ratio = active_point.get().and_then(|i| points.with(|items| items.get(i).map(|p| p.ratio))).unwrap_or(0.0);
+                        format!("--progress: {:.4}%", ratio * 100.0)
+                    }
                     role="listbox"
                     tabindex="0"
                     aria-label=move || t("file_history.lifeline_aria")
@@ -315,7 +376,8 @@ pub fn FileHistoryView(
                             .into_iter()
                             .enumerate()
                             .map(|(point_index, point)| {
-                                let entry = rows.with_untracked(|rows| rows.get(point.primary).cloned());
+                                let visible = selected.get().filter(|i| point.contains(*i)).unwrap_or(point.primary);
+                                let entry = rows.with_untracked(|rows| rows.get(visible).cloned());
                                 let Some(entry) = entry else {
                                     return ().into_any();
                                 };
@@ -349,7 +411,7 @@ pub fn FileHistoryView(
                                 view! {
                                     <button
                                         id=format!("fh-point-{primary}")
-                                        data-hash=entry.hash.clone()
+                                        data-hash=rows.with_untracked(|all| all[primary].hash.clone())
                                         type="button"
                                         role="option"
                                         aria-selected=active_now.to_string()
@@ -359,7 +421,7 @@ pub fn FileHistoryView(
                                         on:click=move |_| selected.set(Some(primary))
                                     >
                                         <span class="sr-only">{spoken}</span>
-                                        <Avatar name=author email=email size=20 />
+                                        <Avatar name=author email=email size=26 />
                                         {active_now
                                             .then(|| {
                                                 view! {
@@ -383,7 +445,7 @@ pub fn FileHistoryView(
                 </div>
             </div>
 
-            <div class="file-history-columns">
+            <div class="file-history-columns" style=move || format!("--list-width: {}px", list_width.get())>
                 <aside class="fh-list-pane">
                     {move || {
                         let current_path_for_list = current_path_for_list.clone();
@@ -462,7 +524,7 @@ pub fn FileHistoryView(
                                                     <Avatar
                                                         name=row.author_name.clone()
                                                         email=row.author_email.clone()
-                                                        size=24
+                                                        size=28
                                                     />
                                                     <span class="fh-row-text">
                                                         <span class="fh-row-summary ellipsis">
@@ -470,8 +532,8 @@ pub fn FileHistoryView(
                                                         </span>
                                                         <span class="fh-row-meta">
                                                             <span class="ellipsis">{row.author_name.clone()}</span>
-                                                            <span>{date.clone()}</span>
                                                             <span class="mono">{row.short_hash.clone()}</span>
+                                                            <span class="fh-row-date">{date.clone()}</span>
                                                         </span>
                                                         {path_label
                                                             .map(|path| {
@@ -526,6 +588,14 @@ pub fn FileHistoryView(
                     }}
                 </aside>
 
+                <Splitter
+                    spec=FILE_HISTORY value=list_width class="fh-splitter"
+                    label=move || t("file_history.resize")
+                    on_change=move |width: u32| {
+                        list_width.set(width);
+                        crate::store::save_pref(&FILE_HISTORY.width_key(), &width.to_string());
+                    }
+                />
                 <section class="fh-diff-pane" aria-label=move || t("file_history.diff_aria")>
                     {move || {
                         let Some(index) = selected.get() else {
@@ -595,12 +665,13 @@ pub fn FileHistoryView(
                                     />
                                     <button
                                         class="btn ghost sm fh-open-commit"
+                                        aria-label=move || t("file_history.view_in_history")
                                         type="button"
                                         title=move || t("file_history.view_in_history")
                                         on:click=move |_| on_open_commit.run(open_hash.clone())
                                     >
                                         <span class="icon"><Icon name="branch" /></span>
-                                        {move || t("file_history.view_in_history")}
+                                        <span class="fh-open-label">{move || t("file_history.view_in_history")}</span>
                                     </button>
                                 </div>
                             </div>

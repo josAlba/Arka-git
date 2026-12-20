@@ -82,6 +82,42 @@ test.describe('#392 · ventana del asistente con columna de conversaciones', () 
     await expect(page.locator('.detached-assistant .assistant-panel')).toBeVisible();
   });
 
+  test('la apertura animada respeta la preferencia de movimiento reducido', async ({ page }) => {
+    await page.setViewportSize({ width: 520, height: 780 });
+    const sidebar = page.locator('.assistant-sidebar');
+    const toggle = page.locator('.assistant-history-toggle');
+    await expect(sidebar).toBeHidden();
+    await expect(sidebar).toHaveCSS('transition-duration', '0s');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await toggle.click();
+    await expect(sidebar).toBeVisible();
+    await expect(sidebar).not.toHaveCSS('transition-duration', '0s');
+    await page.locator('.assistant-scrim').click({ position: { x: 470, y: 80 } });
+    await expect(sidebar).toBeHidden();
+  });
+
+  test('el historial deja libre el chat al estrechar y se cierra al elegir una conversación', async ({ page }) => {
+    const sidebar = page.locator('.assistant-sidebar');
+    const toggle = page.locator('.assistant-history-toggle');
+    await expect(sidebar).toBeVisible();
+    for (const [width, height] of [[520, 780], [360, 420]]) {
+      await page.setViewportSize({ width, height });
+      await expect(sidebar).toBeHidden();
+      await page.locator('.assistant-input').click();
+      await toggle.click();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      await sidebar.locator('.assistant-history-load').first().click();
+      await expect(sidebar).toBeHidden();
+      await page.locator('.assistant-input').fill('git');
+      await toggle.click();
+      await page.keyboard.press('Escape');
+      await expect(sidebar).toBeHidden();
+      await expect(page.locator('.assistant-input')).toHaveValue('git');
+    }
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await expect(sidebar).toBeVisible();
+  });
+
   test('agrupa por fecha, resalta la activa, renombra, archiva y borra con confirmación', async ({ page }) => {
     const sidebar = page.locator('.assistant-sidebar');
     await expect(sidebar).toBeVisible();

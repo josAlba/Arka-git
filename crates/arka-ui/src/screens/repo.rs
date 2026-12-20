@@ -61,7 +61,7 @@ use crate::components::view_tabs::ViewTabs;
 use crate::fetch_changes::{fetch_brought_changes, refs_changed};
 use crate::file_history_timeline::history_reference_label;
 use crate::format::{basename, format_bytes, volume_for_path, worktree_color};
-use crate::i18n::{t, tf, tpf, ts};
+use crate::i18n::{t, tf, tp, tpf, ts};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
 use crate::panels;
@@ -1474,25 +1474,27 @@ fn Sidebar(
             <Show when=move || !selected.with(|s| s.is_empty())>
                 <div class="branch-selection-bar">
                     <span class="branch-selection-count" role="status" aria-live="polite">
-                        {move || tf("repo.branch_selected_count", &[("n", selected.with(|s| s.len()).to_string())])}
+                        {move || tp("repo.branch_selected_one", "repo.branch_selected_count", selected.with(Vec::len))}
                     </span>
                     <button
                         type="button"
                         class="btn danger sm branch-delete-selected"
+                        title=move || tf("repo.branch_delete_selected", &[("n", selected.with(Vec::len).to_string())])
                         on:click=move |_| batch_delete.set(Some(selected.get_untracked()))
                     >
-                        <Icon name="close" />
-                        {move || tf("repo.branch_delete_selected", &[("n", selected.with(|s| s.len()).to_string())])}
+                        <Icon name="trash" />
+                        <span class="sr-only">{move || tf("repo.branch_delete_selected", &[("n", selected.with(Vec::len).to_string())])}</span>
                     </button>
                     <button
                         type="button"
                         class="btn ghost sm branch-clear-selection"
+                        title=move || t("repo.branch_clear_selection")
                         on:click=move |_| {
                             selected.set(Vec::new());
                             last_selected.set(None);
                         }
                     >
-                        {move || t("repo.branch_clear_selection")}
+                        <Icon name="close" /><span class="sr-only">{move || t("repo.branch_clear_selection")}</span>
                     </button>
                 </div>
             </Show>

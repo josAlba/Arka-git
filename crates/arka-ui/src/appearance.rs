@@ -113,7 +113,7 @@ pub fn VisualSettings() -> impl IntoView {
             <Toggle label=move || t("visual.typing") checked=move ||prefs.get().typing on_change=move |v|prefs.update(|p|p.typing=v) />
             <p class="muted settings-help">{move ||t("visual.help")}</p>
             <div class="visual-groups">
-                {group(true,||t("visual.style"),[||t("visual.packages"),||"Arka".to_owned(),||t("visual.pixel")])}
+                {group(true,||t("visual.style"),[||"Git".to_owned(),||t("visual.developer"),||t("visual.pixel")])}
                 {group(false,||t("visual.intensity"),[||t("visual.low"),||t("visual.medium"),||t("visual.high")])}
             </div>
         </div>
@@ -162,10 +162,16 @@ impl Sparks {
         view! {
             <div class="typing-layer" aria-hidden="true">
                 <For each=move ||self.particles.get() key=|(id,_)|*id children=move |(id,style)|{
-                    let names=if style==0 {["package","folder","tag","send"]}else{["branch","sparkle","commit","pull-request"]};
+                    let symbol = if style == 2 {
+                        let glyphs = ["</>", "{}", ">_", "++", "=>", "[]"];
+                        glyphs[id as usize % glyphs.len()].into_any()
+                    } else {
+                        let names = crate::assistant_state::typing_icons(style);
+                        view! { <Icon name=names[id as usize % names.len()] /> }.into_any()
+                    };
                     let offset=format!("left:{}%;--drift:{}px;--lift:-{}px",9+(id*47)%82, (id*23%45) as i32-22, 38+id*17%44);
                     view!{ <span class=format!("typing-spark style-{style} tint-{}",id%3) style=offset>
-                        {(style!=2).then(||view!{<Icon name=names[(id%4) as usize] />})}
+                        {symbol}
                     </span> }
                 }/>
             </div>

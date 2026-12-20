@@ -92,3 +92,71 @@ fn el_contenido_de_ajustes_va_dentro_de_settings_content() {
         "el panel envuelve su contenido en .settings-content"
     );
 }
+
+#[test]
+fn el_fondo_del_chat_no_intercepta_clics_y_se_empaqueta_sin_red() {
+    let rules = rule_bodies(&css(), ".assistant-main::before");
+    assert!(has_decl(&rules, "pointer-events: none"));
+    let asset = "assistant-pattern.svg";
+    assert!(rules.iter().any(|rule| rule.contains(asset)));
+    assert!(include_str!("../index.html").contains(&format!("href=\"assets/{asset}\"")));
+    assert!(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("assets")
+            .join(asset)
+            .is_file()
+    );
+}
+
+#[test]
+fn nueva_conversacion_no_compite_con_enviar() {
+    let css = css();
+    for selector in [
+        ".assistant-sidebar-head .assistant-sidebar-new",
+        ".assistant-tabs .assistant-new",
+    ] {
+        let rules = rule_bodies(&css, selector);
+        assert!(has_decl(&rules, "background: transparent"), "{selector}");
+    }
+}
+
+#[test]
+fn las_filas_de_navegacion_comparten_la_seleccion() {
+    let css = css();
+    for selector in [
+        ".fh-row.selected",
+        ".home-nav-item.current",
+        ".settings nav .side-item.current",
+        ".assistant-sidebar .assistant-history-item.active",
+        ".branch-row.selected",
+    ] {
+        assert!(
+            has_decl(
+                &rule_bodies(&css, selector),
+                "background: var(--nav-selected)"
+            ),
+            "{selector}"
+        );
+    }
+}
+
+#[test]
+fn las_acciones_de_varios_commits_crecen_con_el_aviso() {
+    let rules = rule_bodies(&css(), ".multi-actions .btn");
+    assert!(has_decl(&rules, "height: auto"));
+    assert!(has_decl(&rules, "white-space: normal"));
+}
+
+#[test]
+fn los_hooks_se_adaptan_al_ancho_de_la_vista() {
+    let css = css();
+    assert!(has_decl(&rule_bodies(&css, ".hooks-view"), "flex: 1"));
+    assert!(has_decl(
+        &rule_bodies(&css, ".hooks-view"),
+        "container: hooks / inline-size"
+    ));
+    assert!(has_decl(
+        &rule_bodies(&css, ".hooks-empty"),
+        "display: grid"
+    ));
+}

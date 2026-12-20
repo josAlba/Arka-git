@@ -38,6 +38,33 @@ async function openHistoryFromFileStage(page: Page) {
 }
 
 test.describe('F-11 (#372) E2E · Historial del archivo', () => {
+  test('recorre cada commit del grupo con los controles de la línea temporal', async ({ page }) => {
+    await openHistoryFromFileStage(page);
+    const prev = page.getByRole('button', { name: 'Commit anterior', exact: true });
+    const next = page.getByRole('button', { name: 'Commit siguiente', exact: true });
+    await expect(next).toBeDisabled();
+    await prev.click();
+    await expect(page.locator('#fh-row-1')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('.fh-point.selected .fh-point-count')).toHaveText('2');
+    await prev.click();
+    await expect(page.locator('#fh-point-2')).toHaveAttribute('aria-selected', 'true');
+    await next.click();
+    await expect(page.locator('.fh-index')).toHaveText('3 / 4');
+  });
+
+  test('el separador ajusta la lista sin cambiar de commit y recuerda el ancho', async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 640 });
+    await openHistoryFromFileStage(page);
+    const handle = page.locator('.fh-splitter');
+    await handle.press('ArrowRight');
+    await expect(handle).toHaveAttribute('aria-valuenow', '300');
+    await expect(page.locator('#fh-row-0')).toHaveClass(/selected/);
+    await expect(page.locator('.fh-list-pane')).toHaveCSS('width', '300px');
+    await handle.press('Escape');
+    await page.locator('.file-stage-head').getByRole('button', { name: 'Historial del archivo' }).click();
+    await expect(handle).toHaveAttribute('aria-valuenow', '300');
+  });
+
   test('se abre desde el visor: línea de vida, lista con renombrado y diff a la derecha', async ({
     page,
   }) => {

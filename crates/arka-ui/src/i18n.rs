@@ -109,7 +109,7 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("visual.style", "Estilo", "Style"),
     entry!("visual.intensity", "Intensidad", "Intensity"),
-    entry!("visual.packages", "Paquetes", "Packages"),
+    entry!("visual.developer", "Desarrollo", "Developer"),
     entry!("visual.pixel", "Píxel", "Pixel"),
     entry!("visual.low", "Suave", "Low"),
     entry!("visual.medium", "Media", "Medium"),
@@ -1323,6 +1323,11 @@ pub const DICT: &[Entry] = &[
         "repo.branch_select_folder",
         "Seleccionar todas las ramas de {folder}",
         "Select all branches in {folder}"
+    ),
+    entry!(
+        "repo.branch_selected_one",
+        "{n} seleccionada",
+        "{n} selected"
     ),
     entry!(
         "repo.branch_selected_count",
@@ -9357,6 +9362,13 @@ pub const DICT: &[Entry] = &[
         "Renombrado desde {path}",
         "Renamed from {path}"
     ),
+    entry!("file_history.older", "Commit anterior", "Older commit"),
+    entry!("file_history.newer", "Commit siguiente", "Newer commit"),
+    entry!(
+        "file_history.resize",
+        "Ajustar ancho de la lista de commits",
+        "Resize commit list"
+    ),
     entry!(
         "file_history.diff_aria",
         "Cambios del archivo en el commit",
@@ -10536,17 +10548,27 @@ pub const DICT: &[Entry] = &[
     ),
     // ─────────── F-29 · Hooks de git ───────────
     entry!("repo.hooks", "Hooks", "Hooks"),
-    entry!("hooks.title", "Hooks de git", "Git hooks"),
+    entry!("hooks.title", "Hooks de Git", "Git hooks"),
     entry!(
         "hooks.intro",
-        "Scripts que git ejecuta al hacer commit, publicar o cambiar de rama. Arka nunca los salta: si uno falla, verás su salida.",
-        "Scripts git runs on commit, push or checkout. Arka never skips them: if one fails, you'll see its output."
+        "Automatiza comprobaciones al crear commits, publicar o cambiar de rama.",
+        "Run checks automatically when committing, pushing or switching branches."
     ),
     entry!("hooks.loading", "Buscando hooks…", "Looking for hooks…"),
     entry!(
         "hooks.empty",
-        "Este repositorio no tiene hooks activos ni desactivados (los .sample no cuentan).",
-        "This repository has no active or disabled hooks (.sample files don't count)."
+        "Aún no hay hooks en este repositorio",
+        "No hooks in this repository yet"
+    ),
+    entry!(
+        "hooks.example_description",
+        "El ejemplo commit-msg comprueba que cada mensaje siga el formato de Conventional Commits.",
+        "The commit-msg example checks that each message follows the Conventional Commits format."
+    ),
+    entry!(
+        "hooks.example_message",
+        "feat(ui): añadir buscador",
+        "feat(ui): add search"
     ),
     entry!("hooks.dir", "Carpeta", "Folder"),
     entry!(
@@ -15905,6 +15927,20 @@ mod tests {
         // Clave inexistente: se devuelve la propia clave, nunca un pánico.
         assert_eq!(translate(Language::Es, "no.existe"), "no.existe");
         assert_eq!(translate(Language::En, "no.existe"), "no.existe");
+    }
+
+    #[test]
+    fn branch_selection_count_agrees_with_quantity() {
+        let count = |n| {
+            tp_lang(
+                Language::Es,
+                "repo.branch_selected_one",
+                "repo.branch_selected_count",
+                n,
+            )
+        };
+        assert_eq!(count(1), "1 seleccionada");
+        assert_eq!(count(2), "2 seleccionadas");
     }
 
     #[test]
