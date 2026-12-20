@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use arka_contract::EngramObservationDto;
 use arka_core::agent_memory::application::ports::{EngramGateway, EngramInstall};
+use arka_core::memory::domain::external_note::canonical_project;
 use arka_core::shared::{AppResult, DomainError};
 use arka_core::system::domain::third_party::parse_version;
 use async_trait::async_trait;
@@ -351,6 +352,13 @@ impl EngramGateway for EngramHttp {
     }
 
     async fn project_for(&self, dir: &str) -> AppResult<Option<String>> {
+        // La ruta no sale de la máquina: con un Engram remoto vale el nombre de la carpeta.
+        if !self.is_loopback() {
+            return Ok(std::path::Path::new(dir)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .and_then(canonical_project));
+        }
         let body = self
             .get("/project/current", &[("cwd", dir.to_string())])
             .await?;
@@ -699,6 +707,15 @@ mod tests {
             gateway.recent(None, 5).await.unwrap_err().code,
             "engram.not-running"
         );
+    }
+
+    #[tokio::test]
+    async fn f_44_a_un_engram_remoto_no_se_le_envia_la_ruta_del_repositorio() {
+        // `.invalid` nunca resuelve: cualquier petición de red fallaría.
+        let gateway = EngramHttp::new("http://engram.invalid:7437");
+        let project = gateway.project_for("/home/ana/code/Arka--Git").await;
+        assert_eq!(project.unwrap().as_deref(), Some("arka-git"));
+        assert_eq!(gateway.project_for("/").await.unwrap(), None);
     }
 
     /// Extremo a extremo con el Engram real, si está instalado: guarda por el puente MCP y lo lee

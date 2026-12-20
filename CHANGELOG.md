@@ -76,6 +76,8 @@ Auditoría de arquitectura y bugs de 2026-12-17 (`docs/audits/2026-12-17-auditor
   - Los fallos de «Quitar de recientes» y de la revisión automática de commits ahora se muestran (#415).
 - Un reset avisa (`reset.head-moved`) si HEAD cambió desde la vista previa (#414).
 - Resolver todos los conflictos con IA se detiene al cancelar (#414).
+- La vista Engram ya no envía la ruta del repositorio a un Engram remoto (`ENGRAM_HTTP_URL`): usa el nombre de la
+  carpeta como proyecto (F-44.1).
 
 ### Seguridad
 

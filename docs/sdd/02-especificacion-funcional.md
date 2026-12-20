@@ -3499,7 +3499,8 @@ bugs, descubrimientos…). Arka la integra en dos sitios, sin exigirla: sin Engr
 - El detalle muestra título, `#id`, tipo, ámbito, `topic_key`, número de revisiones y el contenido, con las secciones
   `**What**`, `**Why**`, `**Where**` y `**Learned**` como bloques «Qué», «Por qué», «Dónde» y «Aprendido»; el resto se
   muestra como Markdown.
-- El proyecto se resuelve como lo hace Engram para la carpeta del repositorio (`/project/current?cwd=`).
+- El proyecto se resuelve como lo hace Engram para la carpeta del repositorio (`/project/current?cwd=`). La ruta solo
+  se envía a un Engram local; con uno remoto se usa el nombre de la carpeta.
 - Arka habla con el servicio HTTP local de Engram (`127.0.0.1:7437`, `ENGRAM_PORT` o `ENGRAM_HTTP_URL`); nunca abre su
   SQLite. Si Engram está instalado pero el servicio no responde, la vista ofrece «Iniciar Engram» (`engram run -d`).
 - Sin Engram instalado, la vista explica qué es y enlaza a Ajustes → Software de terceros.
