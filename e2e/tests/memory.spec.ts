@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
 
-import { memoryCommitReviewStatus, settings } from '../helpers/fixtures';
+import { fixtures, memoryCommitReviewStatus, settings } from '../helpers/fixtures';
 
 import { gotoProjects, openMainRepo, openRepoTab } from '../helpers/app';
 import type { TauriMockOptions } from '../helpers/tauri-mock';
@@ -149,7 +149,7 @@ test.describe('Memoria del repositorio', () => {
     await expect(page.locator('.memory-aside').getByRole('button', { name: /Configurar IA/ })).toBeVisible();
   });
 
-  test('sin nada indexado no hay mapa sino la acción para indexar', async ({ page }) => {
+  test('sin índice abre Historia y permite elegir Mapa para indexar', async ({ page }) => {
     await page.setViewportSize({ width: 1180, height: 900 });
     await openMemory(page, {
       fixtures: {
@@ -164,11 +164,24 @@ test.describe('Memoria del repositorio', () => {
           stale: true,
           phase: 'idle',
         },
-        memoryRepoMap: null,
+        memoryRepoMap: {
+          ...fixtures.memoryRepoMap,
+          indexedRev: null,
+          usedBytes: 0,
+          modules: [],
+          centralSymbols: [],
+          entryPoints: [],
+          tests: [],
+          negativeFacts: [],
+        },
         memoryModuleMap: { indexedRev: null, stale: true, modules: [], links: [], omitted: 0 },
       },
     });
 
+    await expect(page.locator('#memory-tab-history')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#memory-panel-history')).toBeVisible();
+    await expect(page.locator('.memory-aside .health-empty')).toBeVisible();
+    await page.locator('#memory-tab-map').click();
     await expect(page.locator('.mg-empty')).toBeVisible();
     await expect(page.locator('.mm-module')).toHaveCount(0);
     await expect(page.locator('.mg-empty')).toContainText('Todavía no hay nada indexado');

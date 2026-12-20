@@ -160,3 +160,58 @@ fn los_hooks_se_adaptan_al_ancho_de_la_vista() {
         "display: grid"
     ));
 }
+
+#[test]
+fn search_lists_only_scroll_vertically_and_group_focus() {
+    let css = css();
+    for list in [".cmdk-list", ".clone-repos"] {
+        assert!(has_decl(&rule_bodies(&css, list), "overflow-x: hidden"));
+    }
+    for field in [
+        ".cmdk-search .cmdk-input:focus-visible",
+        ".clone-search input:focus-visible",
+    ] {
+        assert!(has_decl(&rule_bodies(&css, field), "outline: none"));
+    }
+}
+
+#[test]
+fn memory_scrollport_keeps_card_corners() {
+    let rules = rule_bodies(&css(), ".memory-aside");
+    assert!(has_decl(&rules, "border-radius: var(--radius-lg)"));
+}
+
+#[test]
+fn branch_search_wrapper_is_transparent() {
+    assert!(has_decl(
+        &rule_bodies(&css(), ".sidebar-search"),
+        "background: transparent"
+    ));
+}
+
+#[test]
+fn worktree_menu_keeps_actions_in_view() {
+    let css = css();
+    assert!(has_decl(
+        &rule_bodies(&css, ".worktabs-list"),
+        "overflow-y: auto"
+    ));
+    assert!(has_decl(
+        &rule_bodies(&css, ".worktabs-actions"),
+        "flex: none"
+    ));
+    assert!(css.contains("@keyframes worktree-open"));
+}
+
+#[test]
+fn commit_fields_share_the_card_focus_ring() {
+    let css = css();
+    for field in [".commit-card-summary", ".commit-card-body"] {
+        let selector = format!(".commit-card {field}:focus-visible");
+        assert!(has_decl(&rule_bodies(&css, &selector), "outline: none"));
+    }
+    assert!(has_decl(
+        &rule_bodies(&css, ".commit-form .commit-card:focus-within"),
+        "border-color: var(--accent)"
+    ));
+}

@@ -82,6 +82,14 @@ test.describe('#392 · ventana del asistente con columna de conversaciones', () 
     await expect(page.locator('.detached-assistant .assistant-panel')).toBeVisible();
   });
 
+  test('la ventana separa la cabecera y el historial de la conversación', async ({ page }) => {
+    const head = await page.locator('.assistant-head').boundingBox();
+    const sidebar = await page.locator('.assistant-sidebar').boundingBox();
+    const main = await page.locator('.assistant-main').boundingBox();
+    expect(sidebar!.y).toBeGreaterThan(head!.y + head!.height);
+    expect(main!.x).toBeGreaterThan(sidebar!.x + sidebar!.width);
+  });
+
   test('la apertura animada respeta la preferencia de movimiento reducido', async ({ page }) => {
     await page.setViewportSize({ width: 520, height: 780 });
     const sidebar = page.locator('.assistant-sidebar');
