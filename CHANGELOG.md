@@ -12,7 +12,6 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   commits exclusivos de cada lado; Revisión incorpora un selector de commits e historial local agrupado por PR; Notas
   permite seleccionar commits. Nuevo **modo cristal** con opacidad regulable, efectos de escritura configurables en el
   asistente y recuerdo de la última carpeta de clonado.
-
 - **Asistente conversacional con panel de hallazgos y «Explicar con IA» integrado** (F-12, F-12.3, F-12.7,
   F-12.10, #392): «Explicar con IA» abre el asistente, adjunta el commit y envía sola una petición legible; el chat
   admite preguntas de seguimiento. El prompt pide hallazgos estructurados validados (bugs, posibles fallos, puntos
