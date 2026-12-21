@@ -331,7 +331,10 @@ pub fn WorktreeBar(
                         >
                             <span class="worktree-dot" style=format!("background: {tab_color}")></span>
                             <Icon name="branch" />
-                            <span class="ellipsis">{label}</span>
+                            <span class="worktab-location">
+                                <strong class="ellipsis">{label}</strong>
+                                <span class="worktab-path ellipsis" dir="rtl" aria-hidden="true"><bdi dir="ltr">{path.clone()}</bdi></span>
+                            </span>
                             {is_main.then(|| view! { <span class="worktab-main">{move || t("worktrees.main")}</span> })}
                             {is_offline
                                 .then(|| {
@@ -545,6 +548,11 @@ pub fn WorktreeBar(
                     aria-label=move || t("worktrees.group")
                     on:keydown=on_popover_keydown
                 >
+                    <div class="worktabs-heading">
+                        <Icon name="layers" />
+                        {move || t("worktrees.group")}
+                        <span class="worktree-switch-count">{count}</span>
+                    </div>
                     <div class="worktabs-list" role="group" aria-label=move || t("worktrees.group")>
                         {tabs}
                     </div>

@@ -14,6 +14,10 @@ test.describe('F-54 E2E · Paleta de comandos', () => {
     const search = page.getByRole('combobox', { name: 'Buscar comandos' });
     await expect(search).toBeFocused();
 
+    const list = palette.locator('.cmdk-list');
+    expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect(search).toHaveCSS('outline-style', 'none');
+
     await search.fill('actividad');
     const option = page
       .getByRole('option')

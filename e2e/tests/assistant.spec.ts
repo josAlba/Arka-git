@@ -504,3 +504,22 @@ test.describe('#392 · panel de hallazgos y acciones de respuesta', () => {
     await expect(hint.locator('.assistant-disclaimer')).toContainText('equivocarse');
   });
 });
+
+test('historial opaco y controles alineados con transparencia activa', async ({ page }) => {
+  await openAssistant(page);
+  await page.evaluate(() => document.documentElement.dataset.glass = 'true');
+  const memory = page.locator('.assistant-context-age');
+  await expect(memory).toBeVisible();
+  const centers = await page.locator('.assistant-actions :is(.model-switch-chip, .assistant-context-age)').evaluateAll(
+    nodes => nodes.map(node => {
+      const box = node.getBoundingClientRect();
+      return box.y + box.height / 2;
+    }),
+  );
+  expect.soft(Math.abs(centers[0] - centers[1])).toBeLessThan(1);
+  await expect.soft(page.locator('.assistant-composer')).toHaveCSS('background-image', 'none', { timeout: 500 });
+  await page.locator('.assistant-history-toggle').click();
+  const history = page.locator('.assistant-history');
+  await expect(history).toBeVisible();
+  await expect(history).toHaveCSS('background-color', /^rgb\(/, { timeout: 500 });
+});

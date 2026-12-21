@@ -81,7 +81,7 @@ const STEPS: &[Step] = &[
         name: "02a-asistente",
         action: "arkaClick('.panels-group .tool'); setTimeout(() => arkaClick('.panels-group .tool'), 3500)",
         expect: (
-            ".assistant-panel.open:has(.assistant-history-toggle):has(.assistant-tabs):has(.typing-layer) .assistant-context-ring",
+            ".assistant-panel.open:has(.assistant-history-toggle):has(.assistant-tabs):has(.typing-layer) .assistant-composer .assistant-context-ring",
             1,
         ),
     },

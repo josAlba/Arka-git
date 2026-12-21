@@ -798,7 +798,7 @@ export const sshDirectories: Record<string, unknown> = {
 /** F-21.24: repo map de ejemplo para la pestaña Memoria. */
 const memoryRepoMap = {
   repo: REPO,
-  indexedRev: 'abc1234',
+  indexedRev: 'abc1234' as string | null,
   headRev: 'abc1234',
   stale: false,
   dirty: false,
