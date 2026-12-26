@@ -57,14 +57,6 @@ fn hunk_starts(raw: &str) -> Option<(u32, u32)> {
     Some((old, new))
 }
 
-/// Recorta el diff a `max` caracteres sin partir un carácter; indica si se recortó.
-pub fn truncate_diff(diff: &str, max: usize) -> (String, bool) {
-    match diff.char_indices().nth(max) {
-        Some((i, _)) => (diff[..i].to_string(), true),
-        None => (diff.to_string(), false),
-    }
-}
-
 /// Instrucciones del sistema para la revisión.
 pub fn review_system_prompt(language: Language) -> String {
     let lang = match language {
@@ -80,16 +72,6 @@ shape: {{\"findings\":[{{\"path\":\"src/file.rs\",\"line\":12,\"side\":\"RIGHT\"
 \"message\":\"what is wrong and why\",\"suggestion\":\"optional fix\"}}]}}. Use the exact file paths from the diff. \
 If there is nothing to report answer {{\"findings\":[]}}. Write message and suggestion in {lang}."
     )
-}
-
-/// Mensaje del usuario con el diff numerado (ya recortado).
-pub fn review_user_prompt(annotated: &str, truncated: bool) -> String {
-    let note = if truncated {
-        "\n(The diff was truncated; review only what is shown.)"
-    } else {
-        ""
-    };
-    format!("Review this change:{note}\n\n{annotated}")
 }
 
 /// Convierte la respuesta del modelo en sugerencias válidas para archivos del cambio.
@@ -112,20 +94,71 @@ pub fn parse_findings(raw: &str, known_paths: &[String]) -> Vec<ReviewSuggestion
     out
 }
 
-/// Primer valor JSON del texto que contiene hallazgos (array, `{"findings": […]}` o un hallazgo suelto).
+/// Hallazgos del primer JSON del texto (array o `{"findings": […]}`) o, si está cortado, los que
+/// llegaron enteros.
 fn find_items(raw: &str) -> Option<Vec<Value>> {
-    for (i, c) in raw.char_indices() {
-        if c != '{' && c != '[' {
-            continue;
+    raw.char_indices()
+        .filter(|(_, c)| matches!(c, '{' | '['))
+        .filter_map(|(i, _)| first_value(&raw[i..]))
+        .find_map(items_of)
+        .or_else(|| Some(whole_objects(raw)))
+        .filter(|items| !items.is_empty())
+}
+
+/// Objetos JSON completos del texto, sin entrar en ellos: lo aprovechable de un JSON cortado.
+pub(super) fn whole_objects(raw: &str) -> Vec<Value> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(i) = raw[at..].find('{') {
+        let start = at + i;
+        let object = object_len(&raw[start..]).map(|len| &raw[start..start + len]);
+        match object.and_then(|o| first_value(o).map(|v| (o.len(), v))) {
+            Some((len, value)) => {
+                out.push(value);
+                at = start + len;
+            }
+            None => at = start + 1,
         }
-        let Some(value) = first_value(&raw[i..]) else {
-            continue;
-        };
-        if let Some(items) = items_of(value) {
-            return Some(items);
+    }
+    out
+}
+
+/// Longitud del objeto que abre `s`; `None` si no se cierra.
+fn object_len(s: &str) -> Option<usize> {
+    let (mut depth, mut in_str, mut escaped) = (0usize, false, false);
+    for (i, c) in s.char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if in_str => escaped = true,
+            '"' => in_str = !in_str,
+            '{' if !in_str => depth += 1,
+            '}' if !in_str => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i + 1);
+                }
+            }
+            _ => {}
         }
     }
     None
+}
+
+/// ¿El modelo empezó el JSON pedido y no se puede leer entero? (No es lo mismo que responder que no
+/// hay hallazgos.)
+pub fn is_broken_json(raw: &str) -> bool {
+    let start = match raw.find("\"findings\"") {
+        Some(key) => raw[..key].rfind('{'),
+        None => {
+            let body = raw.trim_start();
+            let body = body.strip_prefix("```").map_or(body, |fenced| {
+                fenced.split_once('\n').map_or("", |(_, rest)| rest)
+            });
+            let body = body.trim_start();
+            body.starts_with(['{', '[']).then(|| raw.len() - body.len())
+        }
+    };
+    start.is_some_and(|i| first_value(&raw[i..]).is_none())
 }
 
 pub(super) fn first_value(s: &str) -> Option<Value> {
@@ -141,14 +174,12 @@ pub(super) fn first_value(s: &str) -> Option<Value> {
 fn items_of(value: Value) -> Option<Vec<Value>> {
     match value {
         Value::Array(items) if items.iter().any(Value::is_object) => Some(items),
-        Value::Object(mut map) => {
-            for key in ["findings", "comments", "suggestions", "issues"] {
-                if let Some(Value::Array(items)) = map.remove(key) {
-                    return Some(items);
-                }
-            }
-            (map.contains_key("path") || map.contains_key("file")).then(|| vec![Value::Object(map)])
-        }
+        Value::Object(mut map) => ["findings", "comments", "suggestions", "issues"]
+            .iter()
+            .find_map(|key| match map.remove(*key) {
+                Some(Value::Array(items)) => Some(items),
+                _ => None,
+            }),
         _ => None,
     }
 }
@@ -324,13 +355,43 @@ mod tests {
         assert!(annotated.contains("+++ b/x"));
     }
 
+    /// Un JSON cortado por el límite de tokens conserva los hallazgos que llegaron enteros.
     #[test]
-    fn f_33_6_recorta_el_diff_y_lo_indica_en_el_prompt() {
-        let (short, cut) = truncate_diff("ñandú", 3);
-        assert_eq!((short.as_str(), cut), ("ñan", true));
-        assert_eq!(truncate_diff("abc", 10), ("abc".to_string(), false));
-        assert!(review_user_prompt("d", true).contains("truncated"));
-        assert!(!review_user_prompt("d", false).contains("truncated"));
+    fn f_33_6_un_json_cortado_conserva_los_hallazgos_completos() {
+        let whole = r#"{"findings":[{"path":"src/a.rs","line":1,"message":"uno }"},{"path":"src/a.rs","line":2,"message":"dos"},{"path":"src/a.rs","line":3,"message":"tres"}]}"#;
+        assert_eq!(parse_findings(whole, &paths()).len(), 3);
+        assert!(!is_broken_json(whole));
+        let cut = &whole[..whole.find("tres").unwrap()];
+        for raw in [
+            cut.to_string(),
+            format!("Aquí van:\n```json\n{cut}"),
+            cut.replace("{\"findings\":", ""),
+        ] {
+            let got = parse_findings(&raw, &paths());
+            let messages: Vec<&str> = got.iter().map(|s| s.message.as_str()).collect();
+            assert_eq!(messages, ["uno }", "dos"], "{raw}");
+            assert!(is_broken_json(&raw), "{raw}");
+        }
+    }
+
+    #[test]
+    fn f_33_6_distingue_un_json_ilegible_de_una_respuesta_sin_hallazgos() {
+        for ok in [
+            "No veo problemas.",
+            "Todo bien en [src/a.rs] {",
+            r#"{"findings":[]}"#,
+            "```json\n[]\n```",
+            "",
+        ] {
+            assert!(!is_broken_json(ok), "{ok}");
+        }
+        for broken in [r#"{"findings":["#, "{roto", "```json\n[{\"path\":"] {
+            assert!(is_broken_json(broken), "{broken}");
+        }
+    }
+
+    #[test]
+    fn f_33_6_el_prompt_pide_json_en_el_idioma_configurado() {
         assert!(review_system_prompt(Language::Es).contains("Spanish"));
         assert!(review_system_prompt(Language::En).contains("\"findings\""));
     }

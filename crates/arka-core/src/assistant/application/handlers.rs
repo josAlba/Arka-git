@@ -35,7 +35,8 @@ use crate::memory::application::{
     ContextRequest, render_bundle_for_chat, render_readme, render_repo_overview,
 };
 use crate::shared::ai::{
-    AiCompletionPort, CompletionRequest, Prompt, ReasoningEffort, SecretsPolicy, drop_denied,
+    AiCompletionPort, Completed, CompletionRequest, Prompt, ReasoningEffort, SecretsPolicy,
+    drop_denied,
 };
 use crate::shared::{
     AppResult, Clock, Ctx, DocumentStore, DocumentStoreExt, DomainError, Handler, fail,
@@ -135,15 +136,31 @@ impl Completion {
     pub async fn run(&self, prompt: Prompt, ctx: &Ctx) -> AppResult<String> {
         self.run_with_effort(prompt, ReasoningEffort::Auto, ctx)
             .await
+            .map(|done| done.text)
     }
 
-    /// Como `run`, fijando cuánto puede razonar el modelo.
+    /// Como `run`, pero falla si la respuesta llegó cortada: para lo que solo sirve entero.
+    pub async fn run_whole(&self, prompt: Prompt, ctx: &Ctx) -> AppResult<String> {
+        let done = self
+            .run_with_effort(prompt, ReasoningEffort::Auto, ctx)
+            .await?;
+        if done.truncated {
+            return fail(
+                "ai.truncated",
+                "La respuesta de la IA se cortó por el límite de tokens y la propuesta está \
+                 incompleta. Prueba por bloques o con otro modelo.",
+            );
+        }
+        Ok(done.text)
+    }
+
+    /// Como `run`, fijando cuánto puede razonar el modelo e indicando si la respuesta se cortó.
     pub async fn run_with_effort(
         &self,
         prompt: Prompt,
         effort: ReasoningEffort,
         ctx: &Ctx,
-    ) -> AppResult<String> {
+    ) -> AppResult<Completed> {
         let active = self.active().await?;
         let req = CompletionRequest {
             model: active.model,
@@ -152,7 +169,7 @@ impl Completion {
             max_tokens: prompt.max_tokens,
             effort,
         };
-        active.port.complete(req, &active.key, ctx).await
+        active.port.complete_reporting(req, &active.key, ctx).await
     }
 
     /// #222: como `run`, devolviendo también el modelo que respondió (el informado por el proveedor o,
@@ -1647,7 +1664,7 @@ impl Handler<SuggestConflictResolution> for SuggestConflictResolutionHandler {
         let context = self.source.context(&p.repo, &p.path, p.block).await?;
         let text = self
             .completion
-            .run(conflict_prompt(&context, p.block.is_none()), ctx)
+            .run_whole(conflict_prompt(&context, p.block.is_none()), ctx)
             .await?;
         let (proposal, explanation) = parse_conflict_suggestion(&text);
         if proposal.trim().is_empty() {
@@ -1766,7 +1783,7 @@ impl ResolveAllConflictsHandler {
         let context = self.source.context(repo, path, None).await?;
         let text = self
             .completion
-            .run(conflict_prompt(&context, true), ctx)
+            .run_whole(conflict_prompt(&context, true), ctx)
             .await?;
         let (proposal, explanation) = parse_conflict_suggestion(&text);
         if proposal.trim().is_empty() {
@@ -4530,6 +4547,32 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(e.code, "ai.empty-response");
+    }
+
+    /// Una respuesta cortada escribiría en el archivo solo su principio.
+    #[test]
+    fn f_07_3_una_respuesta_cortada_no_es_una_propuesta() {
+        let mut ai = FakeAi::new(Ok("medio archivo".into()));
+        ai.truncated = true;
+        let s = setup_with(ai, FakeSource::default());
+        s.configure("m", Some(KEY), true).unwrap();
+        let source = conflict_source();
+        let one = SuggestConflictResolution {
+            repo: "/r".into(),
+            path: "a.txt".into(),
+            block: None,
+        };
+        let e = run(&conflict_handler(&s, source.clone()), one).unwrap_err();
+        assert_eq!(e.code, "ai.truncated");
+
+        source.conflicted.lock().unwrap().push("a.txt".into());
+        let handler = ResolveAllConflictsHandler::new(
+            Completion::new(s.store.clone(), s.secrets.clone(), s.registry.clone()),
+            source,
+        );
+        let out = run(&handler, ResolveAllConflicts { repo: "/r".into() }).unwrap();
+        assert!(out[0].suggestion.is_none());
+        assert!(out[0].error.as_deref().unwrap().contains("se cortó"));
     }
 
     #[test]

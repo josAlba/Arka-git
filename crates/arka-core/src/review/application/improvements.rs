@@ -22,8 +22,8 @@ use crate::memory::application::ports::ContextFacade;
 use crate::review::domain::{
     BudgetedDiff, MAX_CONTEXT_CHARS, MAX_IMPROVEMENTS_DIFF_CHARS, ReviewTarget,
     ai_metadata_signals, budget_diff, clip_context, improvements_overdue,
-    improvements_system_prompt, improvements_user_prompt, merge_estimates, parse_improvements,
-    validate_patch,
+    improvements_system_prompt, improvements_user_prompt, is_broken_json, merge_estimates,
+    parse_improvements, validate_patch,
 };
 use crate::shared::ai::{Prompt, PromptMessage, ReasoningEffort, SecretsPolicy, estimate_tokens};
 use crate::shared::{AppResult, Clock, Ctx, DomainError, Handler, Progress, fail};
@@ -350,11 +350,12 @@ impl Handler<AnalyzeImprovements> for AnalyzeImprovementsHandler {
         if let Some(e) = watch.expired() {
             return Err(e);
         }
-        let raw = result?;
+        let done = result?;
         if ctx.is_cancelled() {
             return Err(cancelled());
         }
-        let parsed = parse_improvements(&raw, &prepared.diff.files);
+        let parsed = parse_improvements(&done.text, &prepared.diff.files);
+        report.incomplete = done.truncated || is_broken_json(&done.text);
         report.findings = parsed.findings;
         if p.detect_ai {
             report.ai_estimates = merge_estimates(
@@ -701,12 +702,8 @@ mod tests {
             true,
             commit_git(&["src/a.rs"], &[]),
         );
-        assert!(
-            analyze(&s, commit_target(), false)
-                .unwrap()
-                .findings
-                .is_empty()
-        );
+        let r = analyze(&s, commit_target(), false).unwrap();
+        assert!(r.findings.is_empty() && r.incomplete);
     }
 
     #[test]

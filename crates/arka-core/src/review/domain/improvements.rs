@@ -9,7 +9,7 @@ use arka_contract::{
 };
 use serde_json::Value;
 
-use super::ai::{annotate_diff, first_value, normalize_path, number, text};
+use super::ai::{annotate_diff, first_value, normalize_path, number, text, whole_objects};
 use crate::shared::ai::{SecretsPolicy, clip_lines, split_diff};
 use crate::shared::{AppResult, DomainError, RepoRelativePath};
 
@@ -493,7 +493,9 @@ fn find_payload(raw: &str) -> Option<(Vec<Value>, Vec<Value>)> {
             _ => {}
         }
     }
-    None
+    // JSON cortado: cada objeto entero es un hallazgo o una estimación (los parsers lo distinguen).
+    let objects = whole_objects(raw);
+    (!objects.is_empty()).then(|| (objects.clone(), objects))
 }
 
 /// F-41.3: convierte la respuesta en hallazgos válidos (los inválidos se descartan).
@@ -765,9 +767,11 @@ mod tests {
 
     #[test]
     fn f_41_3_una_respuesta_parcial_se_aprovecha_si_el_json_cierra() {
-        // JSON cortado: no hay valor completo → nada (no se inventan hallazgos).
+        // JSON cortado: solo los hallazgos que llegaron enteros (no se inventa el resto).
         let cut = r#"{"findings":[{"category":"tests","path":"src/a.rs","line":1,"message":"ok"},{"categ"#;
-        assert!(parse_improvements(cut, &known()).findings.is_empty());
+        let parsed = parse_improvements(cut, &known());
+        assert_eq!(parsed.findings.len(), 1);
+        assert!(parsed.estimates.is_empty());
         // Saltos de línea literales en las cadenas sí se toleran.
         let raw = "{\"findings\":[{\"category\":\"tests\",\"path\":\"src/a.rs\",\"line\":1,\"message\":\"Dos\nlíneas\"}]}";
         assert_eq!(

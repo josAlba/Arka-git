@@ -395,7 +395,8 @@ impl PromptBuilder {
                 ),
             }]
             .into(),
-            max_tokens: 4096,
+            // Un archivo cortado no sirve: más margen que para un bloque.
+            max_tokens: if input.whole_file { 8192 } else { 4096 },
         }
     }
 }
