@@ -8516,6 +8516,16 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("wizard.force_push_lease", "Solo con lease.", "Lease only."),
     entry!(
+        "wizard.force_push_moved",
+        "El remoto cambió desde tu revisión.",
+        "The remote changed since your review."
+    ),
+    entry!(
+        "wizard.force_push_moved_hint",
+        " No se ha sobrescrito nada. Revisa los commits que se perderían ahora y vuelve a confirmar.",
+        " Nothing was overwritten. Review the commits that would be lost now and confirm again."
+    ),
+    entry!(
         "wizard.force_push_lease_hint",
         " Arka usará --force-with-lease con el hash remoto actual. Si alguien sube algo entre la previsualización y la confirmación, git abortará sin sobrescribir nada.",
         " Arka uses --force-with-lease with the current remote hash. If someone pushes between preview and confirmation, git aborts without overwriting anything."
@@ -10158,8 +10168,13 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "updates.installed_restart",
-        "Arka Git {version} está instalada. Reinicia para usarla.",
-        "Arka Git {version} is installed. Restart to use it."
+        "Arka Git {version} está lista. Reinicia para usarla.",
+        "Arka Git {version} is ready. Restart to use it."
+    ),
+    entry!(
+        "updates.restart_failed",
+        "No se puede reiniciar todavía",
+        "Can't restart yet"
     ),
     entry!("updates.restarting", "Reiniciando…", "Restarting…"),
     entry!(
@@ -10229,8 +10244,8 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "updates.ready_body",
-        "Arka Git {version} se ha instalado. Reinicia para empezar a usarla.",
-        "Arka Git {version} has been installed. Restart to start using it."
+        "Arka Git {version} está lista. Reinicia para empezar a usarla.",
+        "Arka Git {version} is ready. Restart to start using it."
     ),
     entry!("updates.restart", "Reiniciar", "Restart"),
     entry!(

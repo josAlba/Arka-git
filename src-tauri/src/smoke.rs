@@ -174,7 +174,8 @@ pub fn spawn<R: Runtime>(app: AppHandle<R>, out_dir: PathBuf) {
         let json = serde_json::to_string_pretty(&results).unwrap_or_default();
         let _ = std::fs::write(out_dir.join("report.json"), json);
         println!("ARKA_SMOKE_DONE {}", if ok { "ok" } else { "FAIL" });
-        app.exit(if ok { 0 } else { 1 });
+        // Sin confirmación: un fetch automático en curso dejaría el smoke esperando a nadie.
+        crate::background::exit_without_asking(&app, i32::from(!ok));
     });
 }
 
