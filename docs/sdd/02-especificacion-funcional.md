@@ -1286,6 +1286,11 @@ criterios en esta oleada.
 - `arka doctor` verifica que la redacción está activa.
 - Nunca registrar en logs el contenido redactado ni el original.
 - La redacción ocurre en dos límites: al indexar y al servir. Mejor un falso positivo que una fuga.
+- Las asignaciones a un nombre de secreto se redactan con prefijo o sufijo (`DB_PASSWORD=`, `clientSecret:`), con la
+  clave entre comillas (JSON) y con tipo (`const API_KEY: &str = "…"`). También las claves de URL
+  (`https://usuario:clave@host`), `Authorization` y los tokens de GitHub, GitLab, Atlassian y de los proveedores de IA.
+- No se redacta el código que solo nombra un secreto: tipos (`token: String`), llamadas (`secret = get_secret()`),
+  variables ni referencias (`${DB_PASSWORD}`, `{{ clave }}`). En `CLAVE=valor` siempre se redacta.
 
 ### F-21.31 Presupuesto de contexto por cliente y capacidad — #167
 

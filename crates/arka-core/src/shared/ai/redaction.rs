@@ -24,11 +24,50 @@ static PRIVATE_KEY: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----")
         .expect("regex de clave privada")
 });
-static GENERIC_SECRET: LazyLock<Regex> = LazyLock::new(|| {
-    re(
-        r#"(?i)\b(?:api[_-]?key|access[_-]?token|secret|password|passwd|client[_-]?secret)\b\s*[:=]\s*["']?([^\s"',}]{6,})"#,
-    )
+static GITHUB_PAT: LazyLock<Regex> = LazyLock::new(|| re(r"\bgithub_pat_[A-Za-z0-9_]{20,}"));
+static GITLAB_TOKEN: LazyLock<Regex> = LazyLock::new(|| re(r"\bglpat-[A-Za-z0-9_-]{16,}"));
+static ATLASSIAN_TOKEN: LazyLock<Regex> = LazyLock::new(|| re(r"\bATATT[A-Za-z0-9_=-]{20,}"));
+/// Claves `sk-…` de Anthropic, OpenAI y OpenRouter (con guiones solo tras un prefijo conocido, para
+/// no confundirlas con clases CSS).
+static AI_KEY: LazyLock<Regex> = LazyLock::new(|| {
+    re(r"\bsk-(?:(?:ant|proj|or|svcacct|admin)-[A-Za-z0-9_-]{16,}|[A-Za-z0-9]{20,})")
 });
+/// `esquema://usuario:clave@host`: se tapa la clave.
+static URL_PASSWORD: LazyLock<Regex> =
+    LazyLock::new(|| re(r#"\b([a-z][a-z0-9+.-]*://[^\s/:@"']*:)([^\s/@"']+)@"#));
+static AUTHORIZATION: LazyLock<Regex> = LazyLock::new(|| {
+    re(r#"(\bauthorization["']?\s*[:=]\s*["']?(?:bearer|basic|token)\s+)([A-Za-z0-9._~+/=-]{8,})"#)
+});
+
+/// Nombre que designa un secreto, con prefijo (`DB_PASSWORD`, `db.password`) y sufijo de entorno.
+const SECRET_NAME: &str = r"\b[\w.-]*?(?:password|passwd|passphrase|secret|token|(?:api|access|secret|private)[_-]?key)(?:[_-](?:base|prod|production|dev|staging|test|live|old|new|\d+))?\d*";
+/// `clave: valor`, `clave = valor`, `"clave": valor`, `'clave' => valor`… hasta donde empieza el valor.
+static ASSIGNMENT: LazyLock<Regex> = LazyLock::new(|| {
+    re(&format!(
+        r#"({SECRET_NAME})(?:\\?["'])?\??(\s*(?::=|=>|=|:)\s*)"#
+    ))
+});
+/// `clave: Tipo = "valor"`.
+static TYPED_ASSIGNMENT: LazyLock<Regex> = LazyLock::new(|| {
+    re(&format!(
+        r"({SECRET_NAME})\??(\s*:\s*[&'\w<>\[\]|: ]{{1,60}}?=\s*)"
+    ))
+});
+/// Identificador o ruta de código: `get_secret`, `self.token`, `std::env`.
+static CODE_PATH: LazyLock<Regex> =
+    LazyLock::new(|| re(r"^[a-z_]\w*(?:(?:\?\.|\.|::)[a-z_]\w*)*[?!]?$"));
+/// Tipos que aparecen como «valor» en declaraciones (`token: String`).
+const TYPE_NAMES: [&str; 7] = [
+    "String",
+    "string",
+    "number",
+    "boolean",
+    "unknown",
+    "undefined",
+    "Option",
+];
+/// Longitud mínima de un valor para considerarlo un secreto.
+const MIN_SECRET_CHARS: usize = 6;
 static EMAIL: LazyLock<Regex> = LazyLock::new(|| re(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b"));
 static IPV4: LazyLock<Regex> =
     LazyLock::new(|| re(r"\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b"));
@@ -47,6 +86,116 @@ impl Redaction {
     pub fn is_clean(&self) -> bool {
         self.replacements == 0
     }
+}
+
+/// Referencia a un secreto (`${VAR}`, `{{ var }}`, `<tu-clave>`) o marcador ya redactado.
+fn is_placeholder(value: &str) -> bool {
+    let variable = value.strip_prefix('$').is_some_and(|name| {
+        !name.is_empty()
+            && name
+                .chars()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+    });
+    variable
+        || ["${", "$(", "{", "<", "[redacted"]
+            .iter()
+            .any(|p| value.starts_with(p))
+}
+
+/// ¿El valor sin comillas es código (tipo, variable, llamada) y no un secreto literal?
+///
+/// Ante la duda, `false`: mejor un falso positivo que una fuga.
+fn is_code(name: &str, separator: &str, value: &str, rest: &str) -> bool {
+    // `==`, `::`, `=>`…: no era una asignación.
+    if value.starts_with(['=', ':', '>']) || is_placeholder(value) {
+        return true;
+    }
+    let value = value.trim_start_matches(['&', '*', '$']);
+    if !CODE_PATH.is_match(value) {
+        return false;
+    }
+    // `DB_PASSWORD=valor` de un `.env` o del shell: siempre es un literal.
+    if separator == "=" && !name.chars().any(|c| c.is_ascii_lowercase()) {
+        return false;
+    }
+    if rest.starts_with(['(', '[', '{', '<']) {
+        return true;
+    }
+    let head = value.split(['.', ':', '?']).next().unwrap_or(value);
+    if head.chars().any(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    if head.len() < value.len() {
+        return true;
+    }
+    if rest
+        .trim_start()
+        .starts_with([',', ';', ')', '}', '|', '=', '?'])
+    {
+        return true;
+    }
+    if separator.contains(':') {
+        let camel_case = value
+            .as_bytes()
+            .windows(2)
+            .any(|w| w[0].is_ascii_lowercase() && w[1].is_ascii_uppercase());
+        TYPE_NAMES.contains(&value) || camel_case
+    } else {
+        value.contains('_')
+    }
+}
+
+/// Rango (relativo a `text`) del literal secreto con el que empieza `text`, si lo es.
+fn secret_value(name: &str, separator: &str, text: &str) -> Option<std::ops::Range<usize>> {
+    let escaped = text.starts_with('\\');
+    let quoted = text.strip_prefix('\\').unwrap_or(text);
+    let (start, end) = match quoted.chars().next() {
+        Some(quote @ ('"' | '\'' | '`')) => {
+            let start = usize::from(escaped) + 1;
+            let close = if escaped {
+                format!("\\{quote}")
+            } else {
+                quote.to_string()
+            };
+            let len = text[start..].find(&close).unwrap_or(text.len() - start);
+            if is_placeholder(&text[start..start + len]) {
+                return None;
+            }
+            (start, start + len)
+        }
+        _ => {
+            let end = text
+                .find(|c: char| c.is_whitespace() || "\"'`,;(){}[]<>".contains(c))
+                .unwrap_or(text.len());
+            if is_code(name, separator, &text[..end], &text[end..]) {
+                return None;
+            }
+            (0, end)
+        }
+    };
+    (text[start..end].chars().count() >= MIN_SECRET_CHARS).then_some(start..end)
+}
+
+/// Sustituye por [`REDACTED`] los literales asignados a un nombre de secreto.
+fn scrub_assignments(regex: &Regex, line: &str) -> (String, usize) {
+    let mut out = String::with_capacity(line.len());
+    let (mut copied, mut at, mut count) = (0, 0, 0);
+    while let Some(caps) = regex.captures_at(line, at) {
+        let (Some(whole), Some(name), Some(separator)) = (caps.get(0), caps.get(1), caps.get(2))
+        else {
+            break;
+        };
+        at = whole.end();
+        if let Some(value) = secret_value(name.as_str(), separator.as_str(), &line[at..]) {
+            out.push_str(&line[copied..at + value.start]);
+            out.push_str(REDACTED);
+            copied = at + value.end;
+            at = copied;
+            count += 1;
+        }
+    }
+    out.push_str(&line[copied..]);
+    (out, count)
 }
 
 /// Política de secretos aplicada antes de leer y antes de servir.
@@ -130,25 +279,31 @@ impl SecretsPolicy {
                 (&*SLACK_TOKEN, "[redacted slack token]"),
                 (&*STRIPE_TOKEN, "[redacted stripe key]"),
                 (&*JWT, "[redacted jwt]"),
+                (&*GITHUB_PAT, "[redacted github token]"),
+                (&*GITLAB_TOKEN, "[redacted gitlab token]"),
+                (&*ATLASSIAN_TOKEN, "[redacted atlassian token]"),
+                (&*AI_KEY, "[redacted ai key]"),
             ] {
                 if regex.is_match(&current) {
                     replacements += regex.find_iter(&current).count();
                     current = regex.replace_all(&current, marker).into_owned();
                 }
             }
-            if GENERIC_SECRET.is_match(&current) {
-                replacements += GENERIC_SECRET.find_iter(&current).count();
-                current = GENERIC_SECRET.replace_all(&current, "${0}").into_owned();
-                // El grupo capturado es el valor: se sustituye solo el valor.
-                current = GENERIC_SECRET
+            for (regex, tail) in [(&*URL_PASSWORD, "@"), (&*AUTHORIZATION, "")] {
+                current = regex
                     .replace_all(&current, |caps: &regex::Captures<'_>| {
-                        let whole = caps.get(0).map(|m| m.as_str()).unwrap_or_default();
-                        match caps.get(1) {
-                            Some(v) => whole.replace(v.as_str(), REDACTED),
-                            None => whole.to_string(),
+                        if is_placeholder(&caps[2]) {
+                            return caps[0].to_string();
                         }
+                        replacements += 1;
+                        format!("{}{REDACTED}{tail}", &caps[1])
                     })
                     .into_owned();
+            }
+            for regex in [&*TYPED_ASSIGNMENT, &*ASSIGNMENT] {
+                let (text, count) = scrub_assignments(regex, &current);
+                replacements += count;
+                current = text;
             }
             if EMAIL.is_match(&current) {
                 replacements += EMAIL.find_iter(&current).count();
@@ -243,5 +398,122 @@ mod tests {
         assert!(!r.text.contains("supersecreto123"));
         assert!(!r.text.contains("hunter2"));
         assert!(r.text.contains(REDACTED));
+    }
+
+    /// Formatos reales con su valor secreto: ninguno puede sobrevivir a la redacción.
+    #[test]
+    fn f_21_30_redacta_los_formatos_habituales_de_credenciales() {
+        let cases = [
+            ("password=hunter2222", "hunter2222"),
+            ("password: hunter2", "hunter2"),
+            ("DB_PASSWORD=hunter2222", "hunter2222"),
+            ("+DB_PASSWORD=solopalabras", "solopalabras"),
+            ("R12 + DB_PASSWORD=con_guiones_bajos", "con_guiones_bajos"),
+            ("export API_KEY='abc123def'", "abc123def"),
+            (
+                "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG+bPxRfiCY",
+                "wJalrXUtnFEMI/K7MDENG+bPxRfiCY",
+            ),
+            (
+                "OPENAI_API_KEY=sk-proj-abcdefghijklmnop1234",
+                "abcdefghijklmnop1234",
+            ),
+            ("SECRET_KEY_BASE=0a1b2c3d4e5f", "0a1b2c3d4e5f"),
+            ("DB_PASSWORD_PROD=hunter2222", "hunter2222"),
+            (r#"{"password": "hunter2222"}"#, "hunter2222"),
+            (r#"{\"password\": \"hunter2222\"}"#, "hunter2222"),
+            (
+                r#""clientSecret": "una frase con espacios""#,
+                "frase con espacios",
+            ),
+            (r#"'db-password' => 'hunter2222',"#, "hunter2222"),
+            (r#"let api_key = "abcdefghij";"#, "abcdefghij"),
+            (r#"const DB_PASSWORD: &str = "hunter2222";"#, "hunter2222"),
+            (r#"const apiKey: string = 'abcdefghij';"#, "abcdefghij"),
+            ("password := \"hunter2222\"", "hunter2222"),
+            ("auth_token: 0123456789abcdef", "0123456789abcdef"),
+            ("db.password = hunter2222", "hunter2222"),
+            (
+                "https://api.x.dev/?access_token=abc123def456",
+                "abc123def456",
+            ),
+            (
+                "github_pat_11ABCDEFG0123456789_abcdefghijkl",
+                "0123456789_abcdefghijkl",
+            ),
+            (
+                "usa glpat-abcdefghij1234567890 aquí",
+                "abcdefghij1234567890",
+            ),
+            (
+                "clave sk-ant-api03-abcdefghijklmnop_1234",
+                "abcdefghijklmnop_1234",
+            ),
+            (
+                "ATATT3xFfGF0abcdefghijklmnopqrstuv=1234",
+                "abcdefghijklmnopqrstuv",
+            ),
+            ("postgres://user:hunter2222@db/x", "hunter2222"),
+            ("https://ana:tok3n-largo@github.com/a/b.git", "tok3n-largo"),
+            ("Authorization: Basic dXNlcjpjbGF2ZQ==", "dXNlcjpjbGF2ZQ=="),
+            (
+                "-H 'Authorization: Bearer abcdef0123456789'",
+                "abcdef0123456789",
+            ),
+        ];
+        for (text, secret) in cases {
+            let r = policy().scrub(text);
+            assert!(
+                !r.text.contains(secret),
+                "sin redactar: {text} → {}",
+                r.text
+            );
+            assert!(r.replacements >= 1, "{text}");
+            // Redactar dos veces no cambia nada: se indexa y se sirve con la misma política.
+            assert_eq!(policy().scrub(&r.text).text, r.text, "{text}");
+        }
+    }
+
+    /// Código corriente que habla de secretos sin contenerlos: no se toca.
+    #[test]
+    fn f_21_30_no_redacta_codigo_normal_que_nombra_secretos() {
+        for text in [
+            "    token: String,",
+            "    pub password: Option<String>,",
+            "password: string",
+            "  password: string;",
+            "  apiKey?: string | undefined;",
+            "secret: SecretString",
+            "fn login(user: &str, password: &str) -> bool {",
+            "def login(user, password: str, token=None):",
+            "let secret = get_secret();",
+            "secret = get_secret()",
+            "secret = self.vault.read(\"db\")",
+            "let password = prompt_password(\"Clave\")?;",
+            "password = other_password",
+            "login(user, password=new_password)",
+            "token: self.token.clone(),",
+            "token: token.to_string(),",
+            "Login { user, password: password }",
+            "const apiKey = process.env.API_KEY;",
+            "api_key = os.environ[\"API_KEY\"]",
+            "PASSWORD=${DB_PASSWORD}",
+            "PASSWORD=$DB_PASSWORD",
+            "password: {{ vault_password }}",
+            "password: ${{ secrets.DB_PASSWORD }}",
+            "password: \"<tu-clave>\"",
+            "if token == expected_token {",
+            "use password::hash;",
+            "max_tokens: 4096,",
+            "let tokens = tokenize(pattern);",
+            "secretary = \"Marta García\"",
+            "format!(\"https://{user}:{token}@{host}\")",
+            "git clone ssh://git@servidor/repo.git",
+            "http://localhost:8080/ruta",
+            "class=\"sk-loading-spinner\"",
+            "task-abcdefghijklmnopqrstuvwxyz",
+        ] {
+            assert_eq!(policy().scrub(text).text, text);
+        }
     }
 }
