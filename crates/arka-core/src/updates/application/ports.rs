@@ -24,11 +24,15 @@ pub trait UpdaterGateway: Send + Sync {
     /// Consulta el endpoint. `None` si no anuncia nada más nuevo para esta plataforma.
     async fn latest(&self) -> AppResult<Option<RemoteRelease>>;
 
-    /// Descarga `version`, verifica su firma con la clave pública e instala. No reinicia.
+    /// Descarga `version`, verifica su firma con la clave pública y la instala. No reinicia: donde
+    /// instalar cierra la app (Windows), la deja preparada y la instala [`Self::restart`].
     ///
     /// Errores: `updates.network`, `updates.signature`, `updates.stale`, `updates.install`.
     async fn download_and_install(&self, version: &str, on_chunk: ProgressFn<'_>) -> AppResult<()>;
 
-    /// Pide a la app que se reinicie para aplicar la actualización.
+    /// Operaciones en curso que un reinicio interrumpiría. Sin red.
+    fn operations_running(&self) -> usize;
+
+    /// Reinicia la app para aplicar la actualización.
     fn restart(&self) -> AppResult<()>;
 }

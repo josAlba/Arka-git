@@ -30,7 +30,7 @@ use crate::i18n::{t, tf};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::store::{RepoView, Store};
-use crate::util::{relative_time, spawn, use_async};
+use crate::util::{relative_time, spawn, use_async, use_async_keyed};
 
 const RECENT_PREFIX: &str = "arka.compare.recent:";
 
@@ -259,26 +259,28 @@ pub fn CompareView(
                 .unwrap_or_default()
         })
     });
-    let diff = use_async(move || {
-        let file = selected.get();
-        let current = result.with_untracked(|r| {
-            r.as_ref()
-                .map(|d| (d.base_hash.clone(), d.compared_hash.clone()))
-        });
-        async move {
-            match (file, current) {
-                (Some(file), Some((b, c))) => call(VcCompareFileDiff {
-                    repo: path.get_value(),
-                    base: b,
-                    compared: c,
-                    path: file,
-                })
-                .await
-                .map(Some),
-                _ => Ok(None),
+    let diff = use_async_keyed(
+        move || selected.get(),
+        move |file| {
+            let current = result.with_untracked(|r| {
+                r.as_ref()
+                    .map(|d| (d.base_hash.clone(), d.compared_hash.clone()))
+            });
+            async move {
+                match (file, current) {
+                    (Some(file), Some((b, c))) => call(VcCompareFileDiff {
+                        repo: path.get_value(),
+                        base: b,
+                        compared: c,
+                        path: file,
+                    })
+                    .await
+                    .map(Some),
+                    _ => Ok(None),
+                }
             }
-        }
-    });
+        },
+    );
 
     let open_commit = Callback::new(move |hash: String| {
         store.set_view(&tab.get_value(), RepoView::Graph);

@@ -215,3 +215,56 @@ fn commit_fields_share_the_card_focus_ring() {
         "border-color: var(--accent)"
     ));
 }
+
+/// Con el asistente abierto el detalle se superpone al historial: si fuera translúcido,
+/// los commits de debajo se leerían a través del panel.
+#[test]
+fn glass_keeps_the_detail_drawer_opaque() {
+    let css = css();
+    let base = rule_bodies(&css, ".detail-panel > .detail:not(.multi-panel)");
+    assert!(has_decl(&base, "background: var(--bg-0)"));
+    assert!(
+        rule_bodies(
+            &css,
+            "html[data-glass='true'] .detail-panel > .detail:not(.multi-panel)"
+        )
+        .is_empty(),
+        "el cristal del detalle no debe alcanzar al cajón superpuesto"
+    );
+    let flat = css.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        flat.contains(
+            "@media (min-width: 761px) { html[data-glass='true'] \
+             .graph-layout:not(.detail-drawer) > .detail-panel > .detail:not(.multi-panel) {"
+        ),
+        "el cristal del detalle solo se aplica acoplado y por encima de 760 px"
+    );
+}
+
+/// Al desplazar en horizontal, el fondo de añadido/borrado llega hasta la línea más larga.
+#[test]
+fn diff_line_backgrounds_span_the_longest_line() {
+    let css = css();
+    let rows = rule_bodies(&css, ".diff:not(.diff-split):not(.discard-preview)");
+    for decl in [
+        "display: grid",
+        "grid-template-columns: minmax(max-content, 1fr)",
+        "align-content: start",
+    ] {
+        assert!(has_decl(&rows, decl), "falta «{decl}» en el diff unificado");
+    }
+    // Los hilos de Revisión no ensanchan el diff: miden lo que el área visible.
+    let thread = rule_bodies(&css, ".review-diff-lines > .review-thread");
+    assert!(has_decl(
+        &thread,
+        "width: calc(100cqi - var(--thread-indent) - var(--space-3))"
+    ));
+    assert!(has_decl(&thread, "position: sticky"));
+}
+
+#[test]
+fn file_stage_position_stays_on_one_line() {
+    let rules = rule_bodies(&css(), ".file-stage-pos");
+    assert!(has_decl(&rules, "flex: none"));
+    assert!(has_decl(&rules, "white-space: nowrap"));
+}

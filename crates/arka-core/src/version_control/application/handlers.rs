@@ -3594,8 +3594,8 @@ mod tests {
         ) -> AppResult<crate::version_control::domain::WorktreePathState> {
             Ok(crate::version_control::domain::WorktreePathState::Missing)
         }
-        async fn is_branch_merged(&self, _: &str, _: &str) -> AppResult<bool> {
-            Ok(false)
+        async fn merged_branches(&self, _: &str) -> AppResult<Vec<String>> {
+            Ok(Vec::new())
         }
     }
 

@@ -8,6 +8,16 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 - **Buscador en el selector de worktrees** (F-16.1): filtra por rama o carpeta, resalta la coincidencia y se maneja
   con el teclado (`↑`/`↓`, `Enter` y `Escape`).
+- **Revisión a pantalla completa** (F-03, F-04): un botón junto a «Abrir en herramienta externa» abre el diff en un
+  modal grande con todos los archivos modificados a la derecha. Permite marcar archivos como vistos y, en «Cambios
+  pendientes», preparar, descartar y hacer commit sin salir. También está en la vista Cambios.
+
+### Corregido
+
+- **Modo cristal**: el panel de cambios y el detalle del commit ya no dejan ver el historial a través cuando se
+  superponen a él (asistente abierto o ventana estrecha).
+- **Diff**: el fondo de las líneas añadidas y borradas llega hasta el final al desplazar en horizontal, y el contador
+  de archivos del visor ya no se parte en varias líneas.
 
 ## [0.23.1] - 2026-12-20
 

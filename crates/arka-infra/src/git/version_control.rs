@@ -97,6 +97,53 @@ impl GitHistoryReader {
     pub fn new(git: GitRunner) -> Self {
         Self { git }
     }
+
+    /// Diff de `path` con `base` (`git diff`/`git show` sin rutas). Limitado a una ruta, git no ve
+    /// de dónde viene un renombrado y lo enseña como nuevo: en ese caso se busca el original y se
+    /// piden las dos rutas.
+    async fn file_diff(&self, repo: &str, base: &[String], path: &str) -> AppResult<String> {
+        let with_paths = |paths: &[&str]| {
+            let mut args = git_args!["--literal-pathspecs"];
+            args.extend(base.iter().cloned());
+            args.push("--".into());
+            args.extend(paths.iter().map(|p| (*p).to_string()));
+            args
+        };
+        let out = self.git.exec(repo, &with_paths(&[path])).await?;
+        let is_new = out
+            .lines()
+            .take_while(|l| !l.starts_with("@@"))
+            .any(|l| l.starts_with("new file mode "));
+        if !is_new {
+            return Ok(out);
+        }
+        let mut args = base.to_vec();
+        args.extend(git_args!["--name-status", "--diff-filter=R", "-z", "--"]);
+        let renames = self.git.try_exec(repo, &args).await.unwrap_or_default();
+        match renamed_from(&renames, path) {
+            Some(original) => self.git.exec(repo, &with_paths(&[original, path])).await,
+            None => Ok(out),
+        }
+    }
+}
+
+/// Ruta original de `path` en la salida de `--name-status --diff-filter=R -z`
+/// (`R<similitud>␀<original>␀<nueva>␀`).
+fn renamed_from<'a>(out: &'a str, path: &str) -> Option<&'a str> {
+    let mut fields = out.split('\0');
+    while let (Some(_), Some(original), Some(new)) = (fields.next(), fields.next(), fields.next()) {
+        if new == path {
+            return Some(original);
+        }
+    }
+    None
+}
+
+/// `<n>\t<autor>` de `git shortlog -s`, o una línea de `git log` por commit.
+fn parse_author_count(line: &str) -> (u32, &str) {
+    line.split_once('\t')
+        .and_then(|(n, author)| Some((n.trim().parse().ok()?, author)))
+        .unwrap_or((1, line))
 }
 
 /// Mensajes de git cuando el repositorio aún no tiene commits.
@@ -179,8 +226,15 @@ impl CommitHistoryReader for GitHistoryReader {
             .run_raw(Some(repo), &args, &GitOptions::default())
             .await;
         if out.code != 0 && out.interrupted.is_none() && is_empty_repo_error(&out.stderr) {
-            // repositorio sin commits: historial vacío
-            return Ok(Vec::new());
+            // Rama sin commits (huérfana o repositorio nuevo): el resto de ramas, si las hay.
+            // Con un hash o unas ramas concretas no hay otra cosa que enseñar.
+            let Some(tags) = args.iter().position(|a| a == "--tags") else {
+                return Ok(Vec::new());
+            };
+            let mut args = args;
+            args.remove(tags + 1);
+            let out = self.git.exec(repo, &args).await?;
+            return Ok(parse_log(&out));
         }
         Ok(parse_log(&check(out, &[0])?))
     }
@@ -321,40 +375,51 @@ impl CommitHistoryReader for GitHistoryReader {
                 format!("Referencia no válida: {parent}"),
             )?;
             return self
-                .git
-                .exec(
+                .file_diff(
                     repo,
-                    &git_args!["diff", "-M", base.value(), h.value(), "--", path],
+                    &git_args!["diff", "-M", base.value(), h.value()],
+                    path,
                 )
                 .await;
         }
-        self.git
-            .exec(
-                repo,
-                &git_args![
-                    "show",
-                    "--format=",
-                    "-M",
-                    "--root",
-                    "--diff-merges=first-parent",
-                    h.value(),
-                    "--",
-                    path
-                ],
-            )
-            .await
+        self.file_diff(
+            repo,
+            &git_args![
+                "show",
+                "--format=",
+                "-M",
+                "--root",
+                "--diff-merges=first-parent",
+                h.value()
+            ],
+            path,
+        )
+        .await
     }
 
     async fn authors(&self, repo: &str) -> AppResult<Vec<AuthorDto>> {
-        let out = self
+        // `shortlog` agrupa dentro de git: una línea por autor en vez de una por commit.
+        let grouped = self
             .git
-            .try_exec(repo, &git_args!["log", "--all", "--format=%an%x1f%ae"])
-            .await
-            .unwrap_or_default();
+            .try_exec(
+                repo,
+                &git_args!["shortlog", "-s", "-n", "--all", "--group=format:%an%x1f%ae"],
+            )
+            .await;
+        let out = match grouped {
+            Some(out) => out,
+            // git < 2.39 no admite `--group=format`.
+            None => self
+                .git
+                .try_exec(repo, &git_args!["log", "--all", "--format=%an%x1f%ae"])
+                .await
+                .unwrap_or_default(),
+        };
         let mut list: Vec<AuthorDto> = Vec::new();
         let mut index: HashMap<String, usize> = HashMap::new();
         for line in lines(&out) {
-            let (name, email) = line.split_once('\x1f').unwrap_or((line, ""));
+            let (commits, author) = parse_author_count(line);
+            let (name, email) = author.split_once('\x1f').unwrap_or((author, ""));
             let key = email.to_lowercase();
             let i = *index.entry(key).or_insert_with(|| {
                 list.push(AuthorDto {
@@ -364,7 +429,7 @@ impl CommitHistoryReader for GitHistoryReader {
                 });
                 list.len() - 1
             });
-            list[i].commits += 1;
+            list[i].commits += commits;
         }
         list.sort_by_key(|a| std::cmp::Reverse(a.commits));
         Ok(list)
@@ -975,7 +1040,8 @@ impl TagWriter for GitTags {
         if let Some(m) = message.filter(|m| !m.trim().is_empty()) {
             args.extend(git_args!["-a", name.value(), "-m", m, target.value()]);
         } else {
-            args.extend(git_args![name.value(), target.value()]);
+            // Con `tag.gpgSign` git lo convertiría en un tag firmado y abriría un editor.
+            args.extend(git_args!["--no-sign", name.value(), target.value()]);
         }
         self.git.exec(repo, &args).await.map(drop)
     }

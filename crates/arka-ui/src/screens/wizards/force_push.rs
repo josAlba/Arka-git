@@ -4,6 +4,7 @@ use arka_contract::{Fetch, ForcePush, ForcePushPreviewDto, VcForcePushPreview};
 use leptos::prelude::*;
 
 use crate::components::ui::{Callout, CommandPreview, Field, Wizard};
+use crate::force_push_view::{AfterFailure, after_failure};
 use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
@@ -42,6 +43,8 @@ pub fn ForcePushWizard(
     let run_error = RwSignal::new(None::<String>);
     let cancel = RwSignal::new(None::<Cancel>);
     let refresh = RwSignal::new(0u32);
+    // El lease falló: alguien subió commits que esta confirmación no contemplaba.
+    let remote_moved = RwSignal::new(false);
 
     // Un fetch previo hace que la lista de commits que se perderían sea la real;
     // si falla (sin red, auth) seguimos con la referencia de seguimiento y ls-remote.
@@ -116,9 +119,13 @@ pub fn ForcePushWizard(
                 }
                 Err(e) => {
                     store.report(&e, &t("wizard.force_push_title"));
-                    run_error.set(Some(e.message));
-                    if e.code == "git.lease-failed" {
+                    if after_failure(&e.code) == AfterFailure::ReviewAgain {
+                        typed.try_set(String::new());
+                        remote_moved.try_set(true);
+                        step.try_set(0);
                         preview.reload();
+                    } else {
+                        run_error.try_set(Some(e.message));
                     }
                 }
             }
@@ -201,6 +208,14 @@ pub fn ForcePushWizard(
             .into_any()
         };
         view! {
+            <Show when=move || remote_moved.get()>
+                <div role="alert">
+                    <Callout kind="warn">
+                        <strong>{move || t("wizard.force_push_moved")}</strong>
+                        {move || t("wizard.force_push_moved_hint")}
+                    </Callout>
+                </div>
+            </Show>
             <div class="force-push-head">
                 <span class="badge"><Icon name="cloud" /> " " {p.remote.clone()}</span>
                 <span class="badge"><Icon name="branch" /> " " {p.branch.clone()}</span>
@@ -288,6 +303,7 @@ pub fn ForcePushWizard(
             on_back=move |()| step.set(0)
             on_next=move |()| {
                 if step.get_untracked() == 0 {
+                    remote_moved.set(false);
                     step.set(1);
                 } else {
                     execute();

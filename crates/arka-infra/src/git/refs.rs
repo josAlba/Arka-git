@@ -215,6 +215,7 @@ impl RefGateway for GitRefs {
         )?;
         let flag = match mode {
             RestoreMode::Soft => "--soft",
+            RestoreMode::Mixed => "--mixed",
             RestoreMode::Keep => "--keep",
         };
         self.git

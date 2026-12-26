@@ -407,6 +407,8 @@ export async function installTauriMock(
             return { inProgress: false, conflictedFiles: [], message: 'Cherry-pick completado.' };
           case 'vc.revert':
             return { inProgress: false, conflictedFiles: [], message: 'Revert completado.' };
+          case 'vc.commit.create':
+            return { hash: 'c0ffee0000000000000000000000000000000001' };
           case 'vc.commit':
             return detailFor(String(payload.hash ?? ''));
           case 'vc.fileHistory': {
@@ -920,7 +922,12 @@ export async function installTauriMock(
           case 'review.prComments':
             return data.reviewComments;
           case 'review.ai':
-            return data.reviewSuggestions;
+            return {
+              suggestions: data.reviewSuggestions,
+              omitted: ['.env'],
+              truncated: [],
+              incomplete: false,
+            };
           case 'vc.rules.file': {
             const file = String(payload.file);
             const files = data.rulesFiles as Record<string, string>;

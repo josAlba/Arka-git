@@ -169,7 +169,7 @@ pub fn WorktreeBar(
     // abrió ya no existe: la lista se recarga).
     let refocus_trigger = move || {
         request_animation_frame(move || {
-            if let Some(el) = trigger.get_untracked() {
+            if let Some(el) = trigger.try_get_untracked().flatten() {
                 let _ = el.focus();
             }
         });
@@ -198,7 +198,7 @@ pub fn WorktreeBar(
                     let _ = el.focus();
                 }
                 None => {
-                    if let Some(el) = trigger.get_untracked() {
+                    if let Some(el) = trigger.try_get_untracked().flatten() {
                         let _ = el.focus();
                     }
                 }
@@ -506,7 +506,7 @@ pub fn WorktreeBar(
         open.set(true);
         request_animation_frame(move || {
             // Con varios worktrees se empieza a escribir directamente en el buscador.
-            if let Some(el) = search_input.get_untracked() {
+            if let Some(el) = search_input.try_get_untracked().flatten() {
                 let _ = el.focus();
                 return;
             }
@@ -1478,7 +1478,7 @@ fn DeleteWorktreeWizard(
                 <li>
                     {move || t("worktrees.step_branch")} ":"
                     <strong class="mono">
-                        {move || branch().unwrap_or_else(|| "HEAD desacoplado".into())}
+                        {move || branch().unwrap_or_else(|| t("repo.branch_detached"))}
                     </strong>
                 </li>
             </ul>

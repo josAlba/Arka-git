@@ -248,7 +248,9 @@ impl EngramHttp {
     }
 
     fn client(timeout: Duration) -> AppResult<reqwest::Client> {
+        // Engram suele ser local: un proxy del entorno recibiría la consulta y el token.
         reqwest::Client::builder()
+            .no_proxy()
             .timeout(timeout)
             .connect_timeout(timeout)
             .user_agent(concat!("ArkaGit/", env!("CARGO_PKG_VERSION")))
@@ -707,6 +709,46 @@ mod tests {
             gateway.recent(None, 5).await.unwrap_err().code,
             "engram.not-running"
         );
+    }
+
+    #[tokio::test]
+    async fn f_44_health_lee_la_version_de_un_engram_local() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let _ = socket.read(&mut [0; 2048]).await;
+            let body = r#"{"service":"engram","version":"1.2.3"}"#;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = socket.write_all(response.as_bytes()).await;
+        });
+        let health = EngramHttp::new(base).health().await;
+        assert_eq!(health.as_deref(), Some("1.2.3"));
+    }
+
+    /// Repite en otro proceso las pruebas contra un Engram local, con un proxy que no existe.
+    #[tokio::test]
+    async fn f_44_engram_no_pasa_por_el_proxy_del_entorno() {
+        for test in [
+            "engram_gateway::tests::f_44_health_lee_la_version_de_un_engram_local",
+            "engram::tests::f_21_25_un_servidor_tcp_local_devuelve_resultados",
+        ] {
+            let out = tokio::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", test])
+                .env("http_proxy", "http://127.0.0.1:9")
+                .env_remove("no_proxy")
+                .env_remove("NO_PROXY")
+                .output()
+                .await
+                .unwrap();
+            let text = String::from_utf8_lossy(&out.stdout);
+            assert!(out.status.success(), "{text}");
+            assert!(text.contains("1 passed"), "{text}");
+        }
     }
 
     #[tokio::test]
