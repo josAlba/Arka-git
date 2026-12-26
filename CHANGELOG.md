@@ -4,6 +4,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+### Corregido
+
+- **Modo cristal**: el panel de cambios y el detalle del commit ya no dejan ver el historial a través cuando se
+  superponen a él (asistente abierto o ventana estrecha).
+- **Diff**: el fondo de las líneas añadidas y borradas llega hasta el final al desplazar en horizontal, y el contador
+  de archivos del visor ya no se parte en varias líneas.
+
 ## [0.23.1] - 2026-12-20
 
 ### Corregido
