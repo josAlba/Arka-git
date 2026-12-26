@@ -14,6 +14,7 @@ use crate::format::{is_gitattributes, rule_line_class, untrack_command};
 use crate::i18n::{t, tf, tp, tpf, ts};
 use crate::icons::Icon;
 use crate::ipc::call;
+use crate::load_gate::LoadGate;
 use crate::store::Store;
 use crate::util::{spawn, use_async};
 
@@ -63,6 +64,9 @@ pub fn RulesEditor(
     let exists = RwSignal::new(true);
     let busy = RwSignal::new(false);
     let load_error = RwSignal::new(None::<String>);
+    // Hasta que llega el archivo elegido, el texto a la vista es de otro: no se puede guardar.
+    let loaded = RwSignal::new(false);
+    let gate = StoredValue::new(LoadGate::<String>::default());
     let preview = RwSignal::new(None::<Vec<RulePreviewDto>>);
     let previewing = RwSignal::new(false);
     let untrack = RwSignal::new(None::<Vec<String>>);
@@ -73,14 +77,26 @@ pub fn RulesEditor(
         let target = file.get();
         load_error.set(None);
         preview.set(None);
+        let Some(ticket) = gate.try_update_value(|g| g.begin(target.clone())) else {
+            return;
+        };
+        loaded.set(false);
+        if ticket.clear {
+            content.set(String::new());
+            saved.set(None);
+        }
         spawn(async move {
-            match call(VcRulesFile {
+            let result = call(VcRulesFile {
                 repo: repo.get_value(),
                 file: target,
             })
-            .await
-            {
+            .await;
+            if gate.try_with_value(|g| g.accepts(ticket.id)) != Some(true) {
+                return;
+            }
+            match result {
                 Ok(f) => {
+                    loaded.try_set(true);
                     content.try_set(f.content.clone());
                     saved.try_set(Some(f.content));
                     exists.try_set(f.exists);
@@ -315,6 +331,7 @@ pub fn RulesEditor(
                         spellcheck="false"
                         aria-label=move || t("rules.content")
                         prop:value=move || content.get()
+                        readonly=move || !loaded.get()
                         on:input=move |e| content.set(event_target_value(&e))
                     ></textarea>
                     <ol class="rules-highlight" aria-label=move || t("rules.highlight")>
@@ -326,7 +343,7 @@ pub fn RulesEditor(
                     <button
                         type="button"
                         class="btn sm rules-preview-btn"
-                        disabled=move || previewing.get() || load_error.get().is_some()
+                        disabled=move || previewing.get() || !loaded.get()
                         on:click=move |_| run_preview()
                     >
                         {move || t("rules.preview")}
@@ -336,7 +353,7 @@ pub fn RulesEditor(
                     <button
                         type="button"
                         class="btn primary rules-save"
-                        disabled=move || busy.get() || load_error.get().is_some() || (!dirty() && exists.get())
+                        disabled=move || busy.get() || !loaded.get() || (!dirty() && exists.get())
                         on:click=move |_| save()
                     >
                         {move || t("rules.save")}

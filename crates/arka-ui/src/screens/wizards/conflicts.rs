@@ -20,6 +20,7 @@ use crate::conflict_wizard::{
 };
 use crate::i18n::{t, tf, tp, ts};
 use crate::ipc::call;
+use crate::load_gate::LoadGate;
 use crate::store::Store;
 use crate::util::spawn;
 
@@ -42,6 +43,7 @@ pub fn ConflictWizard(
     let conflict_loaded = Memo::new(move |_| conflict_file.with(Option::is_some));
     let conflict_error = RwSignal::new(None::<String>);
     let reload_file = RwSignal::new(0u32);
+    let file_gate = StoredValue::new(LoadGate::<String>::default());
     let busy = RwSignal::new(false);
     let confirm_abort = RwSignal::new(false);
     let ai_available = RwSignal::new(false);
@@ -85,6 +87,7 @@ pub fn ConflictWizard(
     Effect::new(move |_| {
         reload_file.track();
         let Some(p) = selected.get() else {
+            file_gate.update_value(LoadGate::cancel);
             conflict_file.set(None);
             return;
         };
@@ -92,9 +95,20 @@ pub fn ConflictWizard(
         if conflict_error.with_untracked(Option::is_some) {
             conflict_error.set(None);
         }
+        let Some(ticket) = file_gate.try_update_value(|g| g.begin(p.clone())) else {
+            return;
+        };
+        if ticket.clear {
+            conflict_file.set(None);
+        }
         let repo = path.get_value();
         spawn(async move {
-            match call(VcConflictFile { repo, path: p }).await {
+            let result = call(VcConflictFile { repo, path: p }).await;
+            // Se eligió otro archivo mientras tanto: su editor no puede mostrar este.
+            if file_gate.try_with_value(|g| g.accepts(ticket.id)) != Some(true) {
+                return;
+            }
+            match result {
                 Ok(file) => {
                     conflict_file.try_set(Some(file));
                 }
