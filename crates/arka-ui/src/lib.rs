@@ -58,6 +58,7 @@ pub mod history_layout;
 pub mod i18n;
 pub mod icon_set;
 pub mod improvements;
+pub mod load_gate;
 pub mod markdown;
 pub mod memory_graph;
 pub mod metro_map;
