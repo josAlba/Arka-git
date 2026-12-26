@@ -139,6 +139,13 @@ fn renamed_from<'a>(out: &'a str, path: &str) -> Option<&'a str> {
     None
 }
 
+/// `<n>\t<autor>` de `git shortlog -s`, o una línea de `git log` por commit.
+fn parse_author_count(line: &str) -> (u32, &str) {
+    line.split_once('\t')
+        .and_then(|(n, author)| Some((n.trim().parse().ok()?, author)))
+        .unwrap_or((1, line))
+}
+
 /// Mensajes de git cuando el repositorio aún no tiene commits.
 fn is_empty_repo_error(stderr: &str) -> bool {
     let s = stderr.to_lowercase();
@@ -391,15 +398,28 @@ impl CommitHistoryReader for GitHistoryReader {
     }
 
     async fn authors(&self, repo: &str) -> AppResult<Vec<AuthorDto>> {
-        let out = self
+        // `shortlog` agrupa dentro de git: una línea por autor en vez de una por commit.
+        let grouped = self
             .git
-            .try_exec(repo, &git_args!["log", "--all", "--format=%an%x1f%ae"])
-            .await
-            .unwrap_or_default();
+            .try_exec(
+                repo,
+                &git_args!["shortlog", "-s", "-n", "--all", "--group=format:%an%x1f%ae"],
+            )
+            .await;
+        let out = match grouped {
+            Some(out) => out,
+            // git < 2.39 no admite `--group=format`.
+            None => self
+                .git
+                .try_exec(repo, &git_args!["log", "--all", "--format=%an%x1f%ae"])
+                .await
+                .unwrap_or_default(),
+        };
         let mut list: Vec<AuthorDto> = Vec::new();
         let mut index: HashMap<String, usize> = HashMap::new();
         for line in lines(&out) {
-            let (name, email) = line.split_once('\x1f').unwrap_or((line, ""));
+            let (commits, author) = parse_author_count(line);
+            let (name, email) = author.split_once('\x1f').unwrap_or((author, ""));
             let key = email.to_lowercase();
             let i = *index.entry(key).or_insert_with(|| {
                 list.push(AuthorDto {
@@ -409,7 +429,7 @@ impl CommitHistoryReader for GitHistoryReader {
                 });
                 list.len() - 1
             });
-            list[i].commits += 1;
+            list[i].commits += commits;
         }
         list.sort_by_key(|a| std::cmp::Reverse(a.commits));
         Ok(list)

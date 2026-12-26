@@ -548,8 +548,16 @@ pub trait WorktreeReader: Send + Sync {
     async fn list(&self, repo: &str) -> AppResult<Vec<Worktree>>;
     /// Si la carpeta no existe, está vacía o ya tiene contenido.
     async fn path_state(&self, path: &str) -> AppResult<WorktreePathState>;
-    /// Si la rama ya está mergeada en el HEAD del worktree principal.
-    async fn is_branch_merged(&self, repo: &str, branch: &str) -> AppResult<bool>;
+    /// Nombres cortos de las ramas ya mergeadas en HEAD, en una sola llamada a git.
+    async fn merged_branches(&self, repo: &str) -> AppResult<Vec<String>>;
+    /// Si la rama ya está mergeada en HEAD. Para varias ramas, [`Self::merged_branches`].
+    async fn is_branch_merged(&self, repo: &str, branch: &str) -> AppResult<bool> {
+        Ok(self
+            .merged_branches(repo)
+            .await?
+            .iter()
+            .any(|b| b == branch))
+    }
 }
 
 /// F-16: creación, borrado, bloqueo y poda de worktrees.
