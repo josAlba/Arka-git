@@ -124,6 +124,15 @@ pub fn context_age(iso: &str, today: (i32, u32, u32)) -> Option<ContextAge> {
     }
 }
 
+/// F-12.10: una respuesta guardada sin el panel se muestra si su conversación es la abierta o si el
+/// panel está vacío; nunca sustituye a otra conversación.
+pub fn shows_late_reply(open: Option<&str>, empty: bool, replied: &str) -> bool {
+    match open {
+        Some(open) => open == replied,
+        None => empty,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,6 +148,17 @@ mod tests {
             attachment_count: 0,
             archived,
         }
+    }
+
+    #[test]
+    fn f_12_10_la_respuesta_tardia_no_pisa_otra_conversacion() {
+        assert!(shows_late_reply(Some("c1"), false, "c1"));
+        assert!(shows_late_reply(None, true, "c1"));
+        assert!(!shows_late_reply(Some("c2"), false, "c1"));
+        assert!(
+            !shows_late_reply(None, false, "c1"),
+            "hay una pregunta en marcha"
+        );
     }
 
     #[test]

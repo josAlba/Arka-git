@@ -230,7 +230,11 @@ pub fn ViewTabs(
     // Enfoca la pestaña `i` cuando el reparto ya la ha puesto a la vista.
     let focus_tab = move |i: usize| {
         request_animation_frame(move || {
-            if let Some(tab) = list.get_untracked().and_then(|el| tab_at(&el, i)) {
+            if let Some(tab) = list
+                .try_get_untracked()
+                .flatten()
+                .and_then(|el| tab_at(&el, i))
+            {
                 let _ = tab.focus();
             }
         });

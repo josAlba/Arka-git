@@ -1564,7 +1564,7 @@ pub fn GitHubView(
     };
     let refresh_repo = move || {
         tick.update(|t| *t += 1);
-        on_changed.run(());
+        on_changed.try_run(());
     };
     // Memo: la tarjeta de estado solo se rehace cuando cambia la puerta, no en cada recarga.
     let gate = Memo::new(move |_| {

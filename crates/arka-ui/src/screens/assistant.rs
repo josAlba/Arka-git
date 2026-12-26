@@ -21,7 +21,7 @@ use wasm_bindgen::JsCast;
 use crate::ai_setup::active_provider_label;
 use crate::assistant_conversations::{
     ContextAge, ConversationGroup, archived_conversations, archived_count, context_age,
-    group_conversations,
+    group_conversations, shows_late_reply,
 };
 use crate::assistant_findings::{
     FINDINGS_WIDTH_KEY, FINDINGS_WIDTH_MAX, FINDINGS_WIDTH_MIN, clamp_width, group_findings,
@@ -1173,6 +1173,53 @@ fn PromptsDialog(
 
 // ───────────────────────── Panel principal ─────────────────────────
 
+/// F-12.10: conversación a la que pertenece una petición en curso.
+struct ChatOrigin {
+    repo: String,
+    id: Option<String>,
+    title: Option<String>,
+}
+
+/// F-12.10: la respuesta llegó con el panel desmontado (otra pestaña a la vista). Se guarda en el
+/// historial y se abrirá al volver; si falló, la pregunta vuelve al borrador.
+async fn finish_without_panel(
+    store: Store,
+    origin: ChatOrigin,
+    mut messages: Vec<ChatMessageDto>,
+    attachments: Vec<ChatAttachmentDto>,
+    answer: Result<ChatMessageDto, arka_contract::ErrorDto>,
+) {
+    let name = basename(&origin.repo).to_string();
+    match answer {
+        Ok(answer) => {
+            messages.push(answer);
+            let saved = call(ChatHistorySave {
+                repo: origin.repo.clone(),
+                id: origin.id,
+                title: origin.title,
+                messages,
+                attachments,
+            })
+            .await;
+            match saved {
+                Ok(saved) => {
+                    store.deliver_late_reply(&origin.repo, saved.id);
+                    store.success(t("assistant.late_reply"), Some(name));
+                }
+                Err(e) => store.report(&e, &t("assistant.save_failed")),
+            }
+        }
+        Err(e) => {
+            if let Some(question) = messages.pop() {
+                store.restore_question(&origin.repo, question.content);
+            }
+            if e.code != "ai.cancelled" && e.code != "agent.cancelled" {
+                store.report(&e, &name);
+            }
+        }
+    }
+}
+
 #[component]
 pub fn AssistantPanel(
     /// Repo base de la pestaña: clave del borrador, la conversación y el historial (#328).
@@ -1405,6 +1452,7 @@ pub fn AssistantPanel(
             let id = conversation_id.get_untracked();
             let title = conversation_title.get_untracked();
             saving.set(true);
+            let repo_saved = repo.clone();
             spawn(async move {
                 let result = call(ChatHistorySave {
                     repo,
@@ -1414,8 +1462,9 @@ pub fn AssistantPanel(
                     attachments: atts,
                 })
                 .await;
-                saving.try_set(false);
+                let unmounted = saving.try_set(false).is_some();
                 match result {
+                    Ok(saved) if unmounted => store.deliver_late_reply(&repo_saved, saved.id),
                     Ok(saved) => {
                         conversation_id.try_set(Some(saved.id));
                         conversation_title.try_set(Some(saved.title));
@@ -1426,6 +1475,13 @@ pub fn AssistantPanel(
             });
         },
     );
+
+    // F-12.10: a qué conversación pertenece lo que se pide, por si el panel desaparece antes.
+    let chat_origin = move || ChatOrigin {
+        repo: repo_sv.get_value(),
+        id: conversation_id.get_untracked(),
+        title: conversation_title.get_untracked(),
+    };
 
     // Vista previa con retardo: evita resolver el diff en cada tecla.
     Effect::new(move |_| {
@@ -1441,7 +1497,7 @@ pub fn AssistantPanel(
         let repo = git_repo.get_untracked();
         set_timeout(
             move || {
-                if preview_seq.with_value(|n| *n) != id {
+                if preview_seq.try_with_value(|n| *n) != Some(id) {
                     return;
                 }
                 spawn(async move {
@@ -1497,7 +1553,7 @@ pub fn AssistantPanel(
         scroll_pending.set_value(true);
         request_animation_frame(move || {
             scroll_pending.try_set_value(false);
-            if let Some(el) = scroller.get_untracked() {
+            if let Some(el) = scroller.try_get_untracked().flatten() {
                 el.set_scroll_top(el.scroll_height());
             }
         });
@@ -1543,8 +1599,9 @@ pub fn AssistantPanel(
                     }
                     Some(FlushPlan::Wait) | None => {}
                 }
-                if live
-                    .with_untracked(|r| r.as_ref().is_some_and(|r| r.phase == LivePhase::Waiting))
+                if live.try_with_untracked(|r| {
+                    r.as_ref().is_some_and(|r| r.phase == LivePhase::Waiting)
+                }) == Some(true)
                 {
                     live.try_update(|r| {
                         if let Some(r) = r {
@@ -1555,9 +1612,20 @@ pub fn AssistantPanel(
             },
         );
         cancel.set_value(Some(c));
+        let origin = chat_origin();
         spawn(async move {
             let result = fut.await;
-            running.try_set(false);
+            if running.try_set(false).is_some() {
+                let answer = result.map(|reply| ChatMessageDto {
+                    findings: reply.findings,
+                    role: ChatRole::Assistant,
+                    content: reply.text,
+                    model: Some(reply.model).filter(|m| !m.is_empty()),
+                    steps: Vec::new(),
+                });
+                finish_without_panel(store, origin, next, atts, answer).await;
+                return;
+            }
             live.try_set(None);
             cancel.set_value(None);
             match result {
@@ -1695,9 +1763,20 @@ pub fn AssistantPanel(
             },
         );
         cancel.set_value(Some(c));
+        let origin = chat_origin();
         spawn(async move {
             let result = fut.await;
-            live.try_set(None);
+            if live.try_set(None).is_some() {
+                let answer = result.map(|result| ChatMessageDto {
+                    findings: Vec::new(),
+                    role: ChatRole::Assistant,
+                    content: result.answer,
+                    model: None,
+                    steps: result.steps,
+                });
+                finish_without_panel(store, origin, next, atts, answer).await;
+                return;
+            }
             cancel.set_value(None);
             match result {
                 Ok(result) => {
@@ -1845,6 +1924,9 @@ pub fn AssistantPanel(
 
     // F-42.5: la conversación abierta se recuerda (y se recupera al relanzar Arka).
     let saved_conversation = store.assistant_conversation(&repo_sv.get_value());
+    let late_reply = store.assistant_late_reply(&repo_sv.get_value());
+    // Lo que llegó sin panel ya está en la conversación que se restaura aquí debajo.
+    late_reply.set(None);
     if let Some(id) = saved_conversation.get_untracked() {
         switching.set(true);
         let repo = repo_sv.get_value();
@@ -1866,6 +1948,36 @@ pub fn AssistantPanel(
             }
         });
     }
+    // F-12.10: la respuesta llegó cuando el panel ya se había vuelto a montar: se recarga la
+    // conversación si es la abierta (o no hay ninguna empezada). Si no, queda en el historial.
+    Effect::new(move |_| {
+        let Some(id) = late_reply.get() else {
+            return;
+        };
+        if busy() {
+            return;
+        }
+        late_reply.set(None);
+        refresh_history.run(());
+        let empty = messages.with_untracked(Vec::is_empty);
+        if !shows_late_reply(conversation_id.get_untracked().as_deref(), empty, &id) {
+            return;
+        }
+        switching.set(true);
+        let repo = repo_sv.get_value();
+        spawn(async move {
+            let updated = call(ChatHistoryGet { repo, id }).await;
+            if switching.try_set(false).is_some() {
+                return;
+            }
+            if let Ok(Some(c)) = updated {
+                messages.set(c.messages);
+                attachments.set(c.attachments);
+                conversation_id.set(Some(c.id));
+                conversation_title.set(Some(c.title));
+            }
+        });
+    });
     Effect::new(move |first: Option<()>| {
         let id = conversation_id.get();
         if first.is_some() && saved_conversation.get_untracked() != id {

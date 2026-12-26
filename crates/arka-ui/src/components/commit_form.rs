@@ -28,8 +28,9 @@ use crate::format::commit_form_hooks;
 use crate::i18n::{t, tf, tp};
 use crate::icons::Icon;
 use crate::ipc::{Cancel, call, stream};
+use crate::push_commit::push_committed;
 use crate::screens::changes_view::IdentityChip;
-use crate::store::{RepoCommand, RepoView, Store};
+use crate::store::{CommitDraft, RepoView, Store};
 use crate::util::{spawn, use_async};
 
 /// Id de la pista del botón Commit. Solo hay un formulario montado a la vez (Cambios e
@@ -88,10 +89,9 @@ pub fn CommitForm(
 ) -> impl IntoView {
     let store = Store::get();
     let path = StoredValue::new(repo);
-    let summary = RwSignal::new(String::new());
-    let body = RwSignal::new(String::new());
+    // F-04.4: viven en el store por ruta: cambiar de vista o de pestaña no borra lo escrito.
+    let (summary, body, amend) = store.commit_fields(&path.get_value());
     let summary_ref = NodeRef::<Input>::new();
-    let amend = RwSignal::new(false);
     // #362: opciones del pie. «Push tras commit» se recuerda por pestaña mientras dure la sesión.
     let push_after = store.push_after_commit(&tab);
     let skip_hooks = RwSignal::new(false);
@@ -117,7 +117,7 @@ pub fn CommitForm(
             commit_tick.set(0);
             set_timeout(
                 move || {
-                    if let Some(input) = summary_ref.get_untracked() {
+                    if let Some(input) = summary_ref.try_get_untracked().flatten() {
                         let _ = input.focus();
                     }
                 },
@@ -152,15 +152,20 @@ pub fn CommitForm(
             },
         );
         cancel_ai.set_value(Some(c));
+        let repo = path.get_value();
         spawn(async move {
             let r = fut.await;
             ai_running.try_set(false);
             ai_raw.try_set(String::new());
             match r {
-                Ok(s) => {
-                    summary.try_set(s.summary);
-                    body.try_set(s.body);
-                }
+                // Por el store: el formulario lo recoge aunque se haya vuelto a montar.
+                Ok(s) => store.set_commit_draft(
+                    &repo,
+                    CommitDraft {
+                        summary: s.summary,
+                        body: s.body,
+                    },
+                ),
                 Err(e) if e.code == "ai.not-configured" => store.set_ai_wizard(true),
                 Err(e) if e.code == "ai.cancelled" => {}
                 Err(e) => store.report(&e, &t("changes.ai_generating_title")),
@@ -187,6 +192,8 @@ pub fn CommitForm(
         let push = push_after_commit(push_after.get_untracked(), was_amend);
         let tab = tab_for_push.get_value();
         let text = msg.summary.clone();
+        let description = msg.body.clone();
+        let repo = msg.repo.clone();
         spawn(async move {
             match call(msg).await {
                 Ok(r) => {
@@ -199,14 +206,13 @@ pub fn CommitForm(
                         },
                         Some(format!("{short} · {text}")),
                     );
-                    summary.try_set(String::new());
-                    body.try_set(String::new());
-                    amend.try_set(false);
+                    store.clear_commit_fields(&repo, &text, &description);
                     skip_hooks.try_set(false);
                     on_committed.try_run(());
                     // #362: mismas reglas que el botón «Publicar» de la barra.
                     if push {
-                        store.send_repo_command(&tab, RepoCommand::Push);
+                        // El worktree del commit, no el que esté a la vista al terminar.
+                        push_committed(store, tab, repo);
                     }
                 }
                 Err(e) => store.report_retry(

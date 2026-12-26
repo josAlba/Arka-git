@@ -915,6 +915,21 @@ pub const DICT: &[Entry] = &[
     entry!("repo.publish", "Publicar", "Publish"),
     entry!("repo.op_done", "{op}: completado", "{op}: done"),
     entry!(
+        "repo.network_busy",
+        "Ya hay una operación de red en curso",
+        "A network operation is already running"
+    ),
+    entry!(
+        "repo.network_busy_hint",
+        "Espera a que termine y vuelve a intentarlo.",
+        "Wait for it to finish and try again."
+    ),
+    entry!(
+        "repo.push_after_skipped",
+        "El commit está hecho, pero no se ha publicado",
+        "The commit was created but not pushed"
+    ),
+    entry!(
         "repo.autofetch_running",
         "Comprobando remotos…",
         "Checking remotes…"
@@ -5550,6 +5565,11 @@ pub const DICT: &[Entry] = &[
         "Summarize my uncommitted changes"
     ),
     entry!(
+        "assistant.late_reply",
+        "El asistente ha respondido",
+        "The assistant has replied"
+    ),
+    entry!(
         "assistant.suggest_release",
         "¿Qué cambió desde la última release?",
         "What changed since the last release?"
@@ -9209,6 +9229,16 @@ pub const DICT: &[Entry] = &[
         "Immersive graph (in History)"
     ),
     entry!("terminal.title", "Terminal", "Terminal"),
+    entry!(
+        "terminal.closed_one",
+        "Se ha cerrado 1 terminal",
+        "1 terminal closed"
+    ),
+    entry!(
+        "terminal.closed_many",
+        "Se han cerrado {n} terminales",
+        "{n} terminals closed"
+    ),
     entry!(
         "terminal.open_failed",
         "No se pudo abrir la terminal",

@@ -361,6 +361,8 @@ Escenario: Calcular niveles de intensidad
 - **F-04.3** Descartar cambios (archivo/hunk) → confirmación con previsualización del diff que se perderá.
 - **F-04.4** Formulario de commit: resumen (contador 50/72), descripción, *amend*, firma (`-S` si configurada),
   co-autores, plantilla Conventional Commits (tipo/scope selector). Botón **"✨ Generar con IA"**.
+  El mensaje a medio escribir y *amend* se conservan por ruta (repositorio o worktree) durante la sesión al cambiar de
+  vista o de pestaña; se vacían al hacer el commit.
 - **F-04.5** Validación: no se puede commitear sin staged (salvo amend) ni con resumen vacío.
   El botón Commit deshabilitado muestra debajo el motivo (conflictos, nada preparado o resumen vacío).
 - **F-04.6** Un único formulario (`CommitForm`, #277) en la vista Cambios y al pie del panel WIP del Historial.
@@ -372,6 +374,8 @@ Escenario: Calcular niveles de intensidad
   defecto `false`) y se desmarca tras cada commit. **Publicar tras el commit** se recuerda por pestaña durante la sesión
   y publica con las mismas reglas que el botón «Publicar» de la barra. Tras un *amend* no publica solo, porque
   subirlo exigiría forzar el push, que tiene su propio wizard.
+  **Push tras commit** publica el worktree del commit aunque al terminar haya otro a la vista. Si hay una operación de
+  red en curso espera a que acabe (2 minutos como mucho) y, si no puede, avisa de que no se ha publicado.
 - **F-04.8** (#362) Panel WIP limpio: cabecera de una línea («Cambios pendientes · n cambios» y la rama), secciones
   con el título en versalitas, una línea fina y acciones de texto a la derecha (**Preparar todo** en verde,
   **Descartar todo** en rojo, **Quitar todo**), y los botones +/− de cada fila atenuados hasta pasar el ratón.
@@ -747,6 +751,8 @@ Escenario: Generar título y descripción
   el modo y el último plan durante la sesión. Cerrar una pestaña conserva la conversación guardada. El backend
   expone `assistant.historyRename` y `assistant.historyArchive` (commands CQRS) y lista `archived` en las
   conversaciones guardadas.
+  Si la respuesta llega con el panel desmontado (otra pestaña a la vista) se guarda igual, se avisa y se abre al
+  volver; si falla, la pregunta vuelve al borrador.
 - **F-12.6** Responder en streaming (texto aparece progresivamente) y poder cancelar.
 ```gherkin
 Escenario: Generar commit sin proveedor configurado
@@ -892,6 +898,8 @@ servidores o comandos en cada rama en paralelo.
   a un worktree y muestra su rama como título (`feature/login · zsh`). Al desplegar el panel dentro de un repositorio
   se abre directamente una terminal en el worktree activo si aún no tiene ninguna; plegar y desplegar no duplica
   sesiones y cerrar la última pestaña con el panel abierto no abre otra.
+  Las sesiones sobreviven a cambiar de pestaña de repositorio: al volver, cada terminal conserva su historial y la
+  salida que llegó mientras tanto. Cerrar la pestaña del repositorio cierra sus terminales y lo avisa.
 - **F-18.2** Botón "＞_" en cada sub-pestaña de worktree y en el menú contextual: "Abrir terminal aquí" → nueva
   pestaña de terminal con `cwd` = ruta del worktree.
 - **F-18.3** Al cambiar de worktree, el panel filtra/resalta las terminales de ese worktree (opción "mostrar todas").
@@ -2531,6 +2539,7 @@ F-30 (Comparar), F-13 (GitHub) y F-12 (Asistente IA). Issue #191. Esta primera e
   hallazgos válidos se dice «La IA no encontró nada que comentar».
 - Las sugerencias aparecen como **comentarios sugeridos**: **Aceptar** (pasa a borrador), **Editar** (abre el
   borrador con el texto) o **Descartar**. Nada de la IA se publica sin pasar por el wizard de F-33.4.
+- La respuesta pertenece a la revisión que la pidió: si mientras tanto se abre otra, se descarta.
 
 ### F-33.7 Seguimiento de correcciones
 - Cada comentario (borrador o publicado) guarda el commit head sobre el que se hizo (en GitHub, `original_commit_id`

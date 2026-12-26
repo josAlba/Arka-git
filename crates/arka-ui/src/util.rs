@@ -76,6 +76,18 @@ pub fn spawn(fut: impl Future<Output = ()> + 'static) {
     spawn_local(fut);
 }
 
+/// Espera sin bloquear la interfaz.
+pub async fn sleep(ms: u32) {
+    let (done, wait) = futures::channel::oneshot::channel::<()>();
+    set_timeout(
+        move || {
+            let _ = done.send(());
+        },
+        std::time::Duration::from_millis(u64::from(ms)),
+    );
+    let _ = wait.await;
+}
+
 /// Tiempo relativo en español (`hace 3 días`).
 pub fn relative_time(iso: &str) -> String {
     let then = js_sys::Date::parse(iso);

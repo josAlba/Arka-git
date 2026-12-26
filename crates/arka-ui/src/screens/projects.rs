@@ -256,7 +256,7 @@ fn ProjectCard(
     let menu_ref = NodeRef::<leptos::html::Div>::new();
     let focus_menu_item = move |last: bool| {
         request_animation_frame(move || {
-            let Some(menu) = menu_ref.get_untracked() else {
+            let Some(menu) = menu_ref.try_get_untracked().flatten() else {
                 return;
             };
             let items = menu_items(&menu);

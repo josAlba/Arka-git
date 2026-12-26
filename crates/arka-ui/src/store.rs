@@ -11,6 +11,8 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use crate::autofetch::FetchState;
+use crate::format::basename;
+use crate::i18n::tp;
 use crate::ipc::call;
 use crate::panels::{self, PanelSpec};
 use crate::session_state::{
@@ -67,6 +69,8 @@ pub enum RepoCommand {
     Optimize,
     /// F-25.2: abre el wizard de «Deshacer la última acción».
     Undo,
+    /// F-08: ofrece el wizard de force push cuando se rechaza un push lanzado fuera de la barra.
+    ForcePush,
     /// #375: abre el editor de reglas de ignorado (F-27.3) desde cualquier vista.
     IgnoreRules,
 }
@@ -164,6 +168,10 @@ struct RepoArc {
     assistant_open: ArcRwSignal<bool>,
     /// F-12.9: propuestas pendientes de aplicar desde el chat.
     commit_draft: ArcRwSignal<Option<CommitDraft>>,
+    /// F-04.4: mensaje a medio escribir y *amend* (sobreviven a cambiar de vista o de pestaña).
+    commit_summary: ArcRwSignal<String>,
+    commit_body: ArcRwSignal<String>,
+    commit_amend: ArcRwSignal<bool>,
     pr_draft: ArcRwSignal<Option<PrDraft>>,
     /// F-53: orden enviada desde la paleta y consumida por `RepoScreen`.
     command: ArcRwSignal<Option<RepoCommand>>,
@@ -203,6 +211,8 @@ struct RepoArc {
     history_scroll: ArcRwSignal<f64>,
     /// F-42.7: texto sin enviar del asistente.
     assistant_draft: ArcRwSignal<String>,
+    /// F-12.10: conversación guardada con una respuesta que llegó sin el panel montado.
+    assistant_late_reply: ArcRwSignal<Option<String>>,
 }
 
 impl RepoArc {
@@ -227,6 +237,9 @@ impl RepoArc {
             terminal_request: ArcRwSignal::new(None),
             assistant_open: ArcRwSignal::new(false),
             commit_draft: ArcRwSignal::new(None),
+            commit_summary: ArcRwSignal::new(String::new()),
+            commit_body: ArcRwSignal::new(String::new()),
+            commit_amend: ArcRwSignal::new(false),
             pr_draft: ArcRwSignal::new(None),
             command: ArcRwSignal::new(None),
             create_tag_tick: ArcRwSignal::new(0),
@@ -248,6 +261,7 @@ impl RepoArc {
             restore_terminals: ArcRwSignal::new(Vec::new()),
             history_scroll: ArcRwSignal::new(0.0),
             assistant_draft: ArcRwSignal::new(String::new()),
+            assistant_late_reply: ArcRwSignal::new(None),
         }
     }
 
@@ -674,6 +688,28 @@ impl Store {
         RwSignal::from(self.arc(repo).assistant_draft)
     }
 
+    /// F-12.10: aviso de que la conversación guardada tiene una respuesta que el panel no vio.
+    pub fn assistant_late_reply(&self, repo: &str) -> RwSignal<Option<String>> {
+        RwSignal::from(self.arc(repo).assistant_late_reply)
+    }
+
+    /// F-12.10: la respuesta llegó sin panel: se abrirá al volver. Nada si el repositorio se cerró.
+    pub fn deliver_late_reply(&self, repo: &str, conversation: String) {
+        if let Some(r) = self.repos.with_value(|m| m.get(repo).cloned()) {
+            r.assistant_conversation.set(Some(conversation.clone()));
+            r.assistant_late_reply.set(Some(conversation));
+        }
+    }
+
+    /// F-42.7: devuelve al borrador una pregunta que falló sin panel, si no hay otra escrita.
+    pub fn restore_question(&self, repo: &str, question: String) {
+        if let Some(r) = self.repos.with_value(|m| m.get(repo).cloned())
+            && r.assistant_draft.with_untracked(String::is_empty)
+        {
+            r.assistant_draft.set(question);
+        }
+    }
+
     /// F-42.5: terminales de la sesión anterior pendientes de reabrir (se vacía al leerla).
     pub fn restore_terminals(&self, repo: &str) -> RwSignal<Vec<TerminalRequest>> {
         RwSignal::from(self.arc(repo).restore_terminals)
@@ -706,6 +742,20 @@ impl Store {
 
     pub fn end_network(&self, path: &str) {
         self.arc(path).network_busy.try_set(false);
+    }
+
+    /// F-08.1: ocupación de red como señal, para deshabilitar los botones de la barra.
+    pub fn network_busy_signal(&self, path: &str) -> RwSignal<bool> {
+        RwSignal::from(self.arc(path).network_busy)
+    }
+
+    /// ¿Está a la vista `path` (el repositorio o uno de sus worktrees) en la pestaña `tab`?
+    pub fn is_showing(&self, tab: &str, path: &str) -> bool {
+        self.active.get_untracked() == Active::Repo(tab.to_string())
+            && crate::active_worktree::active_repo(
+                tab,
+                self.arc(tab).worktree.get_untracked().as_deref(),
+            ) == path
     }
 
     pub fn network_busy(&self, path: &str) -> bool {
@@ -757,6 +807,15 @@ impl Store {
     }
 
     pub fn close_repo(&self, path: &str) {
+        // Antes de soltar el estado: después ya no se sabría qué sesiones cerrar.
+        let closed = self.close_terminals(path);
+        if closed > 0 {
+            self.toast(
+                ToastKind::Info,
+                tp("terminal.closed_one", "terminal.closed_many", closed),
+                Some(basename(path).to_string()),
+            );
+        }
         // #338: libera el estado de la pestaña y su snapshot (la tarjeta lo vuelve a pedir
         // al verse, ya con el estado posterior al trabajo en el repositorio).
         self.repos.update_value(|m| {
@@ -983,6 +1042,33 @@ impl Store {
         RwSignal::from(self.arc(repo).terminals)
     }
 
+    /// ¿Sigue abierta la pestaña de terminal? Sin señales de componente: lo preguntan los canales
+    /// del PTY, que siguen vivos con el panel desmontado.
+    pub fn has_terminal(&self, repo: &str, id: &str) -> bool {
+        self.repos
+            .with_value(|m| m.get(repo).map(|r| r.terminals.clone()))
+            .is_some_and(|list| list.with_untracked(|list| list.iter().any(|t| t.id == id)))
+    }
+
+    /// F-18: mata las terminales de un repositorio que se cierra (nadie podría volver a verlas) y
+    /// devuelve cuántas seguían vivas.
+    fn close_terminals(&self, repo: &str) -> usize {
+        let Some(list) = self
+            .repos
+            .with_value(|m| m.get(repo).map(|r| r.terminals.clone()))
+        else {
+            return 0;
+        };
+        let tabs = list.get_untracked();
+        list.set(Vec::new());
+        let alive = tabs.iter().filter(|tab| tab.alive).count();
+        for tab in tabs {
+            crate::terminal::dispose(&tab.id);
+            spawn(crate::terminal::close(tab.id, tab.session_id));
+        }
+        alive
+    }
+
     pub fn terminal_panel_open(&self, repo: &str) -> RwSignal<bool> {
         RwSignal::from(self.arc(repo).terminal_panel_open)
     }
@@ -1144,6 +1230,33 @@ impl Store {
 
     pub fn set_assistant_open(&self, repo: &str, open: bool) {
         self.arc(repo).assistant_open.set(open);
+    }
+
+    /// F-04.4: resumen, descripción y *amend* del formulario de commit de una ruta.
+    pub fn commit_fields(
+        &self,
+        repo: &str,
+    ) -> (RwSignal<String>, RwSignal<String>, RwSignal<bool>) {
+        let r = self.arc(repo);
+        (
+            RwSignal::from(r.commit_summary),
+            RwSignal::from(r.commit_body),
+            RwSignal::from(r.commit_amend),
+        )
+    }
+
+    /// F-04.4: vacía el mensaje ya usado en un commit, exista o no el formulario.
+    pub fn clear_commit_fields(&self, repo: &str, summary: &str, body: &str) {
+        let r = self.arc(repo);
+        let current = (
+            r.commit_summary.get_untracked(),
+            r.commit_body.get_untracked(),
+        );
+        if crate::commit_form::clears_message((&current.0, &current.1), (summary, body)) {
+            r.commit_summary.set(String::new());
+            r.commit_body.set(String::new());
+            r.commit_amend.set(false);
+        }
     }
 
     pub fn commit_draft(&self, repo: &str) -> RwSignal<Option<CommitDraft>> {

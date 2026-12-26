@@ -558,6 +558,7 @@ fn finish(
             Some(out.message),
         );
     }
-    on_done.run(());
-    on_close.run(());
+    // Se llama al terminar la operación: el wizard puede no existir ya.
+    on_done.try_run(());
+    on_close.try_run(());
 }

@@ -305,12 +305,11 @@ pub(crate) fn IdentityChip(repo: String) -> impl IntoView {
     let tick = store.identity_tick(&repo);
     let repo = StoredValue::new(repo);
     let load = move || {
+        let Some(repo) = repo.try_get_value() else {
+            return;
+        };
         spawn(async move {
-            if let Ok(c) = call(CurrentIdentity {
-                repo: repo.get_value(),
-            })
-            .await
-            {
+            if let Ok(c) = call(CurrentIdentity { repo }).await {
                 current.try_set(Some(c));
             }
             if let Ok(p) = call(ListProfiles).await {

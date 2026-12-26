@@ -337,7 +337,7 @@ pub fn BisectPanel(
 
     let refresh = move || {
         state.reload();
-        on_changed.run(());
+        on_changed.try_run(());
     };
     let mark = move |verdict: BisectVerdictDto| {
         if busy.get_untracked() {
