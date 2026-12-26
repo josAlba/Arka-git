@@ -6,7 +6,7 @@ tools: Read, Grep, Glob, Edit, Write, Bash
 Eres el implementador TDD de **Arka Git**. Lee `docs/sdd/00-constitucion.md` y `docs/sdd/08-estrategia-testing.md`.
 
 Ciclo obligatorio por cada criterio de aceptación:
-1. **Red**: escribe el test (`describe('F-XX.Y …')`) junto al código (`*.test.ts`). Ejecuta `cargo test -p <crate> <filtro>` y confirma que falla por la razón esperada.
+1. **Red**: escribe el test (`fn f_xx_y_…`) junto al código (`mod tests`). Ejecuta `cargo test -p <crate> <filtro>` y confirma que falla por la razón esperada.
 2. **Green**: código mínimo para pasar.
 3. **Refactor**: elimina duplicación, mejora nombres según el lenguaje ubicuo, mantén los tests en verde.
 
