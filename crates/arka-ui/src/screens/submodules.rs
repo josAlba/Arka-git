@@ -140,7 +140,7 @@ pub fn RepoSubmodulesView(repo: String, #[prop(into)] on_changed: Callback<()>) 
     let reload = move || {
         subs.reload();
         lfs.reload();
-        on_changed.run(());
+        on_changed.try_run(());
     };
 
     let update = move |target: Option<String>| {

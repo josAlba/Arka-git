@@ -499,6 +499,21 @@ impl SqliteMemoryStore {
         Ok((id, path, conn))
     }
 
+    /// Índice ya creado, para lecturas: `None` si el repositorio no tiene (no se crea nada).
+    fn open_existing(&self, repo: &str) -> AppResult<Option<Connection>> {
+        let path = self.index_path(&self.existing_repo_id(repo));
+        if !path.exists() {
+            return Ok(None);
+        }
+        let mut conn = self.connect(&path)?;
+        conn.busy_timeout(Duration::from_millis(5_000))
+            .map_err(|e| db_err("busy_timeout", e))?;
+        if !self.read_only {
+            Self::migrate(&mut conn)?;
+        }
+        Ok(Some(conn))
+    }
+
     fn migrate(conn: &mut Connection) -> AppResult<()> {
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
@@ -841,7 +856,7 @@ impl SqliteMemoryStore {
     }
 
     fn sync_nodes(conn: &Connection, wt: &str, rev: &str, nodes: &[Node]) -> AppResult<usize> {
-        let mut current: HashMap<String, NodeRow> = {
+        let current: HashMap<String, NodeRow> = {
             let mut stmt = conn
                 .prepare("SELECT id,kind,label,path,start_line,end_line,module,confidence,token_estimate,attrs_json FROM nodes WHERE worktree_id=?1")
                 .map_err(|e| db_err("preparar nodos", e))?;
@@ -870,9 +885,9 @@ impl SqliteMemoryStore {
         let mut delete = conn
             .prepare("DELETE FROM nodes WHERE worktree_id=?1 AND id=?2")
             .map_err(|e| db_err("preparar borrado de nodos", e))?;
-        let mut delete_fts = conn
-            .prepare("DELETE FROM nodes_fts WHERE worktree_id=?1 AND id=?2")
-            .map_err(|e| db_err("preparar borrado fts", e))?;
+        // `id` no está indexado en FTS5: borrar por él recorre toda la tabla. Se leen una vez las
+        // filas del worktree y se borra por `rowid`.
+        let mut stale_fts: HashSet<&str> = HashSet::new();
         for id in current
             .keys()
             .filter(|id| !wanted.contains_key(id.as_str()))
@@ -880,9 +895,7 @@ impl SqliteMemoryStore {
             changed += delete
                 .execute(params![wt, id])
                 .map_err(|e| db_err("borrar nodo", e))?;
-            changed += delete_fts
-                .execute(params![wt, id])
-                .map_err(|e| db_err("borrar fts", e))?;
+            stale_fts.insert(id);
         }
         let mut upsert = conn
             .prepare("INSERT OR REPLACE INTO nodes(id,kind,label,path,start_line,end_line,rev,worktree_id,module,confidence,token_estimate,attrs_json) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)")
@@ -892,13 +905,13 @@ impl SqliteMemoryStore {
                 "INSERT INTO nodes_fts(id,worktree_id,label,path,module) VALUES(?1,?2,?3,?4,?5)",
             )
             .map_err(|e| db_err("preparar fts", e))?;
+        let mut new_fts = Vec::new();
         for (id, node) in wanted {
             let row = NodeRow::from(node);
-            let existed = match current.remove(id) {
-                Some(old) if old == row => continue,
-                Some(_) => true,
-                None => false,
-            };
+            let old = current.get(id);
+            if old == Some(&row) {
+                continue;
+            }
             changed += upsert
                 .execute(params![
                     id,
@@ -915,16 +928,50 @@ impl SqliteMemoryStore {
                     row.attrs
                 ])
                 .map_err(|e| db_err("insertar nodo", e))?;
-            if existed {
-                changed += delete_fts
-                    .execute(params![wt, id])
-                    .map_err(|e| db_err("borrar fts", e))?;
+            // El texto de búsqueda solo cambia con la etiqueta, la ruta o el módulo.
+            let searchable = |r: &NodeRow| (r.label.clone(), r.path.clone(), r.module.clone());
+            if old.map(searchable) != Some(searchable(&row)) {
+                if old.is_some() {
+                    stale_fts.insert(id);
+                }
+                new_fts.push((id, row));
             }
+        }
+        changed += Self::delete_fts(conn, wt, &stale_fts)?;
+        for (id, row) in new_fts {
             changed += fts
                 .execute(params![id, wt, row.label, row.path, row.module])
                 .map_err(|e| db_err("insertar fts", e))?;
         }
         Ok(changed)
+    }
+
+    /// Borra del índice de texto las filas de esos nodos.
+    fn delete_fts(conn: &Connection, wt: &str, ids: &HashSet<&str>) -> AppResult<usize> {
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        let mut rows = conn
+            .prepare("SELECT rowid, id FROM nodes_fts WHERE worktree_id=?1")
+            .map_err(|e| db_err("preparar filas fts", e))?;
+        let rows: Vec<(i64, String)> = rows
+            .query_map(params![wt], |r| Ok((r.get(0)?, r.get(1)?)))
+            .and_then(Iterator::collect)
+            .map_err(|e| db_err("leer filas fts", e))?;
+        let stale: Vec<i64> = rows
+            .into_iter()
+            .filter(|(_, id)| ids.contains(id.as_str()))
+            .map(|(rowid, _)| rowid)
+            .collect();
+        let mut delete = conn
+            .prepare("DELETE FROM nodes_fts WHERE rowid=?1")
+            .map_err(|e| db_err("preparar borrado fts", e))?;
+        for rowid in &stale {
+            delete
+                .execute(params![rowid])
+                .map_err(|e| db_err("borrar fts", e))?;
+        }
+        Ok(stale.len())
     }
 
     fn sync_edges(conn: &Connection, wt: &str, edges: &[Edge]) -> AppResult<usize> {
@@ -1307,7 +1354,8 @@ impl MemoryStore for SqliteMemoryStore {
         let tokens: Vec<String> = query
             .split(|c: char| !(c.is_alphanumeric() || c == '_'))
             .filter(|t| !t.is_empty())
-            .map(|t| format!("{t}*"))
+            // Entre comillas: `OR`, `NOT` o `NEAR` son texto, no operadores.
+            .map(|t| format!("\"{t}\"*"))
             .collect();
         let fts_query = tokens.join(" OR ");
         let like = format!("%{}%", query.replace('%', "\\%").replace('_', "\\_"));
@@ -1648,7 +1696,9 @@ struct StoredSettings {
 #[async_trait]
 impl CommitInsightStore for SqliteMemoryStore {
     async fn review_settings(&self, repo: &str) -> AppResult<ReviewSettings> {
-        let (_, _, conn) = self.open_index(repo)?;
+        let Some(conn) = self.open_existing(repo)? else {
+            return Ok(ReviewSettings::default());
+        };
         let raw = conn
             .query_row(
                 "SELECT value FROM meta WHERE key=?1",
@@ -1688,7 +1738,9 @@ impl CommitInsightStore for SqliteMemoryStore {
     }
 
     async fn reviewed_shas(&self, repo: &str) -> AppResult<BTreeSet<String>> {
-        let (_, _, conn) = self.open_index(repo)?;
+        let Some(conn) = self.open_existing(repo)? else {
+            return Ok(BTreeSet::new());
+        };
         let mut stmt = conn
             .prepare("SELECT sha FROM commit_insights")
             .map_err(|e| db_err("leer notas", e))?;
@@ -1730,7 +1782,9 @@ impl CommitInsightStore for SqliteMemoryStore {
         limit: u32,
         path: Option<&str>,
     ) -> AppResult<Vec<CommitInsightDto>> {
-        let (_, _, conn) = self.open_index(repo)?;
+        let Some(conn) = self.open_existing(repo)? else {
+            return Ok(Vec::new());
+        };
         let rows: Vec<String> = match path
             .map(|p| p.trim_end_matches('/'))
             .filter(|p| !p.is_empty())
@@ -1775,7 +1829,9 @@ fn publish_key(target: &str) -> String {
 #[async_trait]
 impl NoteOutbox for SqliteMemoryStore {
     async fn publish_enabled(&self, repo: &str, target: &str) -> AppResult<bool> {
-        let (_, _, conn) = self.open_index(repo)?;
+        let Some(conn) = self.open_existing(repo)? else {
+            return Ok(false);
+        };
         let raw = conn
             .query_row(
                 "SELECT value FROM meta WHERE key=?1",
@@ -1823,7 +1879,9 @@ impl NoteOutbox for SqliteMemoryStore {
         now: i64,
         limit: u32,
     ) -> AppResult<Vec<OutboxEntry>> {
-        let (_, _, conn) = self.open_index(repo)?;
+        let Some(conn) = self.open_existing(repo)? else {
+            return Ok(Vec::new());
+        };
         let mut stmt = conn
             .prepare(
                 "SELECT note_json, attempts FROM external_exports
@@ -1900,7 +1958,9 @@ impl NoteOutbox for SqliteMemoryStore {
     }
 
     async fn counts(&self, repo: &str, target: &str) -> AppResult<OutboxCounts> {
-        let (_, _, conn) = self.open_index(repo)?;
+        let Some(conn) = self.open_existing(repo)? else {
+            return Ok(OutboxCounts::default());
+        };
         let mut stmt = conn
             .prepare(
                 "SELECT status, COUNT(*) FROM external_exports WHERE target=?1 GROUP BY status",
@@ -1924,7 +1984,9 @@ impl NoteOutbox for SqliteMemoryStore {
     }
 
     async fn known(&self, repo: &str, target: &str) -> AppResult<BTreeSet<String>> {
-        let (_, _, conn) = self.open_index(repo)?;
+        let Some(conn) = self.open_existing(repo)? else {
+            return Ok(BTreeSet::new());
+        };
         let mut stmt = conn
             .prepare("SELECT sha FROM external_exports WHERE target=?1")
             .map_err(|e| db_err("leer bandeja", e))?;
@@ -1935,7 +1997,9 @@ impl NoteOutbox for SqliteMemoryStore {
     }
 
     async fn last_error(&self, repo: &str, target: &str) -> AppResult<Option<String>> {
-        let (_, _, conn) = self.open_index(repo)?;
+        let Some(conn) = self.open_existing(repo)? else {
+            return Ok(None);
+        };
         conn.query_row(
             "SELECT last_error FROM external_exports
              WHERE target=?1 AND status<>'published' AND last_error IS NOT NULL
@@ -2252,6 +2316,92 @@ mod tests {
         store.delete(&path).await.unwrap();
         assert!(store.insights(&path, 10, None).await.unwrap().is_empty());
         assert!(!store.review_settings(&path).await.unwrap().auto);
+    }
+
+    /// Un repositorio sin memoria no gana carpeta, base ni registro por consultar su estado.
+    #[tokio::test]
+    async fn f_21_33_leer_notas_ajustes_y_bandeja_no_crea_el_indice() {
+        let (dir, store) = store();
+        let repo = tempdir().unwrap();
+        fs::create_dir_all(repo.path().join(".git")).unwrap();
+        let path = repo.path().to_string_lossy().to_string();
+        assert!(!store.review_settings(&path).await.unwrap().auto);
+        assert!(store.reviewed_shas(&path).await.unwrap().is_empty());
+        assert!(store.insights(&path, 10, None).await.unwrap().is_empty());
+        assert!(!store.publish_enabled(&path, "engram").await.unwrap());
+        assert!(store.due(&path, "engram", 1, 10).await.unwrap().is_empty());
+        assert_eq!(store.counts(&path, "engram").await.unwrap().pending, 0);
+        assert!(store.known(&path, "engram").await.unwrap().is_empty());
+        assert_eq!(store.last_error(&path, "engram").await.unwrap(), None);
+        assert!(!repo.path().join(".git/arka").exists());
+        let folders = fs::read_dir(dir.path().join(INDEX_DIR))
+            .unwrap()
+            .flatten()
+            .filter(|e| e.path().is_dir())
+            .count();
+        assert_eq!(folders, 0);
+    }
+
+    /// `OR`, `AND` y `NOT` son palabras de lo que se busca, no operadores de FTS5.
+    #[tokio::test]
+    async fn f_21_4_buscar_palabras_reservadas_de_fts_usa_el_indice() {
+        let (_dir, store) = store();
+        let repo = repo();
+        let path = repo.path().to_string_lossy().to_string();
+        let mut snap = snapshot("r1");
+        snap.nodes[0].label = "parse_config".into();
+        store.save_snapshot(&path, &snap).await.unwrap();
+        for query in [
+            "config OR nada",
+            "config NOT nada",
+            "NEAR parse_con",
+            "parse_config",
+        ] {
+            let page = store.search(&path, query, 10, None).await.unwrap();
+            assert_eq!(page.total, 1, "{query}");
+        }
+    }
+
+    /// Desplazar un archivo cambia el id de sus nodos: borrarlos del índice de texto no puede
+    /// costar un recorrido completo por nodo (antes, minutos con el candado de escritura tomado).
+    #[tokio::test]
+    async fn f_21_3_reindexar_un_repo_grande_no_recorre_el_indice_por_nodo() {
+        const NODES: usize = 50_000;
+        let (_dir, store) = store();
+        let repo = repo();
+        let path = repo.path().to_string_lossy().to_string();
+        let big = |shift: usize| {
+            let mut snap = snapshot("r1");
+            let base = snap.nodes[0].clone();
+            snap.nodes = (0..NODES)
+                .map(|i| {
+                    let line = if i < NODES / 10 { i + shift } else { i };
+                    Node {
+                        id: format!("function:src/a.rs:{line}:f{i}"),
+                        label: format!("f{i}"),
+                        start_line: line as u32,
+                        ..base.clone()
+                    }
+                })
+                .collect();
+            snap
+        };
+        store.save_snapshot(&path, &big(0)).await.unwrap();
+        let started = std::time::Instant::now();
+        store.save_snapshot(&path, &big(1)).await.unwrap();
+        let elapsed = started.elapsed();
+        assert!(elapsed < Duration::from_secs(20), "{elapsed:?}");
+        for (query, total) in [("f0", 1), ("f49999", 1)] {
+            assert_eq!(
+                store.search(&path, query, 5, None).await.unwrap().total,
+                total
+            );
+        }
+        let conn = store.open_index(&path).unwrap().2;
+        let rows: i64 = conn
+            .query_row("SELECT COUNT(*) FROM nodes_fts", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, NODES as i64);
     }
 
     #[tokio::test]

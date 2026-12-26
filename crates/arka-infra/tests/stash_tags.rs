@@ -373,3 +373,18 @@ async fn f_10_push_sin_remoto_devuelve_error_claro() {
         .expect_err("sin remoto");
     assert_eq!(e.code, "git.no-remote");
 }
+
+/// Con `tag.gpgSign` un tag ligero se convertiría en uno firmado y abriría un editor.
+#[tokio::test]
+async fn f_10_un_tag_ligero_no_se_firma_aunque_lo_pida_la_configuracion() {
+    let sb = Sandbox::new();
+    sb.init(sb.root()).await;
+    sb.commit_file("a.txt", "uno\n", "inicial").await;
+    sb.sh(sb.root(), &["config", "tag.gpgSign", "true"]).await;
+    sb.sh(sb.root(), &["config", "core.editor", "false"]).await;
+    let tags = GitTags::new(sb.git.clone());
+    tags.create(sb.root(), "v1", "HEAD", None)
+        .await
+        .expect("tag ligero");
+    assert!(!tags.list(sb.root()).await.unwrap()[0].annotated);
+}

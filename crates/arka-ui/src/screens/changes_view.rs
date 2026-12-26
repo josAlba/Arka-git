@@ -29,6 +29,7 @@ use crate::format::{file_extension, has_folder};
 use crate::i18n::{t, tf, tp};
 use crate::icons::Icon;
 use crate::ipc::call;
+use crate::load_gate::LoadGate;
 use crate::shown_file::ShownFile;
 use crate::store::{Active, FileHistoryTarget, RepoView, Store};
 use crate::util::{spawn, use_async};
@@ -379,12 +380,11 @@ pub(crate) fn IdentityChip(repo: String) -> impl IntoView {
     let tick = store.identity_tick(&repo);
     let repo = StoredValue::new(repo);
     let load = move || {
+        let Some(repo) = repo.try_get_value() else {
+            return;
+        };
         spawn(async move {
-            if let Ok(c) = call(CurrentIdentity {
-                repo: repo.get_value(),
-            })
-            .await
-            {
+            if let Ok(c) = call(CurrentIdentity { repo }).await {
                 current.try_set(Some(c));
             }
             if let Ok(p) = call(ListProfiles).await {
@@ -732,7 +732,9 @@ pub fn ChangesView(
     // F-07: al seleccionar un archivo en conflicto se carga su editor de bloques.
     // A8 (#412): las resoluciones sin guardar se conservan mientras el archivo y su huella no
     // cambien (el `ConflictFileDto` no se vuelve a escribir y el editor no se recrea).
+    let conflict_gate = StoredValue::new(LoadGate::<String>::default());
     let clear_conflict = move || {
+        conflict_gate.update_value(LoadGate::cancel);
         conflict_file.set(None);
         conflict_error.set(None);
     };
@@ -754,14 +756,21 @@ pub fn ChangesView(
         if !ShownFile::is_target(shown.as_ref(), &p, false) {
             clear_conflict();
         }
+        let Some(ticket) = conflict_gate.try_update_value(|g| g.begin(p.clone())) else {
+            return;
+        };
         let repo = path.get_value();
         spawn(async move {
-            match call(VcConflictFile {
+            let result = call(VcConflictFile {
                 repo,
                 path: p.clone(),
             })
-            .await
-            {
+            .await;
+            // Se eligió otro archivo mientras tanto: su editor no puede mostrar este.
+            if conflict_gate.try_with_value(|g| g.accepts(ticket.id)) != Some(true) {
+                return;
+            }
+            match result {
                 Ok(file) => {
                     let reloaded = ShownFile::new(p, false, file.fingerprint.clone());
                     let Some(current) = conflict_file.try_with_untracked(|f| {
@@ -1006,7 +1015,11 @@ pub fn ChangesView(
                 .unwrap_or_default()
         })
     });
-    let conflict_selected = move || sel.with(|s| s.as_ref().is_some_and(|(p, _)| is_conflicted(p)));
+    // F-07.2: `Memo`, no cierres. El editor de conflictos guarda dentro las resoluciones sin
+    // guardar; si el panel dependiera del estado entero, cada refresco lo recrearía vacío.
+    let conflict_selected =
+        Memo::new(move |_| sel.with(|s| s.as_ref().is_some_and(|(p, _)| is_conflicted(p))));
+    let conflict_loaded = Memo::new(move |_| conflict_file.with(Option::is_some));
     let selected_path =
         move || sel.with(|s| s.as_ref().map(|(p, _)| p.clone()).unwrap_or_default());
     let open_conflict = move |p: Vec<String>| {
@@ -1195,7 +1208,7 @@ pub fn ChangesView(
                             })
                     }}
                     {move || {
-                        (file_panel.get() == FilePanel::Diff && !conflict_selected())
+                        (file_panel.get() == FilePanel::Diff && !conflict_selected.get())
                             .then(|| {
                                 view! {
                                     <div class="diff-actions" role="toolbar" aria-label=move || t("changes.diff_actions")>
@@ -1292,7 +1305,7 @@ pub fn ChangesView(
                             }
                                 .into_any();
                         }
-                        if conflict_selected() {
+                        if conflict_selected.get() {
                             if let Some(error) = conflict_error.get() {
                                 return view! {
                                     <div class="callout danger diff-error" role="alert">
@@ -1310,7 +1323,7 @@ pub fn ChangesView(
                                 }
                                     .into_any();
                             }
-                            if conflict_file.with(Option::is_none) {
+                            if !conflict_loaded.get() {
                                 return view! { <Empty title=move || t("changes.loading_conflict") /> }.into_any();
                             }
                             return view! {

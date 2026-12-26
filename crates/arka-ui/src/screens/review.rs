@@ -24,14 +24,14 @@ use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::review::{
-    ReviewFilter, apply_mark, branch_target, comments_at, filter_files, fix_class, line_anchor,
-    progress_percent, suggestion_body, target_label,
+    AiReviewNote, ReviewFilter, ai_review_notes, apply_mark, branch_target, comments_at,
+    filter_files, fix_class, line_anchor, progress_percent, suggestion_body, target_label,
 };
 use crate::store::Store;
 use crate::syntax::{
     Language, MAX_HIGHLIGHT_LINES, Token, detect_language, highlight_allowed, highlight_diff,
 };
-use crate::util::{relative_time, spawn, use_async};
+use crate::util::{relative_time, spawn, use_async, use_async_keyed};
 
 /// Comentario que se está escribiendo o editando en una línea del diff.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -311,10 +311,13 @@ pub fn ReviewView(
     let error = RwSignal::new(None::<String>);
     let loading = RwSignal::new(false);
     let published = RwSignal::new(Vec::<ReviewCommentDto>::new());
+    // La respuesta de la IA solo vale para la revisión que la pidió: aceptar una sugerencia guarda
+    // el borrador en la que está abierta.
+    let ai_run = StoredValue::new(0u64);
     let published_error = RwSignal::new(None::<String>);
     let suggestions = RwSignal::new(Vec::<ReviewSuggestionDto>::new());
     let ai_busy = RwSignal::new(false);
-    let ai_note = RwSignal::new(None::<String>);
+    let ai_notes = RwSignal::new(Vec::<AiReviewNote>::new());
     let filter = RwSignal::new(ReviewFilter::All);
     let selected = RwSignal::new(None::<String>);
     let composer = RwSignal::new(None::<Composer>);
@@ -389,10 +392,12 @@ pub fn ReviewView(
         published.set(Vec::new());
         published_error.set(None);
         filter.set(ReviewFilter::All);
+        ai_run.update_value(|n| *n += 1);
+        ai_busy.set(false);
         base_input.set(tgt.base.clone());
         head_input.set(tgt.head.clone());
         suggestions.set(Vec::new());
-        ai_note.set(None);
+        ai_notes.set(Vec::new());
         composer.set(None);
         selected.set(None);
         target.set(Some(tgt));
@@ -440,10 +445,10 @@ pub fn ReviewView(
                 .map(|d| (d.base_hash.clone(), d.head_hash.clone()))
         })
     });
-    let diff = use_async(move || {
-        let file = selected.get();
-        let current = hashes.get();
-        async move {
+    // Un comentario se ancla al archivo elegido: nunca sobre el diff del anterior.
+    let diff = use_async_keyed(
+        move || (selected.get(), hashes.get()),
+        move |(file, current)| async move {
             match (file, current) {
                 (Some(file), Some((base, head))) => call(VcCompareFileDiff {
                     repo: path.get_value(),
@@ -455,8 +460,8 @@ pub fn ReviewView(
                 .map(Some),
                 _ => Ok(None),
             }
-        }
-    });
+        },
+    );
 
     let drafts = Memo::new(move |_| {
         review.with(|r| r.as_ref().map(|r| r.drafts.clone()).unwrap_or_default())
@@ -579,8 +584,14 @@ pub fn ReviewView(
         let Some(tgt) = target.get_untracked() else {
             return;
         };
+        let Some(run) = ai_run.try_update_value(|n| {
+            *n += 1;
+            *n
+        }) else {
+            return;
+        };
         ai_busy.set(true);
-        ai_note.set(None);
+        ai_notes.set(Vec::new());
         spawn(async move {
             let r = call(ReviewWithAi {
                 repo: path.get_value(),
@@ -588,14 +599,14 @@ pub fn ReviewView(
                 path: file,
             })
             .await;
+            if ai_run.try_get_value() != Some(run) {
+                return;
+            }
             ai_busy.try_set(false);
             match r {
-                Ok(list) if list.is_empty() => {
-                    suggestions.try_set(Vec::new());
-                    ai_note.try_set(Some(t("review.ai_nothing")));
-                }
-                Ok(list) => {
-                    suggestions.try_set(list);
+                Ok(report) => {
+                    ai_notes.try_set(ai_review_notes(&report));
+                    suggestions.try_set(report.suggestions);
                 }
                 Err(e) => store.report(&e, &t("review.ai_failed")),
             }
@@ -888,10 +899,7 @@ pub fn ReviewView(
     let suggestion_list = move || {
         let list = suggestions.get();
         if list.is_empty() {
-            return ai_note
-                .get()
-                .map(|n| view! { <p class="muted review-ai-note">{n}</p> })
-                .into_any();
+            return ().into_any();
         }
         view! {
             <ul class="review-suggestions">
@@ -1133,6 +1141,19 @@ pub fn ReviewView(
                                 <span class="sec-count">{move || suggestions.with(Vec::len)}</span>
                             </h3>
                             <p class="muted review-ai-hint">{move || t("review.ai_hint")}</p>
+                            {move || ai_notes
+                                .get()
+                                .into_iter()
+                                .map(|note| {
+                                    let text = match note {
+                                        AiReviewNote::Omitted(files) => tf("improve.omitted", &[("files", files)]),
+                                        AiReviewNote::Truncated(files) => tf("improve.truncated", &[("files", files)]),
+                                        AiReviewNote::Incomplete => t("review.ai_incomplete"),
+                                        AiReviewNote::Nothing => t("review.ai_nothing"),
+                                    };
+                                    view! { <p class="muted review-ai-note">{text}</p> }
+                                })
+                                .collect_view()}
                             {suggestion_list}
                         </section>
                         <Show when=move || is_pr.get()>

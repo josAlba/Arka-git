@@ -35,7 +35,8 @@ use crate::memory::application::{
     ContextRequest, render_bundle_for_chat, render_readme, render_repo_overview,
 };
 use crate::shared::ai::{
-    AiCompletionPort, CompletionRequest, Prompt, ReasoningEffort, SecretsPolicy,
+    AiCompletionPort, Completed, CompletionRequest, Prompt, ReasoningEffort, SecretsPolicy,
+    drop_denied,
 };
 use crate::shared::{
     AppResult, Clock, Ctx, DocumentStore, DocumentStoreExt, DomainError, Handler, fail,
@@ -135,15 +136,31 @@ impl Completion {
     pub async fn run(&self, prompt: Prompt, ctx: &Ctx) -> AppResult<String> {
         self.run_with_effort(prompt, ReasoningEffort::Auto, ctx)
             .await
+            .map(|done| done.text)
     }
 
-    /// Como `run`, fijando cuánto puede razonar el modelo.
+    /// Como `run`, pero falla si la respuesta llegó cortada: para lo que solo sirve entero.
+    pub async fn run_whole(&self, prompt: Prompt, ctx: &Ctx) -> AppResult<String> {
+        let done = self
+            .run_with_effort(prompt, ReasoningEffort::Auto, ctx)
+            .await?;
+        if done.truncated {
+            return fail(
+                "ai.truncated",
+                "La respuesta de la IA se cortó por el límite de tokens y la propuesta está \
+                 incompleta. Prueba por bloques o con otro modelo.",
+            );
+        }
+        Ok(done.text)
+    }
+
+    /// Como `run`, fijando cuánto puede razonar el modelo e indicando si la respuesta se cortó.
     pub async fn run_with_effort(
         &self,
         prompt: Prompt,
         effort: ReasoningEffort,
         ctx: &Ctx,
-    ) -> AppResult<String> {
+    ) -> AppResult<Completed> {
         let active = self.active().await?;
         let req = CompletionRequest {
             model: active.model,
@@ -152,7 +169,7 @@ impl Completion {
             max_tokens: prompt.max_tokens,
             effort,
         };
-        active.port.complete(req, &active.key, ctx).await
+        active.port.complete_reporting(req, &active.key, ctx).await
     }
 
     /// #222: como `run`, devolviendo también el modelo que respondió (el informado por el proveedor o,
@@ -657,52 +674,6 @@ fn phrase_matches(words: &[&str], phrase: &str) -> bool {
     })
 }
 
-/// Rutas `a/…` y `b/…` de una cabecera `diff --git` (con o sin comillas).
-fn diff_header_paths(header: &str) -> Vec<String> {
-    let rest = header.trim_start_matches("diff --git ").trim();
-    let unquote = |p: &str| {
-        let p = p.trim().trim_matches('"');
-        p.strip_prefix("a/")
-            .or_else(|| p.strip_prefix("b/"))
-            .unwrap_or(p)
-            .to_string()
-    };
-    let split = rest
-        .find(" \"b/")
-        .or_else(|| rest.find(" b/"))
-        .map(|i| (&rest[..i], &rest[i + 1..]));
-    match split {
-        Some((a, b)) => vec![unquote(a), unquote(b)],
-        None => vec![unquote(rest)],
-    }
-}
-
-/// Quita de un diff unificado los bloques (`diff --git a/… b/…`) de rutas que la política de
-/// secretos deniega. Devuelve el diff restante y las rutas excluidas (para avisar, nunca en silencio).
-fn filter_denied_diff(diff: &str, policy: &SecretsPolicy) -> (String, Vec<String>) {
-    let mut kept = String::with_capacity(diff.len());
-    let mut denied: Vec<String> = Vec::new();
-    let mut skipping = false;
-    for line in diff.split_inclusive('\n') {
-        if line.starts_with("diff --git ") {
-            let paths = diff_header_paths(line);
-            skipping = paths.iter().any(|p| policy.is_denied_path(p))
-                // Conservador: si la cabecera es ambigua, se evalúa también entera.
-                || policy.is_denied_path(line.trim_start_matches("diff --git ").trim());
-            if skipping {
-                let shown = paths.last().cloned().unwrap_or_default();
-                if !denied.contains(&shown) {
-                    denied.push(shown);
-                }
-            }
-        }
-        if !skipping {
-            kept.push_str(line);
-        }
-    }
-    (kept, denied)
-}
-
 /// F-12.7: estado de trabajo real (status + diffs + archivos nuevos), leído en vivo de git.
 ///
 /// No depende de la memoria: el índice puede estar desactualizado (`stale`/`dirty`).
@@ -739,7 +710,7 @@ async fn pending_changes_attachment(
         ("Cambios preparados (git diff --cached)", staged),
         ("Cambios sin preparar (git diff)", unstaged),
     ] {
-        let (diff, excluded) = filter_denied_diff(&diff, policy);
+        let (diff, excluded) = drop_denied(&diff, policy);
         for path in excluded {
             if !denied.contains(&path) {
                 denied.push(path);
@@ -1339,7 +1310,7 @@ async fn run_agent_tool(
             };
             // Los diffs no pasan rutas sensibles (el estado completo ya viene filtrado).
             let raw = if matches!(kind.as_str(), "staged" | "unstaged" | "commit" | "branch") {
-                let (kept, denied) = filter_denied_diff(&raw, policy);
+                let (kept, denied) = drop_denied(&raw, policy);
                 if denied.is_empty() {
                     kept
                 } else {
@@ -1693,7 +1664,7 @@ impl Handler<SuggestConflictResolution> for SuggestConflictResolutionHandler {
         let context = self.source.context(&p.repo, &p.path, p.block).await?;
         let text = self
             .completion
-            .run(conflict_prompt(&context, p.block.is_none()), ctx)
+            .run_whole(conflict_prompt(&context, p.block.is_none()), ctx)
             .await?;
         let (proposal, explanation) = parse_conflict_suggestion(&text);
         if proposal.trim().is_empty() {
@@ -1812,7 +1783,7 @@ impl ResolveAllConflictsHandler {
         let context = self.source.context(repo, path, None).await?;
         let text = self
             .completion
-            .run(conflict_prompt(&context, true), ctx)
+            .run_whole(conflict_prompt(&context, true), ctx)
             .await?;
         let (proposal, explanation) = parse_conflict_suggestion(&text);
         if proposal.trim().is_empty() {
@@ -3782,25 +3753,6 @@ mod tests {
     }
 
     #[test]
-    fn filtrar_diff_quita_bloques_denegados_y_conserva_la_cabecera() {
-        let policy = SecretsPolicy::default();
-        let diff = "commit abc\nAuthor: x\n\ndiff --git a/src/a.rs b/src/a.rs\n+a\n\
-                    diff --git a/old.txt b/certs/server.pem\n+k\n\
-                    diff --git \"a/.env\" \"b/.env\"\n+s\n";
-        let (kept, denied) = filter_denied_diff(diff, &policy);
-        assert_eq!(
-            kept,
-            "commit abc\nAuthor: x\n\ndiff --git a/src/a.rs b/src/a.rs\n+a\n"
-        );
-        assert_eq!(
-            denied,
-            vec!["certs/server.pem".to_string(), ".env".to_string()]
-        );
-        let (same, none) = filter_denied_diff("sin diffs", &policy);
-        assert_eq!((same.as_str(), none.len()), ("sin diffs", 0));
-    }
-
-    #[test]
     fn f_12_7_el_status_automatico_se_recorta_y_avisa() {
         let mut status = String::from("## main\n");
         for i in 0..5_000 {
@@ -4595,6 +4547,32 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(e.code, "ai.empty-response");
+    }
+
+    /// Una respuesta cortada escribiría en el archivo solo su principio.
+    #[test]
+    fn f_07_3_una_respuesta_cortada_no_es_una_propuesta() {
+        let mut ai = FakeAi::new(Ok("medio archivo".into()));
+        ai.truncated = true;
+        let s = setup_with(ai, FakeSource::default());
+        s.configure("m", Some(KEY), true).unwrap();
+        let source = conflict_source();
+        let one = SuggestConflictResolution {
+            repo: "/r".into(),
+            path: "a.txt".into(),
+            block: None,
+        };
+        let e = run(&conflict_handler(&s, source.clone()), one).unwrap_err();
+        assert_eq!(e.code, "ai.truncated");
+
+        source.conflicted.lock().unwrap().push("a.txt".into());
+        let handler = ResolveAllConflictsHandler::new(
+            Completion::new(s.store.clone(), s.secrets.clone(), s.registry.clone()),
+            source,
+        );
+        let out = run(&handler, ResolveAllConflicts { repo: "/r".into() }).unwrap();
+        assert!(out[0].suggestion.is_none());
+        assert!(out[0].error.as_deref().unwrap().contains("se cortó"));
     }
 
     #[test]
