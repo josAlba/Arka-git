@@ -43,6 +43,8 @@ impl ReasoningEffort {
 pub struct Completed {
     pub text: String,
     pub model: Option<String>,
+    /// El proveedor cortó la respuesta por el límite de tokens: al texto le falta el final.
+    pub truncated: bool,
 }
 
 /// Puerto único para todos los proveedores. Sin estado: la clave llega en cada llamada.
@@ -61,7 +63,11 @@ pub trait AiCompletionPort: Send + Sync {
     ) -> AppResult<Completed> {
         self.complete(req, api_key, ctx)
             .await
-            .map(|text| Completed { text, model: None })
+            .map(|text| Completed {
+                text,
+                model: None,
+                truncated: false,
+            })
     }
     async fn list_models(&self, api_key: &str) -> AppResult<Vec<AiModelDto>>;
 }
