@@ -23,7 +23,7 @@ use arka_core::shared::{AppResult, DomainError, fail};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 
 pub use stream::OutputEvent;
-use stream::{FlowControl, OutputPump, PumpConfig, spawn_output_pump};
+use stream::{FlowControl, OutputPump, PumpConfig, discard_output, spawn_output_pump};
 
 /// Tamaño inicial de la terminal (80×24 es el valor seguro de xterm).
 pub const DEFAULT_COLS: u16 = 80;
@@ -235,6 +235,10 @@ impl PtySession {
         self.flow.close();
         if let Ok(mut input) = self.input.lock() {
             input.take();
+        }
+        // Sin bombeo nadie vaciaría la salida pendiente.
+        if let Some(reader) = self.take_reader() {
+            thread::spawn(move || discard_output(reader));
         }
         let foreground = self
             .master

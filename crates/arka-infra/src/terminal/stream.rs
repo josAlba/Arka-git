@@ -218,12 +218,29 @@ pub enum OutputEvent {
     End,
 }
 
+/// Tiempo máximo que se sigue leyendo un PTY que ya no interesa a nadie.
+const DISCARD_LIMIT: Duration = Duration::from_secs(2);
+
+/// Lee y descarta hasta EOF. En macOS un proceso no termina mientras quede salida suya sin leer. El
+/// límite evita seguir leyendo para siempre a un programa que sobrevive al cierre y no calla.
+pub(super) fn discard_output(mut reader: Box<dyn Read + Send>) {
+    let limit = Instant::now() + DISCARD_LIMIT;
+    let mut buf = [0u8; 8192];
+    while Instant::now() < limit {
+        match reader.read(&mut buf) {
+            Ok(0) => return,
+            Err(e) if e.kind() != std::io::ErrorKind::Interrupted => return,
+            _ => {}
+        }
+    }
+}
+
 /// Lanza el bombeo de salida: un hilo lee y decodifica el PTY y otro agrupa y entrega lotes a
 /// `sink` respetando el control de flujo. `sink` devuelve `false` si la UI ya no escucha.
 ///
 /// El reenviador termina al llegar EOF, al cerrarse `flow` o cuando `sink` falla; el lector, en
-/// cuanto el PTY da EOF (todos los procesos que lo tenían abierto han muerto) o el reenviador ya no
-/// está.
+/// cuanto el PTY da EOF (todos los procesos que lo tenían abierto han muerto). Si el reenviador ya
+/// no está, descarta lo que quede ([`discard_output`]).
 pub fn spawn_output_pump(
     mut reader: Box<dyn Read + Send>,
     flow: Arc<FlowControl>,
@@ -241,6 +258,7 @@ pub fn spawn_output_pump(
                 Ok(n) => {
                     let text = decoder.decode(&buf[..n]);
                     if !text.is_empty() && tx.send(text).is_err() {
+                        discard_output(reader);
                         return;
                     }
                 }
@@ -469,5 +487,44 @@ mod tests {
             |_| false,
         );
         wait_until("los dos hilos terminan", || pump.is_finished());
+    }
+
+    /// Lector que entrega `left` trozos y después EOF, y cuenta los que faltan por leer.
+    struct Chunks(Arc<std::sync::atomic::AtomicUsize>);
+
+    impl Read for Chunks {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            use std::sync::atomic::Ordering;
+            let left = self.0.load(Ordering::SeqCst);
+            if left == 0 {
+                return Ok(0);
+            }
+            self.0.store(left - 1, Ordering::SeqCst);
+            buf[0] = b'x';
+            Ok(1)
+        }
+    }
+
+    #[test]
+    fn f_18_2_al_cerrar_se_descarta_la_salida_pendiente_hasta_el_final() {
+        let left = Arc::new(std::sync::atomic::AtomicUsize::new(10_000));
+        let flow = Arc::new(FlowControl::new(1024, Duration::from_secs(60)));
+        flow.close();
+        let pump = spawn_output_pump(
+            Box::new(Chunks(Arc::clone(&left))),
+            flow,
+            PumpConfig {
+                read_size: 16,
+                batch_bytes: 16,
+                batch_delay: Duration::from_millis(1),
+            },
+            |_| true,
+        );
+        wait_until("los dos hilos terminan", || pump.is_finished());
+        assert_eq!(
+            left.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "la salida sin leer retiene en macOS al proceso que termina"
+        );
     }
 }

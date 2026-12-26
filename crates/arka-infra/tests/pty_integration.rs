@@ -177,6 +177,30 @@ fn f_18_2_redimensionar_y_matar_una_sesion_viva() {
     }
 }
 
+/// En macOS un proceso no termina mientras quede salida suya sin leer en el PTY: aunque nadie la
+/// estuviera leyendo, cerrar tiene que vaciarla.
+#[test]
+fn f_18_2_cerrar_termina_un_shell_con_salida_que_nadie_leyo() {
+    let session = PtySession::spawn(PtyOptions {
+        shell: "/bin/sh".into(),
+        args: Vec::new(),
+        cwd: std::env::temp_dir(),
+        cols: 80,
+        rows: 24,
+        env: Vec::new(),
+    })
+    .expect("el PTY debe abrirse");
+    session
+        .write(b"echo salida-sin-leer\n")
+        .expect("escritura encolada");
+    thread::sleep(Duration::from_millis(300));
+
+    session.close();
+    wait_until("el shell termina", Duration::from_secs(5), || {
+        session.try_wait().expect("try_wait").is_some()
+    });
+}
+
 /// Lanza un shell que deja `job &` en segundo plano (con su propio grupo de procesos) y devuelve la
 /// sesión y el PID de ese trabajo.
 fn session_with_background_job(shell: &str, args: &[&str], job: &str) -> (PtySession, u32) {
