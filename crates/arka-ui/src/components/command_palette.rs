@@ -315,8 +315,8 @@ pub fn CommandPalette() -> impl IntoView {
             let input = input_ref;
             set_timeout(
                 move || {
-                    if open.get_untracked()
-                        && let Some(el) = input.get_untracked()
+                    if open.try_get_untracked() == Some(true)
+                        && let Some(el) = input.try_get_untracked().flatten()
                     {
                         let _ = el.focus();
                     }
