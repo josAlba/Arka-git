@@ -162,7 +162,7 @@ pub fn WorktreeBar(
     // abrió ya no existe: la lista se recarga).
     let refocus_trigger = move || {
         request_animation_frame(move || {
-            if let Some(el) = trigger.get_untracked() {
+            if let Some(el) = trigger.try_get_untracked().flatten() {
                 let _ = el.focus();
             }
         });
@@ -191,7 +191,7 @@ pub fn WorktreeBar(
                     let _ = el.focus();
                 }
                 None => {
-                    if let Some(el) = trigger.get_untracked() {
+                    if let Some(el) = trigger.try_get_untracked().flatten() {
                         let _ = el.focus();
                     }
                 }

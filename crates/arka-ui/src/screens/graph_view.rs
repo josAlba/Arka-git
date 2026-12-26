@@ -1,6 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
-use crate::branch_reveal::{RevealMiss, RevealStep, reveal_miss, reveal_step, should_arm_reveal};
+use crate::branch_reveal::{
+    RevealMiss, RevealStep, can_load_more, reveal_miss, reveal_step, should_arm_reveal,
+};
 use arka_contract::{
     Checkout, CommitDetailDto, Discard, ErrorDto, FilterChipDto, FilterKey, GRAPH_SCALE_MAX,
     GRAPH_SCALE_MIN, GetSettings, GraphAuthorModeDto, GraphColumnsDto, GraphRowDto,
@@ -1495,7 +1497,7 @@ pub fn GraphView(
                             drop_menu.set(Some(drop));
                         }
                         on_end_reached=move |()| {
-                            if has_more.get_untracked() && !loading_more.get_value() {
+                            if can_load_more(has_more.get_untracked(), loading.get_untracked(), loading_more.get_value()) {
                                 loading_more.set_value(true);
                                 load(rows.with_untracked(|r| r.len() as u32), false);
                             }
@@ -1527,7 +1529,7 @@ pub fn GraphView(
                                 selected=state.selected
                                 origin=origin
                                 on_load_more=move |()| {
-                                    if has_more.get_untracked() && !loading_more.get_value() {
+                                    if can_load_more(has_more.get_untracked(), loading.get_untracked(), loading_more.get_value()) {
                                         loading_more.set_value(true);
                                         load(rows.with_untracked(|r| r.len() as u32), false);
                                     }

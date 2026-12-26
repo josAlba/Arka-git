@@ -1,8 +1,8 @@
 //! F-18.1–F-18.3: panel inferior de terminales con pestañas por worktree.
 //! F-24.5: con `remote`, las pestañas abren `ssh -t` en un repositorio remoto.
 //!
-//! El panel siempre está montado (oculto con CSS) para no perder el estado de xterm ni la salida
-//! del PTY al plegarlo. Los eventos de teclado/tamaño de xterm llegan como `CustomEvent` que
+//! El panel se oculta con CSS al plegarlo. Al cambiar de pestaña de repositorio sí se desmonta:
+//! las sesiones y su xterm siguen vivos fuera de él y se recuperan al volver. Los eventos de teclado/tamaño de xterm llegan como `CustomEvent` que
 //! burbujean hasta `window`; los bytes del PTY llegan por los canales de `terminal_open`.
 
 use arka_contract::{GetSettings, OpenSystemTerminal, TerminalExitDto, VcWorktrees, WorktreeDto};
@@ -149,10 +149,10 @@ pub fn TerminalPanel(
                 24,
                 {
                     let id = output_id.clone();
+                    let repo = repo.clone();
                     move |data| {
-                        let known =
-                            terminals.with_untracked(|list| list.iter().any(|t| t.id == id));
-                        if known {
+                        // Por el store: el canal sobrevive a este panel (y a sus señales).
+                        if store.has_terminal(&repo, &id) {
                             terminal::write_output(&id, &data);
                         }
                     }
@@ -171,10 +171,8 @@ pub fn TerminalPanel(
             match result {
                 Ok(opened) => {
                     // La pestaña pudo cerrarse mientras se abría el PTY: no dejes la sesión viva.
-                    let still_open = terminals
-                        .try_with_untracked(|list| list.iter().any(|t| t.id == tab_id))
-                        == Some(true);
-                    if !still_open {
+                    // Si solo se cambió de repositorio, la pestaña sigue en el store.
+                    if !store.has_terminal(&repo, &tab_id) {
                         terminal::dispose(&tab_id);
                         spawn(terminal::close(tab_id, Some(opened.id)));
                         return;
@@ -302,22 +300,6 @@ pub fn TerminalPanel(
         }
     });
     on_cleanup(move || data_listener.remove());
-
-    // #331: xterm acusa cada lote pintado; sin acuses el backend deja de leer el PTY.
-    let ack_ev = ev::Custom::new("arka-term-ack");
-    let ack_listener = window_event_listener(ack_ev, move |event: web_sys::Event| {
-        if let Some((id, bytes)) = terminal::ack_event(&event) {
-            let session = terminals.with_untracked(|list| {
-                list.iter()
-                    .find(|t| t.id == id)
-                    .and_then(|t| t.session_id.clone())
-            });
-            if let Some(session) = session {
-                spawn(terminal::ack(session, bytes));
-            }
-        }
-    });
-    on_cleanup(move || ack_listener.remove());
 
     let resize_ev = ev::Custom::new("arka-term-resize");
     let resize_listener = window_event_listener(resize_ev, move |event: web_sys::Event| {
@@ -504,7 +486,7 @@ pub fn TerminalPanel(
                                 terminal::mount(&id_mount, &element);
                             }
                         });
-                        on_cleanup(move || terminal::dispose(&id));
+                        on_cleanup(move || terminal::detach(&id));
                         let shown = move || {
                             visible.with(|list| list.iter().any(|t| t.id == id_for_show))
                         };
