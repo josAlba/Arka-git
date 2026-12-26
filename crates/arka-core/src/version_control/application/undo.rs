@@ -19,7 +19,7 @@ use super::ports::{BranchWriter, RefGateway, RestoreMode, WorkingTreeReader};
 use crate::shared::{AppResult, Clock, Ctx, DocumentStore, DocumentStoreExt, Handler, fail};
 use crate::version_control::domain::{
     BranchName, BranchTip, JournalEntry, JournalOperation, OperationJournal, RefSnapshot,
-    UndoAction, UndoPlan, WorkState, WorkingTreeStatus, plan_undo,
+    ResetKind, UndoAction, UndoPlan, WorkState, WorkingTreeStatus, plan_undo,
 };
 
 /// Entradas del reflog que se piden si la UI no indica otra cifra.
@@ -37,6 +37,10 @@ pub trait Journaled: Message {
     /// F-05 (#407): varias ramas seguidas además de HEAD (borrado en lote).
     fn tracked_branches(&self) -> Vec<String> {
         Vec::new()
+    }
+    /// Tipo de reset, si la operación lo es: decide cómo se deshace.
+    fn reset_kind(&self) -> Option<ResetKind> {
+        None
     }
     /// `false` si la operación quedó a medias (conflictos): no se registra.
     fn completed(_output: &Self::Output) -> bool {
@@ -73,6 +77,9 @@ impl Journaled for Reset {
     }
     fn description(&self) -> String {
         self.target.clone()
+    }
+    fn reset_kind(&self) -> Option<ResetKind> {
+        Some(ResetKind::from_dto(self.kind))
     }
     fn completed(out: &OperationOutcomeDto) -> bool {
         finished(out)
@@ -229,6 +236,7 @@ where
         let description = msg.description();
         let tracked = msg.tracked_branch();
         let tracked_branches = msg.tracked_branches();
+        let reset = msg.reset_kind();
         let mut before = self.refs.snapshot(&repo, tracked.as_deref()).await.ok();
         if let Some(before) = before.as_mut()
             && !tracked_branches.is_empty()
@@ -255,6 +263,7 @@ where
                 tracked_branch: tracked,
                 before,
                 after,
+                reset,
                 undone: false,
             };
             if entry.changed_refs() {
@@ -476,6 +485,9 @@ impl Handler<UndoLastOperation> for UndoLastOperationHandler {
             Some(UndoAction::ResetSoft { to }) => {
                 self.refs.reset_to(repo, &to, RestoreMode::Soft).await?
             }
+            Some(UndoAction::ResetMixed { to }) => {
+                self.refs.reset_to(repo, &to, RestoreMode::Mixed).await?
+            }
             Some(UndoAction::ResetKeep { to }) => {
                 self.refs.reset_to(repo, &to, RestoreMode::Keep).await?
             }
@@ -650,6 +662,7 @@ mod tests {
                 tracked: None,
                 tracked_branches: Vec::new(),
             },
+            reset: None,
             undone: false,
         }
     }
@@ -954,6 +967,7 @@ mod tests {
                     },
                 ],
             },
+            reset: None,
             undone: false,
         };
         let id = recorded(&store, entry);

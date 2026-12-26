@@ -519,6 +519,8 @@ pub struct FakeWorktrees {
     /// Rutas de worktrees cuya carpeta no existe (F-16.7: unidad desconectada).
     pub offline_paths: Vec<String>,
     pub merged_branches: Vec<String>,
+    /// Consultas de ramas mergeadas (cada una es un proceso de git).
+    pub merged_queries: Mutex<usize>,
     pub list_error: Option<DomainError>,
     pub add_error: Option<DomainError>,
     /// Rutas cuyo `remove` falla.
@@ -559,8 +561,9 @@ impl WorktreeReader for FakeWorktrees {
         }
         Ok(self.path_state)
     }
-    async fn is_branch_merged(&self, _repo: &str, branch: &str) -> AppResult<bool> {
-        Ok(self.merged_branches.iter().any(|b| b == branch))
+    async fn merged_branches(&self, _repo: &str) -> AppResult<Vec<String>> {
+        *self.merged_queries.lock().unwrap() += 1;
+        Ok(self.merged_branches.clone())
     }
 }
 
@@ -1224,6 +1227,7 @@ impl super::ports::RefGateway for FakeRefs {
     ) -> AppResult<()> {
         let mode = match mode {
             super::ports::RestoreMode::Soft => "soft",
+            super::ports::RestoreMode::Mixed => "mixed",
             super::ports::RestoreMode::Keep => "keep",
         };
         self.calls

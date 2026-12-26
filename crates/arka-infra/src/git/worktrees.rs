@@ -315,22 +315,19 @@ impl WorktreeReader for GitWorktrees {
         }
     }
 
-    async fn is_branch_merged(&self, repo: &str, branch: &str) -> AppResult<bool> {
-        let branch = GitRevision::parse(
-            branch,
-            "vc.invalid-ref",
-            format!("Referencia no válida: {branch}"),
-        )?;
+    async fn merged_branches(&self, repo: &str) -> AppResult<Vec<String>> {
         let out = self
             .git
-            .exec(repo, &git_args!["branch", "--merged"])
+            .exec(
+                repo,
+                &git_args!["branch", "--format=%(refname)", "--merged"],
+            )
             .await?;
-        Ok(out.lines().any(|line| {
-            line.trim()
-                .trim_start_matches(['*', '+'])
-                .trim()
-                .eq(branch.value())
-        }))
+        Ok(out
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("refs/heads/"))
+            .map(str::to_string)
+            .collect())
     }
 }
 

@@ -94,9 +94,19 @@ fn subcommand(args: &[String]) -> &[String] {
     args.get(i..).unwrap_or_default()
 }
 
+/// Escriben el índice o el árbol de trabajo: en repos grandes tardan, y cortarlas a los pocos
+/// segundos deja el trabajo a medias.
+fn writes_tree(args: &[String]) -> bool {
+    matches!(
+        args.first().map(String::as_str),
+        Some("add" | "apply" | "clean" | "mv" | "reset" | "restore" | "rm" | "sparse-checkout")
+    )
+}
+
 /// Operaciones locales que pueden tardar mucho o esperar a una persona (firma, hooks).
 fn is_long_command(args: &[String]) -> bool {
     runs_hooks(args)
+        || writes_tree(args)
         || matches!(
             args.first().map(String::as_str),
             Some(
@@ -346,6 +356,9 @@ impl GitRunner {
         full.extend(args.iter().cloned());
         let mut env = git_args_env();
         env.extend(self.env.iter().cloned());
+        if cfg!(windows) && is_submodule_deinit(args) {
+            env.push(literal_msys_args(std::env::var("MSYS").ok().as_deref()));
+        }
         env.extend(self.network_credential_env(cwd, args).await);
         env.extend(opts.env.iter().cloned());
         let limit = opts
@@ -490,6 +503,20 @@ fn git_args_env() -> Vec<(String, String)> {
     ]
 }
 
+/// Solo `deinit`, que vacía carpetas y recibe rutas relativas con `/`: sin comodines, MSYS tampoco
+/// interpreta las barras invertidas, y `submodule add C:\repo` guardaría una URL rota.
+fn is_submodule_deinit(args: &[String]) -> bool {
+    matches!(subcommand(args), [first, second, ..] if first == "submodule" && second == "deinit")
+}
+
+/// En Windows `git submodule` es un script y MSYS expande los comodines de sus argumentos antes de
+/// ejecutarlo: `lib[1]` llegaría como `lib1` y se quitaría otro submódulo. Conserva las opciones que
+/// ya tuviera el usuario.
+fn literal_msys_args(current: Option<&str>) -> (String, String) {
+    let options = current.unwrap_or_default().trim();
+    ("MSYS".into(), format!("{options} noglob").trim().into())
+}
+
 /// Convierte una salida de proceso en resultado según los códigos aceptados.
 pub fn check(out: ProcessOutput, ok_codes: &[i32]) -> AppResult<String> {
     match out.interrupted {
@@ -628,6 +655,35 @@ mod tests {
             username: user.into(),
             token: token.into(),
         }
+    }
+
+    #[test]
+    fn f_26_5_solo_la_retirada_de_submodulos_desactiva_los_comodines() {
+        assert!(is_submodule_deinit(&git_args![
+            "--literal-pathspecs",
+            "submodule",
+            "deinit",
+            "-f",
+            "--",
+            "lib[1]"
+        ]));
+        assert!(!is_submodule_deinit(&git_args![
+            "submodule",
+            "add",
+            "C:\\repo",
+            "lib"
+        ]));
+        assert!(!is_submodule_deinit(&git_args!["submodule"]));
+    }
+
+    #[test]
+    fn f_26_5_msys_no_expande_las_rutas_y_conserva_las_opciones_del_usuario() {
+        let value = |current| literal_msys_args(current).1;
+        assert_eq!(value(None), "noglob");
+        assert_eq!(
+            value(Some("winsymlinks:nativestrict")),
+            "winsymlinks:nativestrict noglob"
+        );
     }
 
     #[test]
@@ -799,6 +855,21 @@ mod tests {
             limit(&["-c", "commit.gpgsign=true", "commit", "-m", "x"]),
             GitLimit::Total(t.long)
         );
+        // Escriben índice o árbol: cortarlas pronto en un repo grande deja el trabajo a medias.
+        for writer in [
+            "add",
+            "apply",
+            "checkout",
+            "clean",
+            "mv",
+            "reset",
+            "restore",
+            "rm",
+            "sparse-checkout",
+            "switch",
+        ] {
+            assert_eq!(limit(&[writer]), GitLimit::Total(t.long), "{writer}");
+        }
         assert!(t.network <= Duration::from_secs(120));
     }
 

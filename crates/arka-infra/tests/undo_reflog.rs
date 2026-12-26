@@ -4,17 +4,17 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arka_contract::{
-    Commit, DeleteBranch, ExpireReflog, RecoverState, ReflogActionDto, ResetKindDto, RestoreRef,
-    UndoActionDto, UndoLastOperation, UndoWarningDto, VcLostCommits, VcRecoverPreview, VcRefDiff,
-    VcReflog, VcReflogExpiry, VcResetPreview, VcUndoPreview,
+    Commit, DeleteBranch, ExpireReflog, RecoverState, ReflogActionDto, Reset, ResetKindDto,
+    RestoreRef, UndoActionDto, UndoLastOperation, UndoWarningDto, VcLostCommits, VcRecoverPreview,
+    VcRefDiff, VcReflog, VcReflogExpiry, VcResetPreview, VcUndoPreview,
 };
 use arka_core::shared::{Ctx, FixedClock, Handler, InMemoryDocumentStore};
 use arka_core::version_control::application::ports::RefGateway;
 use arka_core::version_control::application::{
     CommitHandler, DeleteBranchHandler, ExpireReflogHandler, JournaledHandler,
     LostCommitsQueryHandler, RecoverPreviewQueryHandler, RecoverStateHandler, RefDiffQueryHandler,
-    ReflogExpiryQueryHandler, ReflogQueryHandler, ResetPreviewQueryHandler, RestoreRefHandler,
-    UndoLastOperationHandler, UndoPreviewHandler,
+    ReflogExpiryQueryHandler, ReflogQueryHandler, ResetHandler, ResetPreviewQueryHandler,
+    RestoreRefHandler, UndoLastOperationHandler, UndoPreviewHandler,
 };
 use arka_core::version_control::domain::OperationJournal;
 use arka_infra::{
@@ -550,4 +550,68 @@ async fn f_06_279_vista_previa_del_reset_sobre_git_real() {
         vec!["feat: b"]
     );
     assert_eq!(preview.uncommitted, vec!["a.txt"]);
+}
+
+/// Deshacer un reset vuelve al punto de partida sin perder los cambios locales, sea del tipo que sea.
+#[tokio::test]
+async fn f_25_2_deshacer_un_reset_soft_mixed_o_hard_restaura_el_estado() {
+    for (kind, flag) in [
+        (ResetKindDto::Soft, "--soft"),
+        (ResetKindDto::Mixed, "--mixed"),
+        (ResetKindDto::Hard, "--keep"),
+    ] {
+        let sb = Sandbox::new().await;
+        sb.commit_file("a.txt", "uno\ndos\n", "dos").await;
+        let before = sb.head().await;
+        let hard = kind == ResetKindDto::Hard;
+        if !hard {
+            std::fs::write(sb.dir.join("a.txt"), "uno\ndos\nlocal\n").unwrap();
+        }
+        let refs = Arc::new(GitRefs::new(sb.git.clone()));
+        let wt = Arc::new(GitWorkingTree::new(sb.git.clone()));
+        let store = journal();
+        JournaledHandler::new(
+            ResetHandler::new(Arc::new(GitIntegration::new(sb.git.clone())), wt.clone()),
+            refs.clone(),
+            store.clone(),
+            clock(),
+        )
+        .handle(
+            Reset {
+                repo: sb.root(),
+                target: "HEAD~1".into(),
+                kind,
+                expected_head: None,
+            },
+            &Ctx::default(),
+        )
+        .await
+        .expect("reset");
+        assert_ne!(sb.head().await, before);
+
+        let plan = UndoPreviewHandler::new(refs.clone(), wt.clone(), store.clone())
+            .handle(VcUndoPreview { repo: sb.root() }, &Ctx::default())
+            .await
+            .expect("preview");
+        assert!(plan.command.unwrap().contains(flag), "{flag}");
+        UndoLastOperationHandler::new(refs, wt, Arc::new(GitBranches::new(sb.git.clone())), store)
+            .handle(
+                UndoLastOperation {
+                    repo: sb.root(),
+                    entry_id: plan.entry.expect("entrada").id,
+                },
+                &Ctx::default(),
+            )
+            .await
+            .unwrap_or_else(|e| panic!("{flag}: {e}"));
+        assert_eq!(sb.head().await, before, "{flag}");
+        assert_eq!(sb.sh(&["diff", "--cached"]).await, "", "{flag}");
+        let content = std::fs::read_to_string(sb.dir.join("a.txt")).unwrap();
+        let expected = if hard {
+            "uno\ndos\n"
+        } else {
+            "uno\ndos\nlocal\n"
+        };
+        assert_eq!(content, expected, "{flag}");
+    }
 }

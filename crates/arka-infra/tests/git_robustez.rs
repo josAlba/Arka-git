@@ -170,6 +170,49 @@ async fn un_git_colgado_se_corta_con_el_timeout_por_defecto() {
     }
 }
 
+/// Un `git add` real cortado a medias (con `index.lock` tomado) no deja el bloqueo atrás.
+#[cfg(unix)]
+#[tokio::test]
+async fn f_329_cortar_un_git_add_no_deja_index_lock() {
+    let sb = Sandbox::new().await;
+    std::fs::write(sb.dir.join(".gitattributes"), "*.txt filter=lento\n").unwrap();
+    std::fs::write(sb.dir.join("a.txt"), "uno\n").unwrap();
+    sb.sh(&["config", "filter.lento.clean", "sleep 30; cat"])
+        .await;
+    let short = Duration::from_millis(500);
+    let git = sb.git.clone().with_timeouts(GitTimeouts {
+        network: short,
+        local: short,
+        long: short,
+    });
+    let started = Instant::now();
+    let e = git
+        .exec(sb.root(), &arka_infra::git_args!["add", "--", "a.txt"])
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, "git.timeout", "{e:?}");
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(!sb.dir.join(".git/index.lock").exists());
+}
+
+/// Si el proceso ignora SIGTERM se acaba matando igualmente.
+#[cfg(unix)]
+#[tokio::test]
+async fn f_329_un_proceso_que_ignora_sigterm_se_mata_tras_el_margen() {
+    let started = Instant::now();
+    let out = arka_infra::process::run(
+        "sh",
+        &arka_infra::git_args!["-c", "trap '' TERM; while :; do sleep 0.1; done"],
+        arka_infra::process::RunOptions {
+            timeout: Some(Duration::from_millis(200)),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert!(out.interrupted.is_some());
+    assert!(started.elapsed() < Duration::from_secs(8));
+}
+
 #[tokio::test]
 async fn un_estado_de_rebase_corrupto_no_bloquea_abortar() {
     use arka_core::version_control::application::ports::IntegrationGateway;

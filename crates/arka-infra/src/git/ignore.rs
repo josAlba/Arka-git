@@ -118,14 +118,28 @@ impl IgnoreGateway for GitIgnoreFiles {
     async fn is_tracked(&self, repo: &str, path: &str) -> AppResult<bool> {
         let out = self
             .git
-            .exec(repo, &git_args!["ls-files", "-z", "--", path])
+            .exec(
+                repo,
+                &git_args!["--literal-pathspecs", "ls-files", "-z", "--", path],
+            )
             .await?;
         Ok(!out.trim_matches('\0').is_empty())
     }
 
     async fn untrack(&self, repo: &str, path: &str) -> AppResult<()> {
         self.git
-            .exec(repo, &git_args!["rm", "--cached", "-r", "-q", "--", path])
+            .exec(
+                repo,
+                &git_args![
+                    "--literal-pathspecs",
+                    "rm",
+                    "--cached",
+                    "-r",
+                    "-q",
+                    "--",
+                    path
+                ],
+            )
             .await
             .map(drop)
     }
@@ -195,7 +209,7 @@ impl IgnoreGateway for GitIgnoreFiles {
     }
 
     async fn untrack_paths(&self, repo: &str, paths: &[String]) -> AppResult<()> {
-        let mut args = git_args!["rm", "--cached", "-r", "-q", "--"];
+        let mut args = git_args!["--literal-pathspecs", "rm", "--cached", "-r", "-q", "--"];
         args.extend(paths.iter().cloned());
         self.git.exec(repo, &args).await.map(drop)
     }

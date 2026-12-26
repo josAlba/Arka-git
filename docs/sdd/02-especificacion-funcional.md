@@ -1661,7 +1661,8 @@ de rama sin conocer el reflog de memoria, y quiero que Arka me diga exactamente 
   última acción») abre un wizard con la operación, el antes → después, el comando equivalente y los avisos.
 - La decisión es pura (`arka-core`, `plan_undo`):
   - commit / amend → `git reset --soft <antes>` (los cambios vuelven al índice; nada se pierde);
-  - reset / rebase / merge / restaurar HEAD → `git reset --keep <antes>`;
+  - reset soft o mixed → `git reset --soft|--mixed <antes>` (no tocan el árbol de trabajo);
+  - reset hard / rebase / merge / restaurar HEAD → `git reset --keep <antes>`;
   - merge o restauración sobre una rama que no es la actual → `git branch -f <rama> <antes>`;
   - checkout → `git checkout <rama o hash anterior>`;
   - borrado de rama → `git branch <rama> <último hash>`.

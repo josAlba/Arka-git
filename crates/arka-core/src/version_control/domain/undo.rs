@@ -9,6 +9,8 @@ use arka_contract::{
 };
 use serde::{Deserialize, Serialize};
 
+use super::ResetKind;
+
 /// Entradas que se conservan como máximo (entre todos los repositorios).
 pub const JOURNAL_CAPACITY: usize = 200;
 
@@ -85,6 +87,10 @@ pub struct JournalEntry {
     pub tracked_branch: Option<String>,
     pub before: RefSnapshot,
     pub after: RefSnapshot,
+    /// Tipo de reset, que decide cómo se deshace; `None` en otras operaciones y en entradas de
+    /// versiones anteriores.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset: Option<ResetKind>,
     #[serde(default)]
     pub undone: bool,
 }
@@ -180,6 +186,7 @@ pub struct WorkState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UndoAction {
     ResetSoft { to: String },
+    ResetMixed { to: String },
     ResetKeep { to: String },
     Checkout { reference: String },
     RecreateBranch { name: String, at: String },
@@ -195,7 +202,7 @@ impl UndoAction {
     pub fn to_dto(&self) -> UndoActionDto {
         match self {
             Self::ResetSoft { .. } => UndoActionDto::ResetSoft,
-            Self::ResetKeep { .. } => UndoActionDto::ResetKeep,
+            Self::ResetMixed { .. } | Self::ResetKeep { .. } => UndoActionDto::ResetKeep,
             Self::Checkout { .. } => UndoActionDto::Checkout,
             Self::RecreateBranch { .. } => UndoActionDto::RecreateBranch,
             Self::RecreateBranches { .. } => UndoActionDto::RecreateBranches,
@@ -205,9 +212,10 @@ impl UndoAction {
 
     pub fn target(&self) -> Option<&str> {
         match self {
-            Self::ResetSoft { to } | Self::ResetKeep { to } | Self::MoveBranch { to, .. } => {
-                Some(to)
-            }
+            Self::ResetSoft { to }
+            | Self::ResetMixed { to }
+            | Self::ResetKeep { to }
+            | Self::MoveBranch { to, .. } => Some(to),
             Self::Checkout { reference } => Some(reference),
             Self::RecreateBranch { at, .. } => Some(at),
             Self::RecreateBranches { .. } => None,
@@ -225,6 +233,7 @@ impl UndoAction {
     pub fn command(&self) -> String {
         match self {
             Self::ResetSoft { to } => format!("git reset --soft {}", short(to)),
+            Self::ResetMixed { to } => format!("git reset --mixed {}", short(to)),
             Self::ResetKeep { to } => format!("git reset --keep {}", short(to)),
             Self::Checkout { reference } => format!("git checkout {reference}"),
             Self::RecreateBranch { name, at } => format!("git branch {name} {}", short(at)),
@@ -284,7 +293,8 @@ impl UndoPlan {
 }
 
 /// Decide cómo deshacer `entry` a la vista del estado actual (`current` sigue la misma rama
-/// que la entrada). Nunca propone `--hard`: los commits usan `--soft` y el resto `--keep`.
+/// que la entrada). Nunca propone `--hard`: los commits usan `--soft`, los reset soft y mixed su
+/// inverso y el resto `--keep`.
 pub fn plan_undo(entry: Option<&JournalEntry>, current: &RefSnapshot, work: WorkState) -> UndoPlan {
     let Some(entry) = entry else {
         return UndoPlan::blocked(UndoBlockDto::NothingToUndo);
@@ -411,7 +421,19 @@ pub fn plan_undo(entry: Option<&JournalEntry>, current: &RefSnapshot, work: Work
                 if !head_unchanged {
                     return UndoPlan::blocked(UndoBlockDto::HeadMoved);
                 }
-                UndoPlan::act(UndoAction::ResetKeep { to: before }, dirty)
+                // Soft y mixed no tocaron el árbol: su inverso tampoco. `--keep` fallaría tras un
+                // mixed, porque el árbol ya no coincide con el índice.
+                match entry.reset {
+                    Some(ResetKind::Soft) => {
+                        UndoPlan::act(UndoAction::ResetSoft { to: before }, Vec::new())
+                    }
+                    Some(ResetKind::Mixed) => {
+                        UndoPlan::act(UndoAction::ResetMixed { to: before }, Vec::new())
+                    }
+                    Some(ResetKind::Hard) | None => {
+                        UndoPlan::act(UndoAction::ResetKeep { to: before }, dirty)
+                    }
+                }
             }
         },
     }
@@ -440,6 +462,7 @@ mod tests {
             tracked_branch: None,
             before,
             after,
+            reset: None,
             undone: false,
         }
     }
@@ -472,6 +495,50 @@ mod tests {
             })
         );
         assert_eq!(plan.action.unwrap().command(), "git reset --soft aaa1111");
+    }
+
+    #[test]
+    fn f_25_un_reset_se_deshace_segun_su_tipo() {
+        let mut e = entry(
+            JournalOperation::Reset,
+            snap(Some("main"), Some("aaa1111"), None),
+            snap(Some("main"), Some("bbb2222"), None),
+        );
+        let dirty = WorkState {
+            dirty: true,
+            ..CLEAN
+        };
+        for (kind, command, warnings) in [
+            (Some(ResetKind::Soft), "git reset --soft aaa1111", vec![]),
+            (Some(ResetKind::Mixed), "git reset --mixed aaa1111", vec![]),
+            (
+                Some(ResetKind::Hard),
+                "git reset --keep aaa1111",
+                vec![UndoWarningDto::DirtyTree],
+            ),
+            (
+                None,
+                "git reset --keep aaa1111",
+                vec![UndoWarningDto::DirtyTree],
+            ),
+        ] {
+            e.reset = kind;
+            let plan = plan_undo(Some(&e), &e.after, dirty);
+            assert_eq!(plan.action.unwrap().command(), command);
+            assert_eq!(plan.warnings, warnings);
+        }
+    }
+
+    #[test]
+    fn f_25_una_entrada_sin_tipo_de_reset_sigue_leyendose() {
+        let e = entry(
+            JournalOperation::Reset,
+            RefSnapshot::default(),
+            RefSnapshot::default(),
+        );
+        let raw = serde_json::to_string(&e).unwrap();
+        assert!(!raw.contains("reset\":n"), "{raw}");
+        assert_eq!(serde_json::from_str::<JournalEntry>(&raw).unwrap(), e);
     }
 
     #[test]

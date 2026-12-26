@@ -257,7 +257,8 @@ pub struct JournalEntryDto {
 pub enum UndoActionDto {
     /// `git reset --soft <antes>`: deshace un commit/amend conservando los cambios preparados.
     ResetSoft,
-    /// `git reset --keep <antes>`: conserva los cambios locales y aborta si chocarían.
+    /// `git reset --keep <antes>`: conserva los cambios locales y aborta si chocarían. Tras un reset
+    /// mixed es `--mixed`, que también los conserva; `UndoPlanDto::command` lleva el exacto.
     ResetKeep,
     /// `git checkout <ref anterior>`.
     Checkout,

@@ -351,7 +351,12 @@ pub fn build_selection_patch(
     };
 
     let mut patch = String::new();
-    for line in &diff.header {
+    // Solo se aplican las líneas elegidas: el cambio de permisos no forma parte de la selección.
+    let header = diff
+        .header
+        .iter()
+        .filter(|l| !l.starts_with("old mode ") && !l.starts_with("new mode "));
+    for line in header {
         patch.push_str(line);
         patch.push('\n');
     }
@@ -761,5 +766,25 @@ mod tests {
         assert_eq!(diff_fingerprint("abc"), diff_fingerprint("abc"));
         assert_ne!(diff_fingerprint("abc"), diff_fingerprint("abd"));
         assert_eq!(diff_fingerprint("").len(), 16);
+    }
+
+    #[test]
+    fn f_04_2_la_seleccion_de_lineas_no_arrastra_el_cambio_de_modo() {
+        let diff = lines(
+            "diff --git a/f b/f\nold mode 100644\nnew mode 100755\nindex 111..222\n\
+             --- a/f\n+++ b/f\n@@ -1 +1 @@\n-a\n+b\n",
+        );
+        for direction in [PatchDirection::Forward, PatchDirection::Reverse] {
+            let patch = build_selection_patch(
+                &diff,
+                &[HunkSelection {
+                    hunk: 0,
+                    lines: vec![],
+                }],
+                direction,
+            )
+            .unwrap();
+            assert!(!patch.contains("mode"), "{patch}");
+        }
     }
 }

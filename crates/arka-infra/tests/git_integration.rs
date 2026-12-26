@@ -2294,3 +2294,60 @@ async fn i400_sin_force_no_se_aparta_un_worktree_con_cambios() {
     assert!(Path::new(&path).join("nuevo.txt").exists());
     assert!(trash_beside(&path).is_empty());
 }
+
+/// En una rama huérfana HEAD no existe todavía: se ve el historial de las demás ramas.
+#[tokio::test]
+async fn f_02_1_en_una_rama_huerfana_se_ve_el_resto_del_historial() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    let reader = GitHistoryReader::new(sb.git.clone());
+    let filter = HistoryFilterDto::default();
+    assert!(reader.log(dir, &filter, 10).await.unwrap().is_empty());
+
+    write(dir, "a.txt", "1\n");
+    sb.sh(dir, &["add", "a.txt"]).await;
+    sb.sh(dir, &["commit", "-q", "-m", "uno"]).await;
+    sb.sh(dir, &["checkout", "-q", "--orphan", "nueva"]).await;
+    let log = reader.log(dir, &filter, 10).await.unwrap();
+    assert_eq!(log.len(), 1);
+}
+
+/// Un archivo renombrado se enseña como renombrado, no como nuevo entero.
+#[tokio::test]
+async fn f_02_4_el_diff_de_un_archivo_renombrado_parte_del_original() {
+    let sb = Sandbox::new();
+    let dir = sb.root();
+    sb.init(dir).await;
+    let body: String = (1..=20).map(|n| format!("linea {n}\n")).collect();
+    write(dir, "viejo.txt", &body);
+    sb.sh(dir, &["add", "-A"]).await;
+    sb.sh(dir, &["commit", "-q", "-m", "uno"]).await;
+    sb.sh(dir, &["mv", "viejo.txt", "nuevo.txt"]).await;
+    write(dir, "nuevo.txt", &format!("{body}final\n"));
+    write(dir, "otro.txt", "otro\n");
+    sb.sh(dir, &["add", "-A"]).await;
+    sb.sh(dir, &["commit", "-q", "-m", "dos"]).await;
+
+    let reader = GitHistoryReader::new(sb.git.clone());
+    let shown = reader
+        .commit_file_diff(dir, "HEAD", "nuevo.txt")
+        .await
+        .unwrap();
+    let against = reader
+        .commit_file_diff_at(dir, "HEAD", "nuevo.txt", Some("HEAD~1"))
+        .await
+        .unwrap();
+    for diff in [shown, against] {
+        assert!(diff.contains("rename from viejo.txt"), "{diff}");
+        assert!(diff.contains("+final"), "{diff}");
+        assert!(!diff.contains("+linea 1\n"), "{diff}");
+        assert!(!diff.contains("otro"), "{diff}");
+    }
+    // Uno realmente nuevo sigue siéndolo.
+    let new = reader
+        .commit_file_diff(dir, "HEAD", "otro.txt")
+        .await
+        .unwrap();
+    assert!(new.contains("new file mode"), "{new}");
+}

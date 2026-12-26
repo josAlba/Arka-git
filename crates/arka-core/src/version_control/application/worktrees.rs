@@ -10,6 +10,7 @@ use arka_contract::{
     WorktreeDeletePreviewDto, WorktreeDto, WorktreeLocationDto,
 };
 use async_trait::async_trait;
+use futures::StreamExt;
 
 use super::ports::{BranchWriter, WorkingTreeReader, WorktreeReader, WorktreeWriter};
 use crate::settings::application::SettingsStore;
@@ -73,6 +74,9 @@ async fn resolve_base(
     Ok((global, repo_base, effective))
 }
 
+/// `git status` simultáneos como máximo al listar worktrees.
+const STATUS_CONCURRENCY: usize = 8;
+
 /// F-16.1: worktrees del repositorio con el indicador de cambios sin commit.
 /// F-16.6: incluye el color estable; si falta, lo resuelve sin persistir (CQRS).
 pub struct WorktreesQueryHandler {
@@ -93,6 +97,24 @@ impl WorktreesQueryHandler {
             colors,
         }
     }
+
+    /// Cambios sin commit y si la carpeta está desconectada.
+    async fn dirty_state(&self, path: &str) -> (DirtyState, bool) {
+        let state = |count, unknown| DirtyState { count, unknown };
+        // F-16.7: si la carpeta no existe (unidad desmontada) el worktree está desconectado.
+        // No se borra y no se consulta su estado: sin carpeta no hay ●.
+        if matches!(
+            self.worktrees.path_state(path).await,
+            Ok(WorktreePathState::Missing)
+        ) {
+            return (state(0, false), true);
+        }
+        match self.tree.status(path).await {
+            Ok(s) => (state(s.files.len() as u32, false), false),
+            // F-16.3/F-16.8: sin estado no se puede afirmar que esté limpio.
+            Err(_) => (state(0, true), false),
+        }
+    }
 }
 
 #[async_trait]
@@ -102,41 +124,19 @@ impl Handler<VcWorktrees> for WorktreesQueryHandler {
         let colors = self.colors.load().await?;
         let paths: Vec<String> = items.iter().map(|w| w.path.clone()).collect();
         let resolved = colors.resolve(&paths);
-        let mut out = Vec::with_capacity(items.len());
-        for (w, resolved) in items.iter().zip(resolved) {
-            // F-16.7: si la carpeta no existe (unidad desmontada) el worktree está desconectado.
-            // No se borra y no se consulta su estado: sin carpeta no hay ●.
-            let is_offline = matches!(
-                self.worktrees.path_state(&w.path).await,
-                Ok(WorktreePathState::Missing)
-            );
-            let dirty = if is_offline {
-                DirtyState {
-                    count: 0,
-                    unknown: false,
-                }
-            } else {
-                match self.tree.status(&w.path).await {
-                    Ok(s) => DirtyState {
-                        count: s.files.len() as u32,
-                        unknown: false,
-                    },
-                    // F-16.3/F-16.8: sin estado no se puede afirmar que esté limpio.
-                    Err(_) => DirtyState {
-                        count: 0,
-                        unknown: true,
-                    },
-                }
-            };
-            out.push(dto(
-                w,
-                dirty,
-                is_offline,
-                resolved.color,
-                resolved.persisted,
-            ));
-        }
-        Ok(out)
+        // Un `git status` por worktree: en paralelo (acotado) y en el orden original.
+        let pending: Vec<_> = items
+            .iter()
+            .zip(resolved)
+            .map(|(w, resolved)| async move {
+                let (dirty, is_offline) = self.dirty_state(&w.path).await;
+                dto(w, dirty, is_offline, resolved.color, resolved.persisted)
+            })
+            .collect();
+        Ok(futures::stream::iter(pending)
+            .buffered(STATUS_CONCURRENCY)
+            .collect()
+            .await)
     }
 }
 
@@ -917,6 +917,66 @@ mod tests {
         assert_eq!(list[0].dirty_count, 0);
         assert!(list[0].status_unknown);
         assert!(!list[0].is_offline);
+    }
+
+    #[test]
+    fn f_16_1_los_estados_se_consultan_en_paralelo_y_en_orden() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        #[derive(Default)]
+        struct SlowTree {
+            running: AtomicUsize,
+            peak: AtomicUsize,
+        }
+        #[async_trait]
+        impl WorkingTreeReader for SlowTree {
+            async fn status(&self, repo: &str) -> AppResult<super::super::ports::RepoStatus> {
+                let running = self.running.fetch_add(1, Ordering::SeqCst) + 1;
+                self.peak.fetch_max(running, Ordering::SeqCst);
+                // Cede el turno una vez, como haría un proceso de git.
+                let mut yielded = false;
+                futures::future::poll_fn(|cx| {
+                    if yielded {
+                        return std::task::Poll::Ready(());
+                    }
+                    yielded = true;
+                    cx.waker().wake_by_ref();
+                    std::task::Poll::Pending
+                })
+                .await;
+                self.running.fetch_sub(1, Ordering::SeqCst);
+                Ok(super::super::ports::RepoStatus {
+                    files: vec![file("a"); repo.len() - "/w".len()],
+                    ..Default::default()
+                })
+            }
+            async fn diff(&self, _: &str, _: &str, _: bool) -> AppResult<String> {
+                Ok(String::new())
+            }
+            async fn staged_diff(&self, _: &str) -> AppResult<String> {
+                Ok(String::new())
+            }
+            async fn unstaged_diff(&self, _: &str) -> AppResult<String> {
+                Ok(String::new())
+            }
+        }
+        let items: Vec<_> = (0..20)
+            .map(|n| wt(&format!("/w{}", "x".repeat(n)), None, false))
+            .collect();
+        let tree = Arc::new(SlowTree::default());
+        let list = run(
+            &WorktreesQueryHandler::new(
+                Arc::new(FakeWorktrees::new(items)),
+                tree.clone(),
+                colors_store(),
+            ),
+            VcWorktrees { repo: "/w".into() },
+        )
+        .unwrap();
+        let counts: Vec<u32> = list.iter().map(|w| w.dirty_count).collect();
+        assert_eq!(counts, (0..20).collect::<Vec<u32>>());
+        let peak = tree.peak.load(Ordering::SeqCst);
+        assert!((2..=8).contains(&peak), "{peak}");
     }
 
     #[test]
