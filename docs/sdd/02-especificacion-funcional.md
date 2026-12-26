@@ -537,7 +537,9 @@ Escenario: Ver qué se pierde antes de un reset --hard
   diff sobre el resultado y el usuario la **acepta, edita o descarta** — nunca se aplica sola.
 - **F-07.4** "Resolver todo con IA": recorre todos los archivos en conflicto, deja cada propuesta pendiente de revisión
   y muestra un resumen con nivel de confianza; nada se marca como resuelto sin confirmación por archivo.
-- **F-07.5** Marcar resuelto (`git add`) solo cuando no quedan marcadores `<<<<<<<`/`>>>>>>>`.
+- **F-07.5** Marcar resuelto (`git add`) solo cuando no quedan marcadores `<<<<<<<`/`>>>>>>>`. Un título subrayado
+  con `=======` (Markdown, reStructuredText) no cuenta como marcador si no hay ningún otro. Si dentro de un bloque hay
+  más de un separador posible, no se ofrece «Aceptar nuestro/suyo» para él: se edita a mano, para no perder texto.
 - **F-07.6** **Conflict Wizard** (#368): recorrido guiado que se abre desde el banner («Resolver conflictos…») y
   solo cuando, en la misma ruta, se pasa de 0 archivos en conflicto a alguno (al fallar un merge, rebase,
   cherry-pick, pull o stash pop); abrir un repositorio que ya estaba en conflicto o cambiar de worktree no lo abre.
