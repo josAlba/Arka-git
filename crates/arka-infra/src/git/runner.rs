@@ -356,7 +356,7 @@ impl GitRunner {
         full.extend(args.iter().cloned());
         let mut env = git_args_env();
         env.extend(self.env.iter().cloned());
-        if cfg!(windows) && subcommand(args).first().is_some_and(|c| c == "submodule") {
+        if cfg!(windows) && is_submodule_deinit(args) {
             env.push(literal_msys_args(std::env::var("MSYS").ok().as_deref()));
         }
         env.extend(self.network_credential_env(cwd, args).await);
@@ -501,6 +501,12 @@ fn git_args_env() -> Vec<(String, String)> {
         ("LC_ALL".into(), "C".into()),
         ("GIT_OPTIONAL_LOCKS".into(), "0".into()),
     ]
+}
+
+/// Solo `deinit`, que vacía carpetas y recibe rutas relativas con `/`: sin comodines, MSYS tampoco
+/// interpreta las barras invertidas, y `submodule add C:\repo` guardaría una URL rota.
+fn is_submodule_deinit(args: &[String]) -> bool {
+    matches!(subcommand(args), [first, second, ..] if first == "submodule" && second == "deinit")
 }
 
 /// En Windows `git submodule` es un script y MSYS expande los comodines de sus argumentos antes de
@@ -649,6 +655,25 @@ mod tests {
             username: user.into(),
             token: token.into(),
         }
+    }
+
+    #[test]
+    fn f_26_5_solo_la_retirada_de_submodulos_desactiva_los_comodines() {
+        assert!(is_submodule_deinit(&git_args![
+            "--literal-pathspecs",
+            "submodule",
+            "deinit",
+            "-f",
+            "--",
+            "lib[1]"
+        ]));
+        assert!(!is_submodule_deinit(&git_args![
+            "submodule",
+            "add",
+            "C:\\repo",
+            "lib"
+        ]));
+        assert!(!is_submodule_deinit(&git_args!["submodule"]));
     }
 
     #[test]
