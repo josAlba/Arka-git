@@ -1224,6 +1224,7 @@ impl super::ports::RefGateway for FakeRefs {
     ) -> AppResult<()> {
         let mode = match mode {
             super::ports::RestoreMode::Soft => "soft",
+            super::ports::RestoreMode::Mixed => "mixed",
             super::ports::RestoreMode::Keep => "keep",
         };
         self.calls

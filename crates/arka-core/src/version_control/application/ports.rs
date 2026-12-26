@@ -901,6 +901,8 @@ pub trait RepositoryMaintenanceWriter: Send + Sync {
 pub enum RestoreMode {
     /// `git reset --soft`: conserva índice y árbol de trabajo.
     Soft,
+    /// `git reset --mixed`: conserva el árbol de trabajo y vacía el índice.
+    Mixed,
     /// `git reset --keep`: conserva los cambios locales y aborta si chocarían.
     Keep,
 }
