@@ -48,6 +48,18 @@ test.describe('F-54 E2E · Paleta de comandos', () => {
     await expect(fetchAll).toBeFocused();
   });
 
+  test('Esc cierra la paleta aunque el foco aún no haya llegado a ella', async ({ page }) => {
+    await gotoProjects(page);
+    await page.keyboard.press('Control+K');
+    const palette = page.getByRole('dialog', { name: 'Paleta de comandos' });
+    await expect(palette.getByRole('combobox')).toBeFocused();
+    // Deja el foco fuera, como en el instante entre abrirla y enfocar la búsqueda.
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+
+    await page.keyboard.press('Escape');
+    await expect(palette).toBeHidden();
+  });
+
   test('la paleta muestra el estado vacío y no escapa el tabulador', async ({
     page,
   }) => {

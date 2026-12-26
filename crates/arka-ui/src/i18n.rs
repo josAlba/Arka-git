@@ -10158,8 +10158,13 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "updates.installed_restart",
-        "Arka Git {version} está instalada. Reinicia para usarla.",
-        "Arka Git {version} is installed. Restart to use it."
+        "Arka Git {version} está lista. Reinicia para usarla.",
+        "Arka Git {version} is ready. Restart to use it."
+    ),
+    entry!(
+        "updates.restart_failed",
+        "No se puede reiniciar todavía",
+        "Can't restart yet"
     ),
     entry!("updates.restarting", "Reiniciando…", "Restarting…"),
     entry!(
@@ -10229,8 +10234,8 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "updates.ready_body",
-        "Arka Git {version} se ha instalado. Reinicia para empezar a usarla.",
-        "Arka Git {version} has been installed. Restart to start using it."
+        "Arka Git {version} está lista. Reinicia para empezar a usarla.",
+        "Arka Git {version} is ready. Restart to start using it."
     ),
     entry!("updates.restart", "Reiniciar", "Restart"),
     entry!(

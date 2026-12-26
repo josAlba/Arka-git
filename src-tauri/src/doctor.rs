@@ -76,12 +76,68 @@ fn home() -> String {
         .unwrap_or_default()
 }
 
-fn usage() {
-    eprintln!("arka doctor [--repo <ruta>] [--json]");
-    eprintln!("  --repo  repositorio a diagnosticar (por defecto, el directorio actual)");
-    eprintln!("  --json  salida legible por máquina");
-    eprintln!("Código de salida: 0 sano, 1 avisos, 2 errores.");
+const USAGE: &str = "\
+arka doctor [--repo <ruta>] [--json]
+  --repo  repositorio a diagnosticar (por defecto, el directorio actual)
+  --json  salida legible por máquina
+Código de salida: 0 sano, 1 avisos, 2 errores.";
+
+/// Resultado del doctor, antes de decidir cómo mostrarlo.
+#[derive(Debug, PartialEq, Eq)]
+struct Output {
+    text: String,
+    /// Va a la salida de error.
+    error: bool,
+    code: i32,
 }
+
+impl Output {
+    fn show(&self, json: bool) {
+        if needs_dialog(stdout_available(), json) {
+            show_dialog(self);
+        } else if self.error {
+            eprintln!("{}", self.text);
+        } else {
+            println!("{}", self.text);
+        }
+    }
+}
+
+/// En Windows la app no tiene consola: lanzada desde una terminal sin redirigir, lo impreso se
+/// pierde y se muestra en un cuadro de diálogo. Con `--json` nunca: lo espera un programa.
+fn needs_dialog(stdout_available: bool, json: bool) -> bool {
+    !stdout_available && !json
+}
+
+#[cfg(windows)]
+fn stdout_available() -> bool {
+    use std::os::windows::io::AsRawHandle;
+    // Sin consola ni redirección, `GetStdHandle` devuelve 0 (o INVALID_HANDLE_VALUE).
+    let handle = std::io::stdout().as_raw_handle() as isize;
+    handle != 0 && handle != -1
+}
+
+#[cfg(not(windows))]
+fn stdout_available() -> bool {
+    true
+}
+
+#[cfg(windows)]
+fn show_dialog(output: &Output) {
+    let level = if output.code == 0 {
+        rfd::MessageLevel::Info
+    } else {
+        rfd::MessageLevel::Warning
+    };
+    rfd::MessageDialog::new()
+        .set_level(level)
+        .set_title("Arka doctor")
+        .set_description(output.text.as_str())
+        .show();
+}
+
+#[cfg(not(windows))]
+fn show_dialog(_output: &Output) {}
 
 /// Argumentos de `arka doctor` ya validados.
 #[derive(Debug, PartialEq, Eq)]
@@ -118,16 +174,27 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
 
 /// Ejecuta el doctor y devuelve el código de salida sugerido.
 pub fn run(args: &[String]) -> i32 {
+    let output = execute(args);
+    output.show(args.iter().any(|a| a == "--json"));
+    output.code
+}
+
+fn execute(args: &[String]) -> Output {
     let (repo, json) = match parse_args(args) {
         Ok(Command::Help) => {
-            usage();
-            return 0;
+            return Output {
+                text: USAGE.into(),
+                error: true,
+                code: 0,
+            };
         }
         Ok(Command::Diagnose { repo, json }) => (repo, json),
         Err(message) => {
-            eprintln!("{message}");
-            usage();
-            return 2;
+            return Output {
+                text: format!("{message}\n{USAGE}"),
+                error: true,
+                code: 2,
+            };
         }
     };
     let repo =
@@ -141,21 +208,21 @@ pub fn run(args: &[String]) -> i32 {
         ))
     };
     match result {
-        Ok(report) => {
-            print_report(&report, json);
-            report.exit_code
-        }
-        Err(e) => {
-            if json {
-                println!(
-                    "{}",
-                    serde_json::json!({"error": e.code, "message": e.message})
-                );
-            } else {
-                eprintln!("Error: {}", e.message);
-            }
-            2
-        }
+        Ok(report) => Output {
+            text: report_text(&report, json),
+            error: false,
+            code: report.exit_code,
+        },
+        Err(e) if json => Output {
+            text: serde_json::json!({"error": e.code, "message": e.message}).to_string(),
+            error: false,
+            code: 2,
+        },
+        Err(e) => Output {
+            text: format!("Error: {}", e.message),
+            error: true,
+            code: 2,
+        },
     }
 }
 
@@ -189,37 +256,34 @@ fn severity_label(s: DoctorSeverityDto) -> &'static str {
     }
 }
 
-fn print_report(report: &MemoryDoctorDto, json: bool) {
+fn report_text(report: &MemoryDoctorDto, json: bool) -> String {
     if json {
-        if let Ok(text) = serde_json::to_string_pretty(report) {
-            println!("{text}");
-        }
-        return;
+        return serde_json::to_string_pretty(report).unwrap_or_default();
     }
-    if let Some(repo) = &report.repo {
-        println!("Arka doctor · {repo}");
-    } else {
-        println!("Arka doctor");
-    }
+    let mut lines = vec![match &report.repo {
+        Some(repo) => format!("Arka doctor · {repo}"),
+        None => "Arka doctor".to_string(),
+    }];
     for check in &report.checks {
-        println!(
+        lines.push(format!(
             "  [{:5}] {:<24} {}",
             severity_label(check.severity),
             check.title,
             check.detail
-        );
+        ));
         if let Some(hint) = &check.hint {
-            println!("          → {hint}");
+            lines.push(format!("          → {hint}"));
         }
     }
-    println!(
+    lines.push(format!(
         "Resultado: {}",
         match report.worst {
             Some(DoctorSeverityDto::Error) => "error",
             Some(DoctorSeverityDto::Warning) => "avisos",
             _ => "sano",
         }
-    );
+    ));
+    lines.join("\n")
 }
 
 #[cfg(test)]
@@ -228,6 +292,42 @@ mod tests {
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|a| a.to_string()).collect()
+    }
+
+    #[test]
+    fn f_21_26_sin_salida_visible_el_informe_va_a_un_dialogo_salvo_en_json() {
+        assert!(needs_dialog(false, false));
+        assert!(!needs_dialog(false, true), "lo espera un programa");
+        assert!(!needs_dialog(true, false));
+    }
+
+    #[test]
+    fn f_21_26_ayuda_errores_e_informe_conservan_su_codigo() {
+        let help = execute(&args(&["-h"]));
+        assert_eq!((help.code, help.text.as_str()), (0, USAGE));
+
+        let unknown = execute(&args(&["--force"]));
+        assert_eq!(unknown.code, 2);
+        assert!(unknown.error && unknown.text.starts_with("Argumento desconocido: --force"));
+
+        let missing = execute(&args(&["--json", "/arka/no/existe"]));
+        assert_eq!(missing.code, 2);
+        assert!(!missing.error, "el JSON va siempre a la salida estándar");
+        let json: serde_json::Value = serde_json::from_str(&missing.text).unwrap();
+        assert_eq!(json["error"], "doctor.repo");
+    }
+
+    #[test]
+    fn f_21_26_el_informe_de_texto_lista_las_comprobaciones_y_el_resultado() {
+        let data = tempfile::tempdir().unwrap();
+        let repo = tempfile::tempdir().unwrap();
+        let report = diagnose(&data.path().join("datos"), repo.path()).unwrap();
+
+        let text = report_text(&report, false);
+
+        assert!(text.starts_with("Arka doctor"));
+        assert!(report.checks.iter().all(|c| text.contains(&c.title)));
+        assert!(text.lines().last().unwrap().starts_with("Resultado: "));
     }
 
     #[test]
