@@ -24,8 +24,8 @@ use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::review::{
-    ReviewFilter, apply_mark, branch_target, comments_at, filter_files, fix_class, line_anchor,
-    progress_percent, suggestion_body, target_label,
+    AiReviewNote, ReviewFilter, ai_review_notes, apply_mark, branch_target, comments_at,
+    filter_files, fix_class, line_anchor, progress_percent, suggestion_body, target_label,
 };
 use crate::store::Store;
 use crate::syntax::{
@@ -314,7 +314,7 @@ pub fn ReviewView(
     let published_error = RwSignal::new(None::<String>);
     let suggestions = RwSignal::new(Vec::<ReviewSuggestionDto>::new());
     let ai_busy = RwSignal::new(false);
-    let ai_note = RwSignal::new(None::<String>);
+    let ai_notes = RwSignal::new(Vec::<AiReviewNote>::new());
     let filter = RwSignal::new(ReviewFilter::All);
     let selected = RwSignal::new(None::<String>);
     let composer = RwSignal::new(None::<Composer>);
@@ -392,7 +392,7 @@ pub fn ReviewView(
         base_input.set(tgt.base.clone());
         head_input.set(tgt.head.clone());
         suggestions.set(Vec::new());
-        ai_note.set(None);
+        ai_notes.set(Vec::new());
         composer.set(None);
         selected.set(None);
         target.set(Some(tgt));
@@ -580,7 +580,7 @@ pub fn ReviewView(
             return;
         };
         ai_busy.set(true);
-        ai_note.set(None);
+        ai_notes.set(Vec::new());
         spawn(async move {
             let r = call(ReviewWithAi {
                 repo: path.get_value(),
@@ -590,12 +590,9 @@ pub fn ReviewView(
             .await;
             ai_busy.try_set(false);
             match r {
-                Ok(list) if list.is_empty() => {
-                    suggestions.try_set(Vec::new());
-                    ai_note.try_set(Some(t("review.ai_nothing")));
-                }
-                Ok(list) => {
-                    suggestions.try_set(list);
+                Ok(report) => {
+                    ai_notes.try_set(ai_review_notes(&report));
+                    suggestions.try_set(report.suggestions);
                 }
                 Err(e) => store.report(&e, &t("review.ai_failed")),
             }
@@ -888,10 +885,7 @@ pub fn ReviewView(
     let suggestion_list = move || {
         let list = suggestions.get();
         if list.is_empty() {
-            return ai_note
-                .get()
-                .map(|n| view! { <p class="muted review-ai-note">{n}</p> })
-                .into_any();
+            return ().into_any();
         }
         view! {
             <ul class="review-suggestions">
@@ -1133,6 +1127,19 @@ pub fn ReviewView(
                                 <span class="sec-count">{move || suggestions.with(Vec::len)}</span>
                             </h3>
                             <p class="muted review-ai-hint">{move || t("review.ai_hint")}</p>
+                            {move || ai_notes
+                                .get()
+                                .into_iter()
+                                .map(|note| {
+                                    let text = match note {
+                                        AiReviewNote::Omitted(files) => tf("improve.omitted", &[("files", files)]),
+                                        AiReviewNote::Truncated(files) => tf("improve.truncated", &[("files", files)]),
+                                        AiReviewNote::Incomplete => t("review.ai_incomplete"),
+                                        AiReviewNote::Nothing => t("review.ai_nothing"),
+                                    };
+                                    view! { <p class="muted review-ai-note">{text}</p> }
+                                })
+                                .collect_view()}
                             {suggestion_list}
                         </section>
                         <Show when=move || is_pr.get()>

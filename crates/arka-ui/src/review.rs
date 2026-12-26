@@ -1,8 +1,8 @@
 //! F-33: lógica pura de la vista «Revisión» (filtros, progreso, anclas de comentarios). Sin DOM.
 
 use arka_contract::{
-    FixStatusDto, PullRequestDto, ReviewCommentDto, ReviewFileDto, ReviewFileStateDto,
-    ReviewSideDto, ReviewSuggestionDto, ReviewTargetDto,
+    AiReviewReportDto, FixStatusDto, PullRequestDto, ReviewCommentDto, ReviewFileDto,
+    ReviewFileStateDto, ReviewSideDto, ReviewSuggestionDto, ReviewTargetDto,
 };
 
 use crate::diff::{DiffKind, DiffLine};
@@ -109,6 +109,32 @@ pub fn suggestion_body(s: &ReviewSuggestionDto, suggestion_label: &str) -> Strin
         Some(fix) => format!("{}\n\n{suggestion_label}: {fix}", s.message.trim()),
         None => s.message.trim().to_string(),
     }
+}
+
+/// Aviso que acompaña a las sugerencias de la IA (con los archivos afectados).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AiReviewNote {
+    Omitted(String),
+    Truncated(String),
+    Incomplete,
+    Nothing,
+}
+
+/// Avisos de una revisión con IA. «Nada que comentar» solo se dice si el modelo respondió entero.
+pub fn ai_review_notes(r: &AiReviewReportDto) -> Vec<AiReviewNote> {
+    let mut out = Vec::new();
+    if !r.omitted.is_empty() {
+        out.push(AiReviewNote::Omitted(r.omitted.join(", ")));
+    }
+    if !r.truncated.is_empty() {
+        out.push(AiReviewNote::Truncated(r.truncated.join(", ")));
+    }
+    if r.incomplete {
+        out.push(AiReviewNote::Incomplete);
+    } else if r.suggestions.is_empty() {
+        out.push(AiReviewNote::Nothing);
+    }
+    out
 }
 
 /// Texto corto de una ref o un hash para la cabecera.
@@ -316,6 +342,24 @@ mod tests {
         let at = comments_at(&list, "a.rs", (ReviewSideDto::Right, 4));
         assert_eq!(at.len(), 1);
         assert_eq!(at[0].side, ReviewSideDto::Right);
+    }
+
+    #[test]
+    fn f_33_6_avisa_de_lo_que_la_ia_no_vio_o_no_termino() {
+        let mut r = AiReviewReportDto::default();
+        assert_eq!(ai_review_notes(&r), [AiReviewNote::Nothing]);
+        r.incomplete = true;
+        assert_eq!(ai_review_notes(&r), [AiReviewNote::Incomplete]);
+        r.omitted = vec![".env".into(), "Cargo.lock".into()];
+        r.truncated = vec!["src/a.rs".into()];
+        assert_eq!(
+            ai_review_notes(&r),
+            [
+                AiReviewNote::Omitted(".env, Cargo.lock".into()),
+                AiReviewNote::Truncated("src/a.rs".into()),
+                AiReviewNote::Incomplete,
+            ]
+        );
     }
 
     #[test]

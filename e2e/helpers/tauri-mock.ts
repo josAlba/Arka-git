@@ -920,7 +920,12 @@ export async function installTauriMock(
           case 'review.prComments':
             return data.reviewComments;
           case 'review.ai':
-            return data.reviewSuggestions;
+            return {
+              suggestions: data.reviewSuggestions,
+              omitted: ['.env'],
+              truncated: [],
+              incomplete: false,
+            };
           case 'vc.rules.file': {
             const file = String(payload.file);
             const files = data.rulesFiles as Record<string, string>;

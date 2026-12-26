@@ -12,11 +12,11 @@ pub const PULL_REQUEST_DIFF_MAX_CHARS: usize = 24_000;
 pub const PULL_REQUEST_COMMITS_MAX_CHARS: usize = 8_000;
 /// Presupuesto de cada adjunto del chat.
 pub const ATTACHMENT_MAX_CHARS: usize = 20_000;
-/// Mínimo por archivo aunque haya muchos.
-const MIN_FILE_BUDGET: usize = 400;
-const DIFF_HEADER: &str = "diff --git ";
+/// Con menos presupuesto que este un archivo no aporta nada: se omite y se indica.
+const MIN_FILE_BUDGET: usize = 64;
 
 pub use crate::shared::ai::{Prompt, PromptMessage, PromptMessages, estimate_tokens};
+use crate::shared::ai::{SecretsPolicy, clip_lines, split_diff};
 
 /// Prefijo de la etiqueta del adjunto automático con la memoria indexada del repositorio (#130/#221).
 pub const MEMORY_ATTACHMENT_LABEL: &str = "Memoria del repositorio";
@@ -41,106 +41,14 @@ pub struct CondensedDiff {
     pub omitted_files: Vec<String>,
 }
 
-struct DiffFile<'a> {
-    path: String,
-    text: &'a str,
-}
-
-/// Ruta de la cabecera `diff --git a/<x> b/<y>` (la de `b/`).
-fn header_path(text: &str) -> Option<String> {
-    text.split('\n').find_map(|line| {
-        let rest = line.strip_prefix("diff --git a/")?;
-        // `(.+?) b\/(.+)`: primer " b/" con al menos un carácter delante y otro detrás.
-        rest.match_indices(" b/")
-            .find(|(i, _)| *i >= 1 && rest.len() > i + 3)
-            .map(|(i, _)| rest[i + 3..].to_string())
-    })
-}
-
-/// Trocea el diff por archivo (cada trozo empieza en una línea `diff --git`).
-fn split_diff(diff: &str) -> Vec<DiffFile<'_>> {
-    let mut starts: Vec<usize> = diff
-        .match_indices(DIFF_HEADER)
-        .map(|(i, _)| i)
-        .filter(|&i| i == 0 || diff.as_bytes()[i - 1] == b'\n')
-        .collect();
-    if starts.first() != Some(&0) {
-        starts.insert(0, 0);
-    }
-    starts.push(diff.len());
-    starts
-        .windows(2)
-        .map(|w| &diff[w[0]..w[1]])
-        .filter(|t| !t.trim().is_empty())
-        .map(|text| DiffFile {
-            path: header_path(text).unwrap_or_else(|| "unknown".into()),
-            text,
-        })
-        .collect()
-}
-
-/// Posiciones donde empieza un segmento de ruta (inicio o tras `/`).
-fn segment_starts(path: &str) -> impl Iterator<Item = &str> {
-    std::iter::once(path).chain(path.match_indices('/').map(move |(i, _)| &path[i + 1..]))
-}
-
-fn is_sensitive(path: &str) -> bool {
-    let env_file = segment_starts(path).any(|s| {
-        s.strip_prefix(".env")
-            .is_some_and(|r| r.is_empty() || r.starts_with('.'))
-    });
-    let ssh_key = segment_starts(path).any(|s| {
-        ["id_rsa", "id_ed25519", "id_ecdsa"]
-            .iter()
-            .any(|k| s.starts_with(k))
-    });
-    let base = path.rsplit('/').next().unwrap_or(path);
-    env_file || ssh_key || path.ends_with(".pem") || path.ends_with(".key") || base == ".npmrc"
-}
-
-fn is_noisy(path: &str) -> bool {
-    const LOCKFILES: [&str; 7] = [
-        "package-lock.json",
-        "yarn.lock",
-        "pnpm-lock.yaml",
-        "Cargo.lock",
-        "composer.lock",
-        "poetry.lock",
-        "go.sum",
-    ];
-    LOCKFILES.contains(&path.rsplit('/').next().unwrap_or(path))
-}
-
-fn is_binary(text: &str) -> bool {
-    text.split('\n').any(|l| l.starts_with("Binary files"))
-}
-
 /// Recorta un archivo a `budget` caracteres por líneas completas, indicando cuántas se omiten.
 fn truncate_file(text: &str, budget: usize) -> String {
     if text.chars().count() <= budget {
         return text.to_string();
     }
     // Reserva fija para «\n[… N lines omitted]»: el resultado nunca supera el presupuesto.
-    let room = budget.saturating_sub(26).max(1);
-    let lines: Vec<&str> = text.split('\n').collect();
-    let mut size = 0;
-    let kept: Vec<&str> = lines
-        .iter()
-        .copied()
-        .take_while(|l| {
-            let len = l.chars().count() + 1;
-            let fits = size + len <= room;
-            if fits {
-                size += len;
-            }
-            fits
-        })
-        .collect();
-    let mut out = format!(
-        "{}\n[… {} lines omitted]",
-        kept.join("\n"),
-        lines.len() - kept.len()
-    );
+    let (kept, omitted) = clip_lines(text, budget.saturating_sub(26).max(1));
+    let mut out = format!("{kept}\n[… {omitted} lines omitted]");
     while out.chars().count() > budget {
         out.pop();
     }
@@ -148,32 +56,36 @@ fn truncate_file(text: &str, budget: usize) -> String {
 }
 
 /// Reduce el diff a `max_chars` repartido entre archivos, marcando lo omitido.
-/// Excluye secretos, lockfiles y binarios (se listan en `omitted_files`).
+///
+/// Excluye archivos de secretos, lockfiles y binarios (se listan en `omitted_files`) y redacta las
+/// credenciales del resto. Lo que un archivo no gasta queda para los siguientes.
 pub fn condense_diff(diff: &str, max_chars: usize) -> CondensedDiff {
+    let policy = SecretsPolicy::default();
     let mut omitted_files = Vec::new();
     let mut kept = Vec::new();
-    for f in split_diff(diff) {
-        if is_sensitive(&f.path) || is_noisy(&f.path) || is_binary(f.text) {
-            omitted_files.push(f.path);
-        } else {
-            kept.push(f);
+    for block in split_diff(diff) {
+        let path = block.path().unwrap_or("unknown").to_string();
+        if block.is_secret_file(&policy) || block.is_noise() {
+            omitted_files.push(path);
+        } else if !block.text.trim().is_empty() {
+            kept.push((path, policy.scrub_secrets(block.text).text));
         }
     }
     let total = kept.len();
     let mut text = String::new();
-    for (index, f) in kept.iter().enumerate() {
+    for (index, (path, file)) in kept.into_iter().enumerate() {
         let used = text.chars().count();
         let separator = usize::from(used > 0);
         let remaining = max_chars.saturating_sub(used + separator);
-        let fair = (remaining / (total - index)).min(MIN_FILE_BUDGET);
-        if fair < 64 {
-            omitted_files.push(f.path.clone());
+        let fair = remaining / (total - index);
+        if fair < MIN_FILE_BUDGET {
+            omitted_files.push(path);
             continue;
         }
         if separator == 1 {
             text.push('\n');
         }
-        text.push_str(&truncate_file(f.text, fair));
+        text.push_str(&truncate_file(&file, fair));
     }
     CondensedDiff {
         text,
@@ -483,22 +395,51 @@ impl PromptBuilder {
                 ),
             }]
             .into(),
-            max_tokens: 4096,
+            // Un archivo cortado no sirve: más margen que para un bloque.
+            max_tokens: if input.whole_file { 8192 } else { 4096 },
         }
     }
 }
 
-/// Quita las vallas de código (```` ```lang ````).
-fn strip_fences(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    let mut rest = raw;
-    while let Some(i) = rest.find("```") {
-        out.push_str(&rest[..i]);
-        rest = rest[i + 3..].trim_start_matches(|c: char| c.is_ascii_alphabetic());
-        rest = rest.strip_prefix('\n').unwrap_or(rest);
+/// Longitud de la valla de código con la que empieza la línea y si lleva lenguaje.
+fn fence(line: &str) -> Option<(usize, bool)> {
+    let line = line.trim();
+    let ticks = line.chars().take_while(|c| *c == '`').count();
+    let info = &line[ticks..];
+    (ticks >= 3 && !info.contains('`')).then_some((ticks, !info.trim().is_empty()))
+}
+
+/// Quita la valla (```` ```lang ````) que envuelve **toda** la respuesta. Las que forman parte del
+/// contenido se conservan: el texto puede acabar escrito en un archivo.
+fn unwrap_fence(text: &str) -> &str {
+    let inner = text.trim_matches(['\n', '\r']).trim_end();
+    let (first, rest) = inner.split_once('\n').unwrap_or((inner, ""));
+    let Some((outer, _)) = fence(first) else {
+        return text;
+    };
+    let mut fences = rest
+        .lines()
+        .enumerate()
+        .filter_map(|(i, l)| fence(l).filter(|(n, _)| *n >= outer).map(|f| (i, f.1)))
+        .peekable();
+    if fences.peek().is_none() {
+        return rest;
     }
-    out.push_str(rest);
-    out
+    let last = rest.lines().count() - 1;
+    // Bloques abiertos dentro del envoltorio: la primera valla de cierre sin pareja es la suya.
+    let mut open = 0usize;
+    for (line, has_language) in fences {
+        if has_language {
+            open += 1;
+        } else if open > 0 {
+            open -= 1;
+        } else if line == last {
+            return rest.rsplit_once('\n').map_or("", |(body, _)| body);
+        } else {
+            return text;
+        }
+    }
+    text
 }
 
 fn strip_quotes(s: &str) -> &str {
@@ -535,13 +476,18 @@ fn strip_label(s: &str) -> &str {
 
 /// Convierte la salida del modelo en `(título, cuerpo)`.
 fn parse_title_body(raw: &str) -> (String, String) {
-    let text = strip_fences(raw);
+    let text = unwrap_fence(raw);
     let mut lines = text.trim().split('\n').skip_while(|l| l.trim().is_empty());
     let title = strip_quotes(strip_label(lines.next().unwrap_or_default().trim()))
         .trim()
         .to_string();
     let rest = lines.collect::<Vec<_>>().join("\n");
-    let body = strip_quotes(rest.trim()).trim().to_string();
+    // Las comillas de los extremos sobran, salvo que sean la valla de un bloque de código.
+    let body = match rest.trim() {
+        body if body.contains("```") => body,
+        body => strip_quotes(body).trim(),
+    };
+    let body = body.to_string();
     (title, body)
 }
 
@@ -557,18 +503,14 @@ pub fn parse_pull_request(raw: &str) -> (String, String) {
 
 /// Separa una propuesta de conflicto en `(código, explicación)` (F-07.3).
 pub fn parse_conflict_suggestion(raw: &str) -> (String, String) {
-    let text = strip_fences(raw);
-    match text.split_once("---EXPLANATION---") {
-        Some((proposal, explanation)) => (
-            proposal
-                .trim_end_matches(['\n', ' ', '\t', '\r'])
-                .to_string(),
-            explanation.trim().to_string(),
-        ),
-        None => (
-            text.trim_end_matches(['\n', ' ', '\t', '\r']).to_string(),
-            String::new(),
-        ),
+    const SEPARATOR: &str = "---EXPLANATION---";
+    let trim = |s: &str| s.trim_end_matches(['\n', ' ', '\t', '\r']).to_string();
+    let text = unwrap_fence(raw);
+    match text.split_once(SEPARATOR) {
+        Some((proposal, explanation)) => {
+            (trim(unwrap_fence(proposal)), explanation.trim().to_string())
+        }
+        None => (trim(text), String::new()),
     }
 }
 
@@ -663,6 +605,36 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Regresión de f5b11b7: el mínimo por archivo se aplicaba como máximo y la IA solo veía 400
+    /// caracteres de cada uno.
+    #[test]
+    fn f_12_2_aprovecha_el_presupuesto_y_reparte_lo_que_sobra() {
+        let one = diff("src/a.rs", 1_000);
+        assert!(one.chars().count() > 10_000 && one.chars().count() < 24_000);
+        assert!(condense_diff(&one, 24_000).text == one);
+
+        // Un archivo que no cabe usa casi todo; el pequeño de delante no le quita su parte.
+        let mixed = format!("{}\n{}", diff("a.rs", 2), diff("b.rs", 5_000));
+        let used = condense_diff(&mixed, 24_000).text.chars().count();
+        assert!((23_900..=24_000).contains(&used), "{used}");
+
+        // Un adjunto que no es un diff (archivo, memoria) también cabe entero.
+        let plain = "línea de texto\n".repeat(1_000);
+        let block = attachment_block(&Attachment {
+            label: "Archivo a.md".into(),
+            content: plain.clone(),
+        });
+        assert!(block.ends_with(&plain), "{}", block.len());
+    }
+
+    #[test]
+    fn f_12_2_redacta_las_credenciales_del_diff() {
+        let d = "diff --git a/run.sh b/run.sh\n+export DB_PASSWORD=hunter2222\n+mail ana@x.dev";
+        let text = condense_diff(d, 24_000).text;
+        assert!(!text.contains("hunter2222"), "{text}");
+        assert!(text.contains("ana@x.dev"), "{text}");
     }
 
     #[test]
@@ -1007,6 +979,42 @@ mod tests {
         assert!(p.system.contains("```commit"));
         assert!(p.system.contains("```pr"));
         assert!(p.system.contains("guided wizard"));
+    }
+
+    /// La propuesta se escribe en el archivo: las vallas que son contenido no se tocan.
+    #[test]
+    fn f_07_3_conserva_las_vallas_que_forman_parte_del_archivo() {
+        let doc = "# Uso\n\n```bash\nnpm i\n```\n\nFin";
+        let own_fences = "```bash\nnpm i\n```\ntexto\n```rust\nfn a() {}\n```";
+        for (reply, expected) in [
+            (doc.to_string(), doc),
+            (format!("```markdown\n{doc}\n```"), doc),
+            (format!("````md\n{own_fences}\n````"), own_fences),
+            // El archivo empieza y acaba con bloques propios: no hay valla exterior.
+            (own_fences.to_string(), own_fences),
+            ("    let s = \"```\";".to_string(), "    let s = \"```\";"),
+            // Bloque sin cerrar: solo sobra la apertura.
+            ("```rust\nlet x = 1;".to_string(), "let x = 1;"),
+        ] {
+            let raw = format!("{reply}\n---EXPLANATION---\nMotivo.");
+            assert_eq!(
+                parse_conflict_suggestion(&raw),
+                (expected.to_string(), "Motivo.".to_string()),
+                "{raw}"
+            );
+        }
+        // Todo dentro de una sola valla, explicación incluida.
+        assert_eq!(
+            parse_conflict_suggestion("```\na\n---EXPLANATION---\nPorque sí.\n```"),
+            ("a".into(), "Porque sí.".into())
+        );
+    }
+
+    #[test]
+    fn f_12_4_la_descripcion_conserva_sus_bloques_de_codigo() {
+        let (title, body) = parse_pull_request("feat: x\n\nPrueba:\n```bash\ncargo test\n```");
+        assert_eq!(title, "feat: x");
+        assert_eq!(body, "Prueba:\n```bash\ncargo test\n```");
     }
 
     #[test]

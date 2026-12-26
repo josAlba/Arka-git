@@ -228,6 +228,11 @@ impl ChatStream {
         self.model.as_deref()
     }
 
+    /// El modelo paró por el límite de tokens.
+    pub(crate) fn truncated(&self) -> bool {
+        self.finish.as_deref() == Some("length")
+    }
+
     /// Texto final o un error con código estable que explica por qué no hay texto.
     pub(crate) fn finish(self, provider: &str) -> AppResult<String> {
         if self.finish.as_deref() == Some("content_filter") {
@@ -308,7 +313,9 @@ impl AiCompletionPort for OpenAiCompatibleProvider {
         })
         .await?;
         let model = stream.model().map(str::to_string);
+        let truncated = stream.truncated();
         Ok(Completed {
+            truncated,
             text: stream.finish(self.label)?,
             model,
         })

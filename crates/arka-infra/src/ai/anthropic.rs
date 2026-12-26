@@ -202,7 +202,14 @@ impl AiCompletionPort for AnthropicProvider {
                 "Claude no devolvió texto",
             ));
         }
-        Ok(Completed { text, model })
+        Ok(Completed {
+            text,
+            model,
+            truncated: matches!(
+                stop_reason.as_deref(),
+                Some("max_tokens" | "model_context_window_exceeded")
+            ),
+        })
     }
 
     async fn list_models(&self, api_key: &str) -> AppResult<Vec<AiModelDto>> {

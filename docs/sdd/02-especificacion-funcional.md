@@ -534,7 +534,8 @@ Escenario: Ver qué se pierde antes de un reset --hard
   "Ambos (nuestro primero / suyo primero)", edición manual del resultado. Navegación siguiente/anterior conflicto.
 - **F-07.3** **Resolver con IA** (si hay proveedor configurado): por bloque o archivo completo. La IA recibe base,
   ours, theirs y el mensaje de los commits implicados; devuelve propuesta + explicación. La propuesta se muestra como
-  diff sobre el resultado y el usuario la **acepta, edita o descarta** — nunca se aplica sola.
+  diff sobre el resultado y el usuario la **acepta, edita o descarta** — nunca se aplica sola. Una respuesta
+  cortada por el límite de tokens no es una propuesta: se informa del error (`ai.truncated`).
 - **F-07.4** "Resolver todo con IA": recorre todos los archivos en conflicto, deja cada propuesta pendiente de revisión
   y muestra un resumen con nivel de confianza; nada se marca como resuelto sin confirmación por archivo.
 - **F-07.5** Marcar resuelto (`git add`) solo cuando no quedan marcadores `<<<<<<<`/`>>>>>>>`.
@@ -1286,6 +1287,11 @@ criterios en esta oleada.
 - `arka doctor` verifica que la redacción está activa.
 - Nunca registrar en logs el contenido redactado ni el original.
 - La redacción ocurre en dos límites: al indexar y al servir. Mejor un falso positivo que una fuga.
+- Las asignaciones a un nombre de secreto se redactan con prefijo o sufijo (`DB_PASSWORD=`, `clientSecret:`), con la
+  clave entre comillas (JSON) y con tipo (`const API_KEY: &str = "…"`). También las claves de URL
+  (`https://usuario:clave@host`), `Authorization` y los tokens de GitHub, GitLab, Atlassian y de los proveedores de IA.
+- No se redacta el código que solo nombra un secreto: tipos (`token: String`), llamadas (`secret = get_secret()`),
+  variables ni referencias (`${DB_PASSWORD}`, `{{ clave }}`). En `CLAVE=valor` siempre se redacta.
 
 ### F-21.31 Presupuesto de contexto por cliente y capacidad — #167
 
@@ -2529,6 +2535,10 @@ F-30 (Comparar), F-13 (GitHub) y F-12 (Asistente IA). Issue #191. Esta primera e
 - El parser es robusto: acepta un array, un objeto `{"findings": […]}` o JSON envuelto en texto o en bloques
   ```` ``` ````, ignora entradas inválidas o de archivos fuera del cambio y **nunca muestra JSON crudo**; si no hay
   hallazgos válidos se dice «La IA no encontró nada que comentar».
+- El diff pasa por la misma política y presupuesto que F-41.2: los archivos de secretos, lockfiles y binarios **no se
+  envían** (tampoco al pedir la revisión de uno de ellos) y se listan, igual que los recortados.
+- Si el modelo agota los tokens o su JSON no se puede leer, se muestran los hallazgos que llegaron enteros y se avisa
+  de que la respuesta está incompleta (`AiReviewReportDto { suggestions, omitted, truncated, incomplete }`).
 - Las sugerencias aparecen como **comentarios sugeridos**: **Aceptar** (pasa a borrador), **Editar** (abre el
   borrador con el texto) o **Descartar**. Nada de la IA se publica sin pasar por el wizard de F-33.4.
 
@@ -3274,8 +3284,9 @@ contexto. Nunca se aplica ni se publica nada sin confirmación.
   *inference*. Si no hay nada relevante, `{"findings":[]}`.
 - **Parser tolerante** (puro): acepta texto alrededor, bloques ```` ``` ````, arrays sueltos, saltos de línea literales
   en cadenas, sinónimos de categoría y severidad y ubicaciones `ruta:12-15`; descarta categorías desconocidas, rutas
-  fuera del cambio, líneas 0, mensajes vacíos y duplicados; ordena por severidad (máx. 40). Basura o JSON cortado → sin
-  hallazgos (nunca se inventan).
+  fuera del cambio, líneas 0, mensajes vacíos y duplicados; ordena por severidad (máx. 40). De un JSON cortado se
+  aprovechan los hallazgos que llegaron enteros (nunca se inventan) y el informe se marca `incomplete`: la UI avisa de
+  que pueden faltar, en vez de decir que no hay mejoras.
 - UI: resumen «N mejoras en M archivos», grupos por severidad, filtros por severidad (con recuento) y categoría, e
   insignias de categoría y evidencia/inferencia. Sin hallazgos se dice explícitamente.
 - Acciones por hallazgo: **Copiar** (Markdown), **Descartar**, **A borrador** (solo PR/rama: `review.saveDraft` de

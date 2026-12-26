@@ -11092,6 +11092,11 @@ pub const DICT: &[Entry] = &[
         "The AI found nothing to comment on"
     ),
     entry!(
+        "review.ai_incomplete",
+        "La respuesta de la IA llegó incompleta: pueden faltar hallazgos. Prueba con menos archivos o con otro modelo.",
+        "The AI reply was incomplete: some findings may be missing. Try fewer files or another model."
+    ),
+    entry!(
         "review.ai_failed",
         "No se pudo revisar con IA",
         "Couldn't review with AI"

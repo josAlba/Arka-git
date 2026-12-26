@@ -9,8 +9,8 @@ use arka_contract::{
 };
 use serde_json::Value;
 
-use super::ai::{annotate_diff, first_value, normalize_path, number, text};
-use crate::shared::ai::SecretsPolicy;
+use super::ai::{annotate_diff, first_value, normalize_path, number, text, whole_objects};
+use crate::shared::ai::{SecretsPolicy, clip_lines, split_diff};
 use crate::shared::{AppResult, DomainError, RepoRelativePath};
 
 /// Presupuesto total de diff (caracteres ya numerados) que se envía al modelo.
@@ -27,18 +27,6 @@ pub const MAX_ESTIMATES: usize = 60;
 pub const MAX_PATCH_BYTES: usize = 200_000;
 const MAX_SIGNALS: usize = 5;
 const MAX_SIGNAL_CHARS: usize = 200;
-const DIFF_HEADER: &str = "diff --git ";
-
-const LOCKFILES: [&str; 7] = [
-    "package-lock.json",
-    "yarn.lock",
-    "pnpm-lock.yaml",
-    "Cargo.lock",
-    "composer.lock",
-    "poetry.lock",
-    "go.sum",
-];
-
 /// Herramientas de IA que delatan los trailers y marcas de los mensajes de commit.
 const AI_TOOLS: [&str; 16] = [
     "claude",
@@ -74,43 +62,6 @@ pub struct BudgetedDiff {
     pub lines: u32,
 }
 
-/// Ruta de la cabecera `diff --git a/<x> b/<y>` (la de `b/`).
-fn header_path(text: &str) -> Option<String> {
-    text.lines().find_map(|line| {
-        let rest = line.strip_prefix("diff --git a/")?;
-        rest.match_indices(" b/")
-            .find(|(i, _)| *i >= 1 && rest.len() > i + 3)
-            .map(|(i, _)| rest[i + 3..].to_string())
-    })
-}
-
-/// Trocea un diff unificado por archivo.
-fn split_files(diff: &str) -> Vec<(String, &str)> {
-    let mut starts: Vec<usize> = diff
-        .match_indices(DIFF_HEADER)
-        .map(|(i, _)| i)
-        .filter(|&i| i == 0 || diff.as_bytes()[i - 1] == b'\n')
-        .collect();
-    if starts.is_empty() {
-        return Vec::new();
-    }
-    starts.push(diff.len());
-    starts
-        .windows(2)
-        .map(|w| &diff[w[0]..w[1]])
-        .filter_map(|t| header_path(t).map(|p| (p, t)))
-        .collect()
-}
-
-fn is_lockfile(path: &str) -> bool {
-    LOCKFILES.contains(&path.rsplit('/').next().unwrap_or(path))
-}
-
-fn is_binary(text: &str) -> bool {
-    text.lines()
-        .any(|l| l.starts_with("Binary files") || l.starts_with("GIT binary patch"))
-}
-
 fn changed_lines(text: &str) -> u32 {
     text.lines()
         .filter(|l| {
@@ -122,25 +73,13 @@ fn changed_lines(text: &str) -> u32 {
 }
 
 /// Recorta por líneas completas a `budget` caracteres con un marcador explícito.
-fn clip_lines(text: &str, budget: usize) -> (String, bool) {
+fn clip_file(text: &str, budget: usize) -> (String, bool) {
     if text.chars().count() <= budget {
         return (text.to_string(), false);
     }
-    let lines: Vec<&str> = text.lines().collect();
-    let mut size = 0;
-    let mut kept = 0;
-    for l in &lines {
-        let len = l.chars().count() + 1;
-        if size + len > budget {
-            break;
-        }
-        size += len;
-        kept += 1;
-    }
-    let mut out = lines[..kept].join("\n");
+    let (mut out, omitted) = clip_lines(text, budget);
     out.push_str(&format!(
-        "\n[… {} more lines of this file were NOT analyzed (budget)]\n",
-        lines.len() - kept
+        "\n[… {omitted} more lines of this file were NOT analyzed (budget)]\n"
     ));
     (out, true)
 }
@@ -149,11 +88,14 @@ fn clip_lines(text: &str, budget: usize) -> (String, bool) {
 pub fn budget_diff(diff: &str, max_chars: usize, policy: &SecretsPolicy) -> BudgetedDiff {
     let mut out = BudgetedDiff::default();
     let mut kept = Vec::new();
-    for (path, text) in split_files(diff) {
-        if policy.is_denied_path(&path) || is_lockfile(&path) || is_binary(text) {
+    for block in split_diff(diff) {
+        let Some(path) = block.path().map(str::to_string) else {
+            continue;
+        };
+        if block.is_denied(policy) || block.is_noise() {
             out.omitted.push(path);
         } else {
-            kept.push((path, text));
+            kept.push((path, block.text));
         }
     }
     let per_file = MIN_FILE_CHARS.max(max_chars / kept.len().max(1));
@@ -165,7 +107,7 @@ pub fn budget_diff(diff: &str, max_chars: usize, policy: &SecretsPolicy) -> Budg
         }
         let annotated = policy.scrub(&annotate_diff(text)).text;
         let room = per_file.min(max_chars - used);
-        let (clipped, cut) = clip_lines(&annotated, room);
+        let (clipped, cut) = clip_file(&annotated, room);
         used += clipped.chars().count();
         out.lines += changed_lines(&clipped);
         out.text.push_str(&clipped);
@@ -551,7 +493,9 @@ fn find_payload(raw: &str) -> Option<(Vec<Value>, Vec<Value>)> {
             _ => {}
         }
     }
-    None
+    // JSON cortado: cada objeto entero es un hallazgo o una estimación (los parsers lo distinguen).
+    let objects = whole_objects(raw);
+    (!objects.is_empty()).then(|| (objects.clone(), objects))
 }
 
 /// F-41.3: convierte la respuesta en hallazgos válidos (los inválidos se descartan).
@@ -823,9 +767,11 @@ mod tests {
 
     #[test]
     fn f_41_3_una_respuesta_parcial_se_aprovecha_si_el_json_cierra() {
-        // JSON cortado: no hay valor completo → nada (no se inventan hallazgos).
+        // JSON cortado: solo los hallazgos que llegaron enteros (no se inventa el resto).
         let cut = r#"{"findings":[{"category":"tests","path":"src/a.rs","line":1,"message":"ok"},{"categ"#;
-        assert!(parse_improvements(cut, &known()).findings.is_empty());
+        let parsed = parse_improvements(cut, &known());
+        assert_eq!(parsed.findings.len(), 1);
+        assert!(parsed.estimates.is_empty());
         // Saltos de línea literales en las cadenas sí se toleran.
         let raw = "{\"findings\":[{\"category\":\"tests\",\"path\":\"src/a.rs\",\"line\":1,\"message\":\"Dos\nlíneas\"}]}";
         assert_eq!(

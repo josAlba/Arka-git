@@ -192,6 +192,22 @@ pub struct ReviewSuggestionDto {
     pub suggestion: Option<String>,
 }
 
+/// F-33.6: sugerencias de la IA y qué parte del cambio no cubren.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiReviewReportDto {
+    pub suggestions: Vec<ReviewSuggestionDto>,
+    /// Archivos que no se envían: política de secretos, lockfiles o binarios.
+    #[serde(default)]
+    pub omitted: Vec<String>,
+    /// Archivos recortados o que no caben en el presupuesto.
+    #[serde(default)]
+    pub truncated: Vec<String>,
+    /// La respuesta del modelo llegó cortada o ilegible: pueden faltar sugerencias.
+    #[serde(default)]
+    pub incomplete: bool,
+}
+
 /// F-33.6: «Revisar con IA» todo el cambio o un archivo (`path`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReviewWithAi {
@@ -200,7 +216,7 @@ pub struct ReviewWithAi {
     #[serde(default)]
     pub path: Option<String>,
 }
-message!(ReviewWithAi, "review.ai", Query, Vec<ReviewSuggestionDto>);
+message!(ReviewWithAi, "review.ai", Query, AiReviewReportDto);
 
 #[cfg(test)]
 mod tests {
