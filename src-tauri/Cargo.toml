@@ -35,6 +35,10 @@ tauri-plugin-autostart = "=2.7.0"
 # falta para desempaquetar el `.app.tar.gz` de macOS.
 tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["native-tls", "system-proxy", "zip"] }
 
+# F-21.26: `--doctor` sin consola en Windows. Es la que ya usa tauri-plugin-dialog.
+[target.'cfg(windows)'.dependencies]
+rfd = { version = "0.17", default-features = false, features = ["common-controls-v6"] }
+
 [lints]
 workspace = true
 

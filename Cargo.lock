@@ -78,6 +78,7 @@ dependencies = [
  "arka-infra",
  "async-trait",
  "chrono",
+ "rfd",
  "serde",
  "serde_json",
  "tauri",

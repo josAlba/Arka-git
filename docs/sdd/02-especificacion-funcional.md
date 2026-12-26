@@ -1246,6 +1246,8 @@ criterios en esta oleada.
 - Verificar que las exclusiones de secretos están activas y que el índice no contiene rutas absolutas de `$HOME`.
 - Informar del estado de MCP (activo, puerto, clientes) sin exponer el token.
 - Salida legible y `--json`, con código de salida distinto por gravedad (0 sano, 1 avisos, 2 errores).
+- Se ejecuta con `arka-git --doctor`. En Windows la app no tiene consola: si la salida no está redirigida, el informe se
+  muestra en un cuadro de diálogo; `arka-git --doctor | more` lo escribe en la terminal.
 - Solo lectura: no repara, no migra y no escribe. Nunca imprime claves ni contenido de archivos excluidos.
 
 ### F-21.27 Contrato del agente para usar el contexto — #163 (PAUSADA)
