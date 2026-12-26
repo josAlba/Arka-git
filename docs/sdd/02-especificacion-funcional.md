@@ -476,6 +476,10 @@ Escenario: Misma acción con teclado
 ## F-06 · Integración de ramas — P1
 - **Merge** (wizard): origen → destino → estrategia (ff, no-ff, squash) → previsualización (commits que entran, archivos en conflicto previstos con `git merge-tree`) → ejecutar.
 - **Rebase** (wizard) incluido **interactivo visual**: lista arrastrable de commits con acción pick/reword/squash/fixup/drop.
+  Como `git rebase`, aplana la historia: los merges no aparecen en la lista ni se reaplican (en un plan →
+  `rebase.merge-commit`, sin tocar nada) y los commits que ya están en la base se omiten. «Saltar» descarta solo el
+  commit detenido; si era el que recibía un squash/fixup, el siguiente se aplica como pick. Si un hook u otro fallo
+  detiene un paso se muestra su error y «Continuar» lo reintenta.
 - **Desde las ramas** (#369, F-05): arrastrar una rama sobre otra o «Fusionar en… / Rebase sobre…» abre el
   wizard de merge o de rebase con origen y destino ya elegidos; el de merge sigue mostrando la previsualización y
   los conflictos previstos con `git merge-tree` antes de confirmar.
