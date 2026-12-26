@@ -203,20 +203,34 @@ impl MemoryIndexer {
                 .unwrap_or_else(|e| e.into_inner())
                 .remove(repo);
         });
-        let (watcher, rx) = watcher?;
+        let (mut watcher, rx) = watcher?;
         let repo = repo.to_string();
         let handle = self.handle();
         // notify puede informar rutas canónicas (p. ej. `/private/var` en macOS).
         let roots: Vec<std::path::PathBuf> = std::iter::once(path.clone())
             .chain(std::fs::canonicalize(&path).ok())
             .collect();
+        let git = git_dir(&path);
+        let gits: Vec<std::path::PathBuf> = std::iter::once(git.clone())
+            .chain(std::fs::canonicalize(&git).ok())
+            .collect();
         std::thread::spawn(move || {
-            let _watcher = watcher;
+            use notify::EventKind::{Create, Modify};
+            use notify::{Watcher, event::ModifyKind};
             let mut debounce = Debouncer::new(WATCH_QUIET);
             loop {
                 match rx.recv_timeout(debounce.wait(Instant::now())) {
                     Ok(event) => {
-                        if relevant_change(&roots, &event.paths) {
+                        // Una carpeta nueva de primer nivel se vigila desde que aparece.
+                        for p in &event.paths {
+                            if matches!(event.kind, Create(_) | Modify(ModifyKind::Name(_)))
+                                && p.parent().is_some_and(|dir| roots.iter().any(|r| r == dir))
+                                && watched_dir(p)
+                            {
+                                let _ = watcher.watch(p, notify::RecursiveMode::Recursive);
+                            }
+                        }
+                        if relevant_change(&roots, &gits, &event.paths) {
                             debounce.event(Instant::now());
                         }
                     }
@@ -233,7 +247,7 @@ impl MemoryIndexer {
 }
 
 impl MemoryIndexer {
-    /// Crea el vigía recursivo de `path` y el canal por el que llegan sus eventos.
+    /// Crea el vigía de `path` ([`watch_targets`]) y el canal por el que llegan sus eventos.
     #[allow(clippy::type_complexity)]
     fn create_watcher(
         path: &std::path::Path,
@@ -243,27 +257,93 @@ impl MemoryIndexer {
     )> {
         use notify::Watcher;
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut watcher = notify::recommended_watcher(move |res| {
-            if let Ok(event) = res {
+        let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+            // Leer no es cambiar: en Linux llegan también las aperturas, y las del propio indexado
+            // volverían a lanzarlo sin fin.
+            if let Ok(event) = res
+                && !matches!(event.kind, notify::EventKind::Access(_))
+            {
                 let _ = tx.send(event);
             }
         })
         .map_err(|e| DomainError::new("memory.watch", e.to_string()))?;
-        watcher
-            .watch(path, notify::RecursiveMode::Recursive)
-            .map_err(|e| DomainError::new("memory.watch", e.to_string()))?;
+        for (i, (target, mode)) in watch_targets(path).into_iter().enumerate() {
+            match watcher.watch(&target, mode) {
+                // Una carpeta que desaparece entre medias no impide vigilar el resto.
+                Err(_) if i > 0 && !target.exists() => {}
+                result => result.map_err(|e| DomainError::new("memory.watch", e.to_string()))?,
+            }
+        }
         Ok((watcher, rx))
     }
+}
+
+/// F-21.33: carpeta de git del árbol de trabajo (`.git`, o la que apunta el archivo `.git` de un
+/// worktree enlazado o un submódulo).
+fn git_dir(root: &std::path::Path) -> std::path::PathBuf {
+    let dot_git = root.join(".git");
+    let linked = std::fs::read_to_string(&dot_git).ok().and_then(|text| {
+        let target = text.strip_prefix("gitdir:")?.trim().to_string();
+        Some(root.join(target))
+    });
+    linked.unwrap_or(dot_git)
+}
+
+/// Archivos de la carpeta de git que cambian cuando se mueve HEAD.
+const HEAD_FILES: [&str; 2] = ["HEAD", "logs/HEAD"];
+
+/// Carpeta de primer nivel que se vigila entera: las que el índice podría leer.
+fn watched_dir(path: &std::path::Path) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    !name.starts_with('.')
+        && !super::source::in_excluded_dir(&name)
+        && path.symlink_metadata().is_ok_and(|m| m.is_dir())
+}
+
+/// Qué se vigila: la raíz, HEAD y cada carpeta que puede tener código. Las excluidas (`target/`,
+/// `node_modules/`…) no gastan vigías del sistema, que en Linux son limitados y van por carpeta.
+fn watch_targets(root: &std::path::Path) -> Vec<(std::path::PathBuf, notify::RecursiveMode)> {
+    use notify::RecursiveMode::{NonRecursive, Recursive};
+    let git = git_dir(root);
+    let mut out = vec![(root.to_path_buf(), NonRecursive)];
+    for dir in [git.join("logs"), git] {
+        if dir.is_dir() {
+            out.insert(1, (dir, NonRecursive));
+        }
+    }
+    let mut dirs: Vec<_> = std::fs::read_dir(root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| watched_dir(p))
+        .collect();
+    dirs.sort();
+    out.extend(dirs.into_iter().map(|p| (p, Recursive)));
+    out
 }
 
 /// #415: un evento solo cuenta si toca algo que el índice podría ver; los cambios bajo `.git/`,
 /// `target/`, `node_modules/`… (lo que excluye `list_files`) no reindexan. Un evento sin rutas
 /// (p. ej. «reescanea») o fuera de las raíces conocidas se considera relevante.
-fn relevant_change(roots: &[std::path::PathBuf], paths: &[std::path::PathBuf]) -> bool {
+fn relevant_change(
+    roots: &[std::path::PathBuf],
+    linked_git: &[std::path::PathBuf],
+    paths: &[std::path::PathBuf],
+) -> bool {
     if paths.is_empty() {
         return true;
     }
+    let gits: Vec<std::path::PathBuf> = roots
+        .iter()
+        .map(|r| r.join(".git"))
+        .chain(linked_git.iter().cloned())
+        .collect();
     paths.iter().any(|p| {
+        let in_git = gits.iter().find_map(|g| p.strip_prefix(g).ok());
+        if let Some(rel) = in_git {
+            return HEAD_FILES.iter().any(|f| rel == std::path::Path::new(f));
+        }
         let Some(rel) = roots.iter().find_map(|r| p.strip_prefix(r).ok()) else {
             return true;
         };
@@ -1155,6 +1235,99 @@ mod tests {
         assert!(snapshot.is_none() || !snapshot.unwrap().rev.is_empty());
     }
 
+    /// F-21.33: un commit no cambia ningún archivo del árbol, pero debe disparar el aviso que revisa
+    /// los commits nuevos, también en un worktree enlazado (su HEAD está fuera de la carpeta).
+    #[tokio::test]
+    async fn f_21_33_un_commit_sin_cambios_en_disco_dispara_el_aviso() {
+        let main = sample_repo();
+        let holder = tempdir().unwrap();
+        let linked = holder.path().join("wt");
+        git(
+            main.path(),
+            &["worktree", "add", "-q", linked.to_str().unwrap()],
+        );
+        for repo in [main.path(), linked.as_path()] {
+            let data = tempdir().unwrap();
+            let path = repo.to_string_lossy().to_string();
+            let store: Arc<dyn MemoryStore> =
+                Arc::new(SqliteMemoryStore::new(data.path(), "/home/ana").unwrap());
+            let source: Arc<dyn RepoSource> =
+                Arc::new(MemoryRepoSource::new(GitRunner::new(), "/home/ana"));
+            let indexer = MemoryIndexer::new(store, source, "/home/ana");
+            let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let count = runs.clone();
+            indexer.set_after_index(Arc::new(move |_: &str| {
+                count.fetch_add(1, Ordering::SeqCst);
+            }));
+            indexer.watch(&path).unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(1_500)).await;
+            let before = runs.load(Ordering::SeqCst);
+            git(repo, &["commit", "-q", "--allow-empty", "-m", "vacío"]);
+            assert!(
+                settle(|| runs.load(Ordering::SeqCst) > before).await,
+                "{path}"
+            );
+        }
+    }
+
+    /// Leer un archivo no es un cambio: si contara, el propio indexado (que los lee) y git se
+    /// realimentarían y el repositorio se reindexaría sin parar.
+    #[tokio::test]
+    async fn f_21_3_leer_archivos_no_reindexa() {
+        let repo = sample_repo();
+        let data = tempdir().unwrap();
+        let path = repo.path().to_string_lossy().to_string();
+        let store: Arc<dyn MemoryStore> =
+            Arc::new(SqliteMemoryStore::new(data.path(), "/home/ana").unwrap());
+        let source: Arc<dyn RepoSource> =
+            Arc::new(MemoryRepoSource::new(GitRunner::new(), "/home/ana"));
+        let indexer = MemoryIndexer::new(store, source, "/home/ana");
+        let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = runs.clone();
+        indexer.set_after_index(Arc::new(move |_: &str| {
+            count.fetch_add(1, Ordering::SeqCst);
+        }));
+        indexer.watch(&path).unwrap();
+        std::fs::read(repo.path().join("src/lib.rs")).unwrap();
+        git(repo.path(), &["status", "--short"]);
+        tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+        assert_eq!(runs.load(Ordering::SeqCst), 0);
+    }
+
+    /// Las dependencias y los compilados no gastan vigías del sistema; las carpetas nuevas sí se
+    /// empiezan a vigilar.
+    #[tokio::test]
+    async fn audit_415_no_vigila_las_carpetas_excluidas_y_si_las_nuevas() {
+        let repo = sample_repo();
+        for dir in ["target/debug", "node_modules/x", ".github"] {
+            std::fs::create_dir_all(repo.path().join(dir)).unwrap();
+        }
+        let names: Vec<String> = watch_targets(repo.path())
+            .iter()
+            .map(|(p, _)| p.strip_prefix(repo.path()).unwrap().display().to_string())
+            .collect();
+        assert_eq!(names, ["", ".git", ".git/logs", "docs", "src"]);
+
+        let data = tempdir().unwrap();
+        let path = repo.path().to_string_lossy().to_string();
+        let store: Arc<dyn MemoryStore> =
+            Arc::new(SqliteMemoryStore::new(data.path(), "/home/ana").unwrap());
+        let source: Arc<dyn RepoSource> =
+            Arc::new(MemoryRepoSource::new(GitRunner::new(), "/home/ana"));
+        let indexer = MemoryIndexer::new(store, source, "/home/ana");
+        let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = runs.clone();
+        indexer.set_after_index(Arc::new(move |_: &str| {
+            count.fetch_add(1, Ordering::SeqCst);
+        }));
+        indexer.watch(&path).unwrap();
+        std::fs::create_dir_all(repo.path().join("nueva")).unwrap();
+        assert!(settle(|| runs.load(Ordering::SeqCst) > 0 && !indexer.busy(&path)).await);
+        let before = runs.load(Ordering::SeqCst);
+        std::fs::write(repo.path().join("nueva/a.rs"), "fn a() {}\n").unwrap();
+        assert!(settle(|| runs.load(Ordering::SeqCst) > before).await);
+    }
+
     /// #415 (auditoría, hallazgo 5): los cambios bajo `.git/`, `target/` o `node_modules/`
     /// no reindexan; los de código sí.
     #[test]
@@ -1162,20 +1335,35 @@ mod tests {
         let root = std::path::PathBuf::from("/repo");
         let roots = [root.clone(), std::path::PathBuf::from("/private/repo")];
         let ev = |p: &[&str]| p.iter().map(|x| root.join(x)).collect::<Vec<_>>();
-        assert!(!relevant_change(&roots, &ev(&[".git/index.lock"])));
+        assert!(!relevant_change(&roots, &[], &ev(&[".git/index.lock"])));
         assert!(!relevant_change(
             &roots,
+            &[],
             &ev(&["target/debug/a.rs", "node_modules/x/README.md"])
         ));
-        assert!(relevant_change(&roots, &ev(&["target/x", "src/a.rs"])));
-        assert!(relevant_change(&roots, &ev(&[".gitignore"])));
+        assert!(relevant_change(&roots, &[], &ev(&["target/x", "src/a.rs"])));
+        assert!(relevant_change(&roots, &[], &ev(&[".gitignore"])));
         assert!(!relevant_change(
             &roots,
-            &[std::path::PathBuf::from("/private/repo/.git/HEAD")]
+            &[],
+            &[std::path::PathBuf::from("/private/repo/.git/config")]
         ));
-        assert!(relevant_change(&roots, &[]));
+        // F-21.33: un commit, un merge o un checkout mueven HEAD, y eso sí cuenta.
         assert!(relevant_change(
             &roots,
+            &[],
+            &[std::path::PathBuf::from("/private/repo/.git/HEAD")]
+        ));
+        assert!(relevant_change(&roots, &[], &ev(&[".git/logs/HEAD"])));
+        assert!(!relevant_change(
+            &roots,
+            &[],
+            &ev(&[".git/logs/refs/heads/x"])
+        ));
+        assert!(relevant_change(&roots, &[], &[]));
+        assert!(relevant_change(
+            &roots,
+            &[],
             &[std::path::PathBuf::from("/otro/sitio.rs")]
         ));
     }

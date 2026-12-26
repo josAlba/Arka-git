@@ -1323,6 +1323,7 @@ aunque el mensaje del commit no lo diga. Decisión técnica en
 - **Automática y opcional por repositorio** (desactivada por defecto): al activarla se apunta la fecha de activación y
   solo se revisan los commits nuevos de HEAD (primer padre) a partir de esa fecha. El historial anterior nunca se
   revisa solo. Cada vez que HEAD cambia, los commits nuevos entran en una cola en segundo plano, que se puede cancelar.
+  El vigía mira para ello `HEAD` y su registro (también los de un worktree enlazado), aunque no cambie ningún archivo.
 - **Revisión manual del historial**: solo commits de la rama principal (`origin/HEAD`, o en su defecto `main`,
   `master` o `trunk`), siguiendo el primer padre para que cada merge cuente como una unidad, del más reciente al más
   antiguo, sin los que ya tienen nota y con un máximo de N (por defecto 50, tope 500). Antes de empezar se muestra un

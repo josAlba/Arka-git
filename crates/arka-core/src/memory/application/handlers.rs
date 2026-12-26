@@ -744,13 +744,14 @@ impl MemoryService {
     /// marcha, pero el fallo se informa (antes se perdía en silencio).
     pub fn index(&self, repo: &str, incremental: bool) -> AppResult<()> {
         self.indexer.start(repo, incremental)?;
+        self.watch(repo)
+    }
+
+    fn watch(&self, repo: &str) -> AppResult<()> {
         self.indexer.watch(repo).map_err(|e| {
             DomainError::new(
                 "memory.watch",
-                format!(
-                    "El índice se está actualizando, pero no se vigilarán los cambios: {}",
-                    e.message
-                ),
+                format!("No se vigilarán los cambios del repositorio: {}", e.message),
             )
         })
     }
@@ -770,9 +771,11 @@ impl MemoryService {
                 .as_deref()
                 .is_some_and(|h| Some(h) != meta.indexed_rev.as_deref());
         if stale {
-            self.index(repo, true)?;
+            self.index(repo, true)
+        } else {
+            // Al día también se vigila: si no, no se verían los cambios hasta volver a abrirlo.
+            self.watch(repo)
         }
-        Ok(())
     }
     pub fn pause(&self, repo: &str) -> AppResult<()> {
         self.indexer.pause(repo)
@@ -1125,6 +1128,20 @@ mod tests {
         let err = futures::executor::block_on(service.auto_index("/repo/y")).unwrap_err();
         assert_eq!(err.code, "memory.watch");
         assert!(indexer.running("/repo/y"));
+    }
+
+    #[test]
+    fn f_21_3_al_abrir_un_repo_al_dia_tambien_se_vigila() {
+        let (service, source, indexer, store) = service_parts_with_store();
+        futures::executor::block_on(async {
+            let head = source.head_rev("/repo/arka").await.unwrap();
+            let mut metas = store.metas.lock().unwrap();
+            metas.get_mut("/repo/arka").unwrap().indexed_rev = Some(head);
+            drop(metas);
+            service.auto_index("/repo/arka").await.unwrap();
+        });
+        assert!(!indexer.running("/repo/arka"));
+        assert_eq!(*indexer.watched.lock().unwrap(), ["/repo/arka"]);
     }
 
     fn insight_store() -> Arc<crate::memory::application::fakes::InMemoryInsightStore> {
