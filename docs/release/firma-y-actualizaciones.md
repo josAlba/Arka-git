@@ -62,13 +62,13 @@ La clave pública no es secreta. Elige **una** de estas dos opciones:
   Si existen las dos, manda la variable.
 
 ### 1.4 Qué cambia en la release
-Con la clave privada **y** la pública, cada job de `release.yml`:
-- activa `bundle.createUpdaterArtifacts` y sube junto a los instaladores:
+Con la clave privada **y** la pública, `release.yml`:
+- activa `bundle.createUpdaterArtifacts` y añade a los instaladores:
   - macOS: `Arka-Git-<v>-mac-<arch>.app.tar.gz` y su `.sig`;
   - Windows: la firma `.exe.sig` del instalador NSIS;
   - Linux: la firma `.AppImage.sig` (los `.deb`/`.rpm` no se autoactualizan);
-- y el job **latest.json (updater)** genera el manifiesto con las notas de la versión del `CHANGELOG.md` y lo sube al
-  draft release.
+- y el job **Subir al borrador** genera `latest.json` con las notas de la versión del `CHANGELOG.md` y lo sube con todo
+  lo demás. Si falta alguna de las seis firmas, el job falla y no sube nada.
 
 Cuando publicas el draft, `https://github.com/josAlba/Arka-git/releases/latest/download/latest.json` apunta a él y
 las apps instaladas lo ven en Ajustes → General → **Buscar actualizaciones** (y al arrancar, si «Comprobar al
@@ -170,14 +170,15 @@ El job instala `trusted-signing-cli` y Tauri lo usa como `signCommand`.
    ```
 2. Lanza una release de prueba sin publicar nada: **Actions → Release → Run workflow** sobre la rama
    `release/x.y.z` (con la versión ya subida en `Cargo.toml`). Crea o actualiza el **draft** `vX.Y.Z`; no lo publiques
-   hasta revisarlo (y bórralo si quieres que la release real empiece de cero). No lo lances sobre una rama cuya
-   versión ya esté publicada: `--clobber` sustituiría los archivos de esa release. En cada job, el paso
+   hasta revisarlo (y bórralo si quieres que la release real empiece de cero). Si la
+   versión ya está publicada, el workflow falla sin tocarla. El commit necesita CI y E2E en verde: abre antes la PR
+   de la rama. En cada compilación, el paso
    **Configuración de firma y actualizaciones** resume qué se ha activado:
    ```
    Updater (latest.json + .sig): sí
    Firma de macOS (Developer ID): sí
    ```
-   El job **latest.json (updater)** muestra el manifiesto generado.
+   El job **Subir al borrador** muestra el manifiesto generado.
 3. Comprueba los artefactos descargados del draft:
    ```bash
    # macOS

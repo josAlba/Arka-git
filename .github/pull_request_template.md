@@ -10,8 +10,8 @@
 ## Checklist (constitución)
 
 - [ ] Tests escritos antes que el código (TDD) y citan el ID de spec
-- [ ] Dominio sin dependencias de Node/Electron/React; aplicación sin infraestructura
+- [ ] Dominio en Rust puro (sin E/S ni Tauri); aplicación sin infraestructura
 - [ ] Commands no devuelven read models; queries sin efectos
 - [ ] Acciones destructivas con wizard y confirmación
-- [ ] `npm run lint && npm run typecheck && npm test` en verde
+- [ ] `cargo fmt --all -- --check`, `cargo clippy` (nativo y WASM) y `cargo test` en verde
 - [ ] Docs/SDD actualizados si aplica

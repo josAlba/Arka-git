@@ -1,7 +1,7 @@
 # 02 · Especificación funcional
 
 Cada feature tiene un ID `F-XX`, historias de usuario y criterios de aceptación en Gherkin.
-Los tests citan el ID (`describe('F-04.2 …')`). Prioridad: **P0** (MVP v0.1), **P1** (v0.x), **P2** (v1.x).
+Los tests citan el ID (`fn f_04_2_…`; en los E2E, en el título). Prioridad: **P0** (MVP v0.1), **P1** (v0.x), **P2** (v1.x).
 
 ---
 

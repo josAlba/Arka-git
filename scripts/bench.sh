@@ -4,7 +4,8 @@
 # Uso: scripts/bench.sh [carpeta-repos] [-- opciones de arka-bench]
 #   carpeta-repos: dónde clonar (por defecto ../.bench-repos, fuera del repositorio).
 #   BENCH_REPOS="git rust linux" elige qué repos clonar/medir (por defecto los tres).
-#   KEEP_REPOS=1 conserva los clones al terminar (por defecto se borran).
+#   KEEP_REPOS=1 conserva los clones al terminar (por defecto se borran). Los repositorios que ya
+#   estaban en la carpeta se reutilizan y no se borran nunca.
 #
 # Clona (una vez) git/git completo y rust-lang/rust y torvalds/linux sin blobs
 # (--filter=blob:none: historia completa, blobs solo del checkout), compila `arka-bench` con el
@@ -32,9 +33,11 @@ url_of() {
 }
 
 REPOS=()
+CLONED=()
 for name in ${BENCH_REPOS:-git rust linux}; do
   if [[ ! -d "$DIR/$name/.git" ]]; then
     echo "Clonando $name…"
+    [[ -e "$DIR/$name" ]] || CLONED+=("$DIR/$name")
     if [[ "$name" == git ]]; then
       git clone -q "$(url_of "$name")" "$DIR/$name"
     else
@@ -85,6 +88,7 @@ else
 fi
 
 if [[ "${KEEP_REPOS:-0}" != "1" ]]; then
-  for r in "${REPOS[@]}"; do rm -rf "$r"; done
+  # `${a[@]+…}`: en el bash 3.2 de macOS una lista vacía falla con `set -u`.
+  for r in ${CLONED[@]+"${CLONED[@]}"}; do rm -rf "$r"; done
 fi
 echo "Resultados en $OUT"
