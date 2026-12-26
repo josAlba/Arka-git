@@ -20,6 +20,9 @@ const POLL: Duration = Duration::from_millis(50);
 /// Margen para vaciar las tuberías tras matar el proceso (algún nieto puede mantenerlas abiertas).
 const DRAIN_GRACE: Duration = Duration::from_secs(1);
 
+/// Margen para que un proceso interrumpido limpie (SIGTERM) antes de matarlo (SIGKILL).
+const TERM_GRACE: Duration = Duration::from_secs(2);
+
 /// Motivo por el que se interrumpió un proceso.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Interrupted {
@@ -192,6 +195,11 @@ pub async fn run(program: &str, args: &[String], opts: RunOptions) -> ProcessOut
                     interrupted = Some(reason);
                     guard.disarm();
                     if let Some(pid) = pid {
+                        // Primero SIGTERM: git borra sus `*.lock` al recibirlo; con SIGKILL
+                        // `index.lock` se quedaría y bloquearía el repositorio.
+                        if terminate_tree(pid) {
+                            let _ = tokio::time::timeout(TERM_GRACE, child.wait()).await;
+                        }
                         kill_tree(pid);
                     }
                     let _ = child.kill().await;
@@ -281,6 +289,20 @@ impl Drop for TreeGuard {
             kill_tree(pid);
         }
     }
+}
+
+/// Pide al grupo de `pid` que termine. `false` si no se pudo pedir (o en Windows, donde no hay
+/// equivalente para procesos sin consola): no merece la pena esperar.
+#[cfg(unix)]
+fn terminate_tree(pid: u32) -> bool {
+    use nix::sys::signal::{Signal, killpg};
+    use nix::unistd::Pid;
+    i32::try_from(pid).is_ok_and(|pid| killpg(Pid::from_raw(pid), Signal::SIGTERM).is_ok())
+}
+
+#[cfg(not(unix))]
+fn terminate_tree(_pid: u32) -> bool {
+    false
 }
 
 /// Mata el grupo de procesos de `pid` con `killpg` (sin `unsafe` ni procesos auxiliares):

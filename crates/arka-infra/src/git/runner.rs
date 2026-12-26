@@ -94,9 +94,19 @@ fn subcommand(args: &[String]) -> &[String] {
     args.get(i..).unwrap_or_default()
 }
 
+/// Escriben el índice o el árbol de trabajo: en repos grandes tardan, y cortarlas a los pocos
+/// segundos deja el trabajo a medias.
+fn writes_tree(args: &[String]) -> bool {
+    matches!(
+        args.first().map(String::as_str),
+        Some("add" | "apply" | "clean" | "mv" | "reset" | "restore" | "rm" | "sparse-checkout")
+    )
+}
+
 /// Operaciones locales que pueden tardar mucho o esperar a una persona (firma, hooks).
 fn is_long_command(args: &[String]) -> bool {
     runs_hooks(args)
+        || writes_tree(args)
         || matches!(
             args.first().map(String::as_str),
             Some(
@@ -799,6 +809,21 @@ mod tests {
             limit(&["-c", "commit.gpgsign=true", "commit", "-m", "x"]),
             GitLimit::Total(t.long)
         );
+        // Escriben índice o árbol: cortarlas pronto en un repo grande deja el trabajo a medias.
+        for writer in [
+            "add",
+            "apply",
+            "checkout",
+            "clean",
+            "mv",
+            "reset",
+            "restore",
+            "rm",
+            "sparse-checkout",
+            "switch",
+        ] {
+            assert_eq!(limit(&[writer]), GitLimit::Total(t.long), "{writer}");
+        }
         assert!(t.network <= Duration::from_secs(120));
     }
 
