@@ -357,6 +357,8 @@ Escenario: Calcular niveles de intensidad
 
 ## F-04 · Working tree, staging y commit — P0
 - **F-04.1** Lista de archivos *Unstaged* / *Staged* con estado (nuevo, modificado, borrado, renombrado, conflicto).
+  El nombre de cada archivo es un botón: `Tab` llega a él, `Intro`/`Espacio` lo elige y `↑`/`↓`, `Inicio` y `Fin`
+  recorren la lista. Con más de 500 archivos se pintan por tramos («Mostrar más»); las acciones «todo» afectan a todos.
 - **F-04.2** Stage/unstage por archivo, por todos, y **por hunk o líneas** (patch parcial con `git apply --cached`).
 - **F-04.3** Descartar cambios (archivo/hunk) → confirmación con previsualización del diff que se perderá.
 - **F-04.4** Formulario de commit: resumen (contador 50/72), descripción, *amend*, firma (`-S` si configurada),
@@ -1016,6 +1018,9 @@ sin recordar dónde está cada botón, y consultar los atajos disponibles.
   lector de pantalla oye los nombres (`Cmd+Shift+K`).
 - **F-53.5** **Guardia de escritura**: los atajos globales no se disparan con el foco en `input`, `textarea`,
   `select` o `contenteditable`; la excepción es `Ctrl/Cmd+K`, que siempre abre o cierra la paleta.
+  Tampoco actúan con un diálogo modal abierto (salvo salir y cerrar la propia ayuda de atajos). Con varios diálogos
+  apilados, `Esc` cierra solo el de encima. Los atajos con símbolo (`/`, `,`) admiten Shift, porque en teclados como el
+  español o el alemán hace falta para escribirlo.
 - **F-53.6** **Accesibilidad**: `role="dialog"`/`listbox`, `aria-activedescendant`, foco atrapado durante la paleta
   y devuelto al cerrar, etiquetas `aria-label`, foco visible y contraste AA.
 - **F-53.7** **Chips de filtro (#363)**: con un repositorio abierto, `author:`/`autor:`, `path:`/`ruta:`,
