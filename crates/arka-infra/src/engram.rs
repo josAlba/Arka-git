@@ -64,7 +64,9 @@ impl EngramEnricher {
     }
 
     fn client(&self) -> Option<reqwest::Client> {
+        // Engram suele ser local: un proxy del entorno recibiría la consulta y el token.
         reqwest::Client::builder()
+            .no_proxy()
             .timeout(self.timeout)
             .connect_timeout(self.timeout)
             .user_agent(concat!("ArkaGit/", env!("CARGO_PKG_VERSION")))

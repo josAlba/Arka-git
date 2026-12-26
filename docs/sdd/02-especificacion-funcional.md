@@ -972,6 +972,8 @@ firma) y que cada repo use el correcto, pudiendo cambiarlo en un clic, para no s
 - **F-20.5** Aviso preventivo: si el email del repo no coincide con la regla aplicable (o no hay identidad), el botón
   Commit muestra "⚠ Vas a commitear como X" con opción de cambiar.
 - **F-20.6** Importar la identidad global actual como primer perfil al iniciar por primera vez.
+  Al sincronizarla después, el perfil se busca por email; el nombre solo lo identifica si es el perfil global activo.
+  Otro perfil con el mismo nombre y distinto email no se modifica: se crea uno nuevo.
 ```gherkin
 Escenario: Regla automática por carpeta
   Dado un perfil "Trabajo" con email "ana@empresa.com" y regla "~/work/**"
@@ -1159,6 +1161,7 @@ todo lo externo es un puerto con implementación nula; sin secretos (deny-list a
 - Desactivar bloquea consultas nuevas **y cierra las existentes**; salir de Arka cierra el servicio.
 - Volver a abrir con MCP activado restablece el acceso sin comandos ni arranques manuales.
 - Revocación por cliente y por repositorio; el servidor es de solo lectura.
+- Atiende como máximo 32 conexiones a la vez; las que sobran se cierran.
 
 ### F-21.7 Reservada (no aplicable en esta épica)
 
@@ -1323,6 +1326,7 @@ aunque el mensaje del commit no lo diga. Decisión técnica en
 - **Automática y opcional por repositorio** (desactivada por defecto): al activarla se apunta la fecha de activación y
   solo se revisan los commits nuevos de HEAD (primer padre) a partir de esa fecha. El historial anterior nunca se
   revisa solo. Cada vez que HEAD cambia, los commits nuevos entran en una cola en segundo plano, que se puede cancelar.
+  El vigía mira para ello `HEAD` y su registro (también los de un worktree enlazado), aunque no cambie ningún archivo.
 - **Revisión manual del historial**: solo commits de la rama principal (`origin/HEAD`, o en su defecto `main`,
   `master` o `trunk`), siguiendo el primer padre para que cada merge cuente como una unidad, del más reciente al más
   antiguo, sin los que ya tienen nota y con un máximo de N (por defecto 50, tope 500). Antes de empezar se muestra un
@@ -1332,6 +1336,8 @@ aunque el mensaje del commit no lo diga. Decisión técnica en
   - Un commit enorme se revisa en modo resumen: mensaje, estadística y lista de archivos, sin diff.
   - Un commit sin cambios no llama a la IA.
   - La revisión automática tiene un tope diario (30 commits por defecto) y al llegar a él se para y lo dice.
+    Cuenta cada respuesta del modelo, también las que no se pueden interpretar; tras dos respuestas inservibles, ese
+    commit deja de intentarse solo hasta reiniciar la app (a mano se puede siempre).
   - La revisión manual solo gasta lo que se confirmó.
 - **Privacidad**: los archivos de la deny-list (F-21.30) se quitan del diff, y el resto se redacta con la misma
   política antes de salir del equipo. Nunca se guardan ni se registran en logs el diff ni la respuesta en bruto.
@@ -2517,7 +2523,10 @@ F-30 (Comparar), F-13 (GitHub) y F-12 (Asistente IA). Issue #191. Esta primera e
 - Envía **una única revisión** con `gh api -X POST repos/{owner}/{repo}/pulls/<n>/reviews --input -`
   (`event: COMMENT`, `commit_id` = head revisado y `comments[]` con `path`, `line`, `side` `LEFT`/`RIGHT` y `body`),
   con argumentos en array y el JSON por stdin. Al publicarse se borran los borradores enviados.
-- Errores: `review.not-a-pr` (revisión de rama), `review.no-drafts`, y los de `gh` (sin sesión, red, 422).
+- GitHub ancla cada comentario al número de línea en `commit_id`. Si el head avanzó desde que se escribió un borrador y
+  su línea ya no es la misma (cambió, se desplazó o el commit no está en local), **no se publica nada** y se dice qué
+  borradores hay que revisar (`review.stale-drafts`); nunca se recolocan solos.
+- Errores: `review.not-a-pr` (revisión de rama), `review.no-drafts`, `review.stale-drafts` y los de `gh` (sin sesión, red, 422).
 
 ### F-33.5 Comentarios publicados en la PR
 - Los comentarios de revisión existentes se leen con `gh api repos/{owner}/{repo}/pulls/<n>/comments --paginate` y se

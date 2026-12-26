@@ -18,6 +18,8 @@ pub trait GitHubReader: Send + Sync {
     async fn status(&self) -> AppResult<ForgeStatus>;
     /// F-13.2: PRs abiertas del repositorio.
     async fn list_pull_requests(&self, repo: &str) -> AppResult<Vec<PullRequest>>;
+    /// F-12.7: PR abierta de la rama actual, si la hay.
+    async fn current_pull_request(&self, repo: &str) -> AppResult<Option<u32>>;
     /// F-13.2: detalle con cuerpo, checks y commits.
     async fn pull_request(&self, repo: &str, number: u32) -> AppResult<PullRequestDetail>;
     /// F-13.5: issues abiertas.

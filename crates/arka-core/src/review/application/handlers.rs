@@ -73,6 +73,13 @@ async fn resolve_head(
         .map_err(|e| explain_unknown(e, &target.head))
 }
 
+fn first_line(out: &str) -> Option<String> {
+    out.lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .map(str::to_string)
+}
+
 pub(super) async fn resolve_range(
     compare: &dyn RefCompareGateway,
     repo: &str,
@@ -86,13 +93,7 @@ pub(super) async fn resolve_range(
     let merge_base = if base_hash == head_hash {
         None
     } else {
-        compare
-            .merge_base(repo, &base_hash, &head_hash)
-            .await?
-            .lines()
-            .map(str::trim)
-            .find(|l| !l.is_empty())
-            .map(str::to_string)
+        first_line(&compare.merge_base(repo, &base_hash, &head_hash).await?)
     };
     Ok(ResolvedRange {
         base_hash,
@@ -310,6 +311,39 @@ impl Handler<DeleteReviewDraft> for DeleteReviewDraftHandler {
 
 // ─────────────── review.publish ───────────────
 
+/// ¿La línea del borrador ya no es la misma en el rango actual? GitHub la ancla por número, así que
+/// ante la duda (el commit no está en local) se considera movida.
+async fn draft_moved(
+    compare: &dyn RefCompareGateway,
+    repo: &str,
+    range: &ResolvedRange,
+    draft: &DraftComment,
+) -> bool {
+    if same_commit(&draft.commit, &range.head_hash) {
+        return false;
+    }
+    let (from, to) = match draft.side {
+        ReviewSideDto::Right => (draft.commit.clone(), range.head_hash.as_str()),
+        // El lado base solo se mueve si cambia el ancestro común (rebase, merge de la base).
+        ReviewSideDto::Left => {
+            let base = compare
+                .merge_base(repo, &range.base_hash, &draft.commit)
+                .await;
+            let Some(base) = base.ok().and_then(|out| first_line(&out)) else {
+                return true;
+            };
+            (base, range.from())
+        }
+    };
+    if same_commit(&from, to) {
+        return false;
+    }
+    match compare.file_diff(repo, &from, to, &draft.path).await {
+        Ok(diff) => crate::review::domain::line_moved(&diff, draft.line),
+        Err(_) => true,
+    }
+}
+
 /// F-33.4: publica los borradores como una única revisión de la PR y los borra al terminar.
 pub struct PublishReviewHandler {
     compare: Arc<dyn RefCompareGateway>,
@@ -349,9 +383,35 @@ impl Handler<PublishReview> for PublishReviewHandler {
                 "No hay comentarios en borrador que publicar",
             );
         }
-        let head = resolve_head(self.compare.as_ref(), &p.repo, &target).await?;
+        let compare = self.compare.as_ref();
+        let range = resolve_range(compare, &p.repo, &target).await?;
+        let checks: Vec<_> = drafts
+            .iter()
+            .map(|d| draft_moved(compare, &p.repo, &range, d))
+            .collect();
+        let moved: Vec<bool> = futures::stream::iter(checks)
+            .buffered(TRACK_CONCURRENCY)
+            .collect()
+            .await;
+        let stale: Vec<String> = drafts
+            .iter()
+            .zip(moved)
+            .filter(|(_, moved)| *moved)
+            .map(|(d, _)| format!("{}:{}", d.path, d.line))
+            .collect();
+        if !stale.is_empty() {
+            return fail(
+                "review.stale-drafts",
+                format!(
+                    "Hay commits nuevos y estas líneas comentadas ya no son las mismas: {}. \
+                     Edita y guarda esos borradores sobre la versión actual, o bórralos, y vuelve \
+                     a publicar.",
+                    stale.join(", ")
+                ),
+            );
+        }
         let submission = ReviewSubmission {
-            commit_id: head,
+            commit_id: range.head_hash,
             body: p.body.trim().to_string(),
             comments: drafts
                 .iter()
@@ -961,6 +1021,57 @@ mod tests {
         s.save(None, 3, "Uno", &head()).unwrap();
         assert_eq!(s.publish(Some(7)).unwrap_err().code, "gh.not-authenticated");
         assert_eq!(s.open(Some(7)).unwrap().drafts.len(), 1);
+    }
+
+    /// GitHub ancla cada comentario a su número de línea en `commit_id`.
+    #[test]
+    fn f_33_4_no_publica_borradores_cuya_linea_se_movio_con_el_head() {
+        let mut c = compare();
+        c.diffs.insert(
+            format!("{OLD_HEAD}..{}:src/a.rs", head()),
+            "@@ -5,2 +5,3 @@\n 5\n+nueva\n 6\n".into(),
+        );
+        c.missing = vec!["d".repeat(40)];
+        let s = setup_with(c, FakeReviewGateway::default());
+        let save = SaveReviewDraftHandler::new(
+            s.store.clone(),
+            Arc::new(SeqDraftIds::default()),
+            Arc::new(FixedClock::at("2026-12-09T10:00:00Z")),
+        );
+        for (line, commit) in [(3, OLD_HEAD), (8, OLD_HEAD), (9, &"d".repeat(40))] {
+            run(
+                &save,
+                SaveReviewDraft {
+                    repo: "/r".into(),
+                    target: target(Some(7)),
+                    id: None,
+                    path: "src/a.rs".into(),
+                    line,
+                    side: ReviewSideDto::Right,
+                    body: format!("L{line}"),
+                    commit: commit.into(),
+                },
+            )
+            .unwrap();
+        }
+        let e = s.publish(Some(7)).unwrap_err();
+        assert_eq!(e.code, "review.stale-drafts");
+        assert!(
+            e.message.contains("src/a.rs:8, src/a.rs:9"),
+            "{}",
+            e.message
+        );
+        assert!(!e.message.contains("src/a.rs:3"), "{}", e.message);
+        assert!(s.gateway.published().is_empty());
+        let drafts = s.open(Some(7)).unwrap().drafts;
+        assert_eq!(drafts.len(), 3, "no se pierde ninguno");
+
+        // Al volver a guardarlos sobre el head actual se publican.
+        for d in drafts.iter().filter(|d| d.line > 3) {
+            s.save(Some(&d.id), d.line, &d.body, &head()).unwrap();
+        }
+        s.publish(Some(7)).unwrap();
+        assert_eq!(s.gateway.published()[0].1.comments.len(), 3);
     }
 
     fn published(
