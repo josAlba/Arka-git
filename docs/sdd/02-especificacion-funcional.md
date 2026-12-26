@@ -796,6 +796,9 @@ como si fueran pestañas, sin recordar comandos.
   más «+ Nuevo worktree» y «Limpiar huérfanos». Clic = cambiar el contexto de toda la vista a ese worktree.
   El nombre accesible del botón empieza por la rama visible. `Escape`, elegir un worktree o abrir un diálogo desde
   el panel lo cierran y devuelven el foco al botón; al cerrar ese diálogo, el foco vuelve también al botón.
+  Con más de un worktree, el panel incluye un **buscador** que recibe el foco al abrirlo y filtra por rama o por
+  nombre de carpeta (parcial, sin mayúsculas ni acentos), resalta la coincidencia y avisa si no hay resultados.
+  `↑`/`↓` recorren las filas, `Enter` elige el primer resultado y `Escape` limpia la búsqueda antes de cerrar el panel.
 - **F-16.2** Crear worktree (wizard 3 pasos): **rama** (existente o nueva desde X) → **carpeta** (sugerida:
   `../<repo>.worktrees/<rama>`) → **resumen** → `git worktree add [-b <nueva>] <ruta> <ref>`. Se abre en una sub-pestaña.
   (#370) También desde el diálogo **Crear rama** (F-05) con «Crear en un worktree nuevo»: `git worktree add -b` en una

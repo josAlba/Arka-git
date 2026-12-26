@@ -3298,6 +3298,13 @@ select {
   color: var(--fg-0);
 }
 .worktabs-heading .icon { color: var(--accent); }
+/* F-16.1: mismo buscador que la barra lateral, fijo sobre la lista. */
+.worktree-popover .worktabs-search {
+  flex: none;
+  position: relative;
+  margin: 0;
+}
+.worktabs-search-empty { overflow-wrap: anywhere; }
 .worktabs-list {
   display: flex;
   flex-direction: column;

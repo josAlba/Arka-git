@@ -4,6 +4,11 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+### Añadido
+
+- **Buscador en el selector de worktrees** (F-16.1): filtra por rama o carpeta, resalta la coincidencia y se maneja
+  con el teclado (`↑`/`↓`, `Enter` y `Escape`).
+
 ## [0.23.1] - 2026-12-20
 
 ### Corregido

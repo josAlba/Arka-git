@@ -99,3 +99,45 @@ test('el selector de worktrees muestra la ruta, respeta movimiento reducido y de
   await page.keyboard.press('Escape');
   await expect(trigger).toBeFocused();
 });
+
+test('F-16.1 · el buscador filtra los worktrees y se maneja con el teclado', async ({ page }) => {
+  await gotoProjects(page);
+  await openMainRepo(page);
+  const trigger = page.locator('.worktree-switch');
+  await trigger.click();
+  const menu = page.locator('.worktree-popover');
+  const search = menu.getByRole('searchbox', { name: 'Buscar worktrees' });
+  const rows = menu.locator('.worktab-tab');
+  await expect(search).toBeFocused();
+  const total = await rows.count();
+  expect(total).toBeGreaterThan(1);
+
+  await search.fill('BACKUP');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first().locator('strong')).toHaveText('feature/backup');
+  await expect(rows.first().locator('strong mark')).toHaveText('backup');
+  await shot(page, '7-buscador-worktrees');
+
+  await search.fill('no-existe');
+  await expect(rows).toHaveCount(0);
+  await expect(menu).toContainText('Ningún resultado para «no-existe»');
+
+  await page.keyboard.press('Escape');
+  await expect(search).toHaveValue('');
+  await expect(search).toBeFocused();
+  await expect(rows).toHaveCount(total);
+  await page.keyboard.press('ArrowDown');
+  await expect(rows.first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+
+  await trigger.click();
+  await search.fill('backup');
+  await page.keyboard.press('Enter');
+  await expect(menu).toHaveCount(0);
+  // El mock responde siempre la misma rama en `vc.status`: se comprueba la fila activa.
+  await trigger.click();
+  await expect(search).toHaveValue('');
+  await expect(menu.locator('.worktab.active strong')).toHaveText('feature/backup');
+});

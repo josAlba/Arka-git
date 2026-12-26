@@ -8,17 +8,20 @@ use arka_contract::{
 };
 use leptos::prelude::*;
 
+use crate::components::highlight::Highlighted;
 use crate::components::ui::{Callout, CommandPreview, Dialog, Field, Toggle, Wizard};
 use crate::components::worktree_removals::{RemovalProgress, start_removal};
 use crate::format::{basename, format_bytes, volume_for_path, worktree_color};
-use crate::i18n::{t, tf, tp, ts};
+use crate::i18n::{t, tf, tp, tpf, ts};
 use crate::icons::Icon;
 use crate::ipc::call;
 use crate::repo_bars::{active_worktree_index, is_active_worktree};
+use crate::sidebar_search::result_key_target;
 use crate::store::{Store, TerminalRequest, ToastKind};
 use crate::util::{spawn, use_async};
 use crate::worktree_labels::{
-    branch_label, dirty_badge, dirty_title, lock_action_label, switch_name_suffix,
+    branch_label, dirty_badge, dirty_title, lock_action_label, split_folder, switch_name_suffix,
+    worktree_matches,
 };
 use crate::worktree_removal::short_name;
 
@@ -146,6 +149,10 @@ pub fn WorktreeBar(
     let store = Store::get();
     // #281: el selector vive en la barra del repositorio; la lista se abre en un panel.
     let open = RwSignal::new(false);
+    // F-16.1: buscador del panel, por rama o carpeta. Se vacía cada vez que se abre.
+    let query = RwSignal::new(String::new());
+    let search_input = NodeRef::<leptos::html::Input>::new();
+    let searching = move || query.with(|q| !q.trim().is_empty());
     let trigger = NodeRef::<leptos::html::Button>::new();
     let close = move |refocus: bool| {
         open.set(false);
@@ -283,8 +290,11 @@ pub fn WorktreeBar(
         let items = list.data.get().unwrap_or_default();
         items
             .into_iter()
+            .filter(|w| query.with(|q| worktree_matches(w.branch.as_deref(), &w.path, q)))
             .map(|w| {
                 let path = w.path.clone();
+                let (parent, folder) = split_folder(&path);
+                let (parent, folder) = (parent.to_string(), folder.to_string());
                 let branch = branch_label(w.branch.as_deref());
                 let label = branch.clone();
                 let is_main = w.is_main;
@@ -332,8 +342,12 @@ pub fn WorktreeBar(
                             <span class="worktree-dot" style=format!("background: {tab_color}")></span>
                             <Icon name="branch" />
                             <span class="worktab-location">
-                                <strong class="ellipsis">{label}</strong>
-                                <span class="worktab-path ellipsis" dir="rtl" aria-hidden="true"><bdi dir="ltr">{path.clone()}</bdi></span>
+                                <strong class="ellipsis">
+                                    <Highlighted full=label.clone() label=label query=query />
+                                </strong>
+                                <span class="worktab-path ellipsis" dir="rtl" aria-hidden="true">
+                                    <bdi dir="ltr">{parent}<Highlighted full=folder.clone() label=folder query=query /></bdi>
+                                </span>
                             </span>
                             {is_main.then(|| view! { <span class="worktab-main">{move || t("worktrees.main")}</span> })}
                             {is_offline
@@ -469,9 +483,33 @@ pub fn WorktreeBar(
         })
     };
     let count = move || list.data.with(|d| d.as_ref().map_or(0, Vec::len));
+    let matching = move || {
+        list.data.with(|d| {
+            d.as_ref().map_or(0, |items| {
+                query.with(|q| {
+                    items
+                        .iter()
+                        .filter(|w| worktree_matches(w.branch.as_deref(), &w.path, q))
+                        .count()
+                })
+            })
+        })
+    };
+    let clear_search = move || {
+        query.set(String::new());
+        if let Some(el) = search_input.get_untracked() {
+            let _ = el.focus();
+        }
+    };
     let open_popover = move || {
+        query.set(String::new());
         open.set(true);
         request_animation_frame(move || {
+            // Con varios worktrees se empieza a escribir directamente en el buscador.
+            if let Some(el) = search_input.get_untracked() {
+                let _ = el.focus();
+                return;
+            }
             let target = document()
                 .query_selector("#worktree-popover .worktab.active .worktab-tab")
                 .ok()
@@ -490,10 +528,56 @@ pub fn WorktreeBar(
         });
     };
     let on_popover_keydown = move |e: leptos::ev::KeyboardEvent| {
-        if e.key() == "Escape" {
+        if e.is_composing() {
+            return;
+        }
+        let key = e.key();
+        if key == "Escape" {
             e.prevent_default();
             e.stop_propagation();
-            close(true);
+            // El primer Escape limpia la búsqueda; el siguiente cierra el panel.
+            if query.with_untracked(|q| !q.is_empty()) {
+                clear_search();
+            } else {
+                close(true);
+            }
+            return;
+        }
+        // Flechas y Enter solo desde el buscador o desde una fila, no desde sus acciones.
+        let Some(target) = e
+            .target()
+            .and_then(|t| wasm_bindgen::JsCast::dyn_into::<web_sys::HtmlElement>(t).ok())
+        else {
+            return;
+        };
+        let from_input = target.class_list().contains("sidebar-search-input");
+        if !from_input && !target.class_list().contains("worktab-tab") {
+            return;
+        }
+        let rows: Vec<web_sys::HtmlElement> = document()
+            .query_selector_all("#worktree-popover .worktab-tab")
+            .ok()
+            .map(|nodes| {
+                (0..nodes.length())
+                    .filter_map(|i| nodes.item(i))
+                    .filter_map(|n| wasm_bindgen::JsCast::dyn_into::<web_sys::HtmlElement>(n).ok())
+                    .collect()
+            })
+            .unwrap_or_default();
+        if from_input && key == "Enter" {
+            e.prevent_default();
+            // Enter elige el primer resultado, solo si se ha buscado algo.
+            if query.with_untracked(|q| !q.trim().is_empty())
+                && let Some(first) = rows.first()
+            {
+                first.click();
+            }
+            return;
+        }
+        let current = rows.iter().position(|r| r.is_same_node(Some(&target)));
+        if let Some(next) = result_key_target(&key, current, rows.len()) {
+            e.prevent_default();
+            let _ = rows[next].focus();
         }
     };
 
@@ -553,9 +637,52 @@ pub fn WorktreeBar(
                         {move || t("worktrees.group")}
                         <span class="worktree-switch-count">{count}</span>
                     </div>
+                    <Show when=move || { count() > 1 }>
+                        <div class="sidebar-search worktabs-search">
+                            <span class="sidebar-search-icon" aria-hidden="true"><Icon name="search" /></span>
+                            <input
+                                type="search"
+                                role="searchbox"
+                                class="sidebar-search-input"
+                                node_ref=search_input
+                                placeholder=move || t("worktrees.search_placeholder")
+                                aria-label=move || t("worktrees.search_label")
+                                aria-describedby="worktree-search-status"
+                                autocomplete="off"
+                                spellcheck="false"
+                                prop:value=move || query.get()
+                                on:input=move |e| query.set(event_target_value(&e))
+                            />
+                            <Show when=searching>
+                                <button
+                                    type="button"
+                                    class="sidebar-search-clear"
+                                    aria-label=move || t("sidebar.search_clear")
+                                    title=move || t("sidebar.search_clear")
+                                    on:click=move |_| clear_search()
+                                >
+                                    <Icon name="close" />
+                                </button>
+                            </Show>
+                        </div>
+                    </Show>
+                    <p id="worktree-search-status" class="sr-only" role="status" aria-live="polite">
+                        {move || {
+                            if searching() {
+                                tpf("sidebar.search_results_one", "sidebar.search_results_other", matching(), &[])
+                            } else {
+                                String::new()
+                            }
+                        }}
+                    </p>
                     <div class="worktabs-list" role="group" aria-label=move || t("worktrees.group")>
                         {tabs}
                     </div>
+                    <Show when=move || { searching() && matching() == 0 }>
+                        <div class="side-empty worktabs-search-empty">
+                            {move || tf("sidebar.search_none", &[("query", query.get().trim().to_string())])}
+                        </div>
+                    </Show>
                     {empty()}
                     <div class="worktabs-actions">
                         <button
