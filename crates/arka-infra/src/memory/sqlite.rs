@@ -499,6 +499,21 @@ impl SqliteMemoryStore {
         Ok((id, path, conn))
     }
 
+    /// Índice ya creado, para lecturas: `None` si el repositorio no tiene (no se crea nada).
+    fn open_existing(&self, repo: &str) -> AppResult<Option<Connection>> {
+        let path = self.index_path(&self.existing_repo_id(repo));
+        if !path.exists() {
+            return Ok(None);
+        }
+        let mut conn = self.connect(&path)?;
+        conn.busy_timeout(Duration::from_millis(5_000))
+            .map_err(|e| db_err("busy_timeout", e))?;
+        if !self.read_only {
+            Self::migrate(&mut conn)?;
+        }
+        Ok(Some(conn))
+    }
+
     fn migrate(conn: &mut Connection) -> AppResult<()> {
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
@@ -1648,7 +1663,9 @@ struct StoredSettings {
 #[async_trait]
 impl CommitInsightStore for SqliteMemoryStore {
     async fn review_settings(&self, repo: &str) -> AppResult<ReviewSettings> {
-        let (_, _, conn) = self.open_index(repo)?;
+        let Some(conn) = self.open_existing(repo)? else {
+            return Ok(ReviewSettings::default());
+        };
         let raw = conn
             .query_row(
                 "SELECT value FROM meta WHERE key=?1",
@@ -1688,7 +1705,9 @@ impl CommitInsightStore for SqliteMemoryStore {
     }
 
     async fn reviewed_shas(&self, repo: &str) -> AppResult<BTreeSet<String>> {
-        let (_, _, conn) = self.open_index(repo)?;
+        let Some(conn) = self.open_existing(repo)? else {
+            return Ok(BTreeSet::new());
+        };
         let mut stmt = conn
             .prepare("SELECT sha FROM commit_insights")
             .map_err(|e| db_err("leer notas", e))?;
@@ -1730,7 +1749,9 @@ impl CommitInsightStore for SqliteMemoryStore {
         limit: u32,
         path: Option<&str>,
     ) -> AppResult<Vec<CommitInsightDto>> {
-        let (_, _, conn) = self.open_index(repo)?;
+        let Some(conn) = self.open_existing(repo)? else {
+            return Ok(Vec::new());
+        };
         let rows: Vec<String> = match path
             .map(|p| p.trim_end_matches('/'))
             .filter(|p| !p.is_empty())
@@ -1775,7 +1796,9 @@ fn publish_key(target: &str) -> String {
 #[async_trait]
 impl NoteOutbox for SqliteMemoryStore {
     async fn publish_enabled(&self, repo: &str, target: &str) -> AppResult<bool> {
-        let (_, _, conn) = self.open_index(repo)?;
+        let Some(conn) = self.open_existing(repo)? else {
+            return Ok(false);
+        };
         let raw = conn
             .query_row(
                 "SELECT value FROM meta WHERE key=?1",
@@ -1823,7 +1846,9 @@ impl NoteOutbox for SqliteMemoryStore {
         now: i64,
         limit: u32,
     ) -> AppResult<Vec<OutboxEntry>> {
-        let (_, _, conn) = self.open_index(repo)?;
+        let Some(conn) = self.open_existing(repo)? else {
+            return Ok(Vec::new());
+        };
         let mut stmt = conn
             .prepare(
                 "SELECT note_json, attempts FROM external_exports
@@ -1900,7 +1925,9 @@ impl NoteOutbox for SqliteMemoryStore {
     }
 
     async fn counts(&self, repo: &str, target: &str) -> AppResult<OutboxCounts> {
-        let (_, _, conn) = self.open_index(repo)?;
+        let Some(conn) = self.open_existing(repo)? else {
+            return Ok(OutboxCounts::default());
+        };
         let mut stmt = conn
             .prepare(
                 "SELECT status, COUNT(*) FROM external_exports WHERE target=?1 GROUP BY status",
@@ -1924,7 +1951,9 @@ impl NoteOutbox for SqliteMemoryStore {
     }
 
     async fn known(&self, repo: &str, target: &str) -> AppResult<BTreeSet<String>> {
-        let (_, _, conn) = self.open_index(repo)?;
+        let Some(conn) = self.open_existing(repo)? else {
+            return Ok(BTreeSet::new());
+        };
         let mut stmt = conn
             .prepare("SELECT sha FROM external_exports WHERE target=?1")
             .map_err(|e| db_err("leer bandeja", e))?;
@@ -1935,7 +1964,9 @@ impl NoteOutbox for SqliteMemoryStore {
     }
 
     async fn last_error(&self, repo: &str, target: &str) -> AppResult<Option<String>> {
-        let (_, _, conn) = self.open_index(repo)?;
+        let Some(conn) = self.open_existing(repo)? else {
+            return Ok(None);
+        };
         conn.query_row(
             "SELECT last_error FROM external_exports
              WHERE target=?1 AND status<>'published' AND last_error IS NOT NULL
@@ -2252,6 +2283,30 @@ mod tests {
         store.delete(&path).await.unwrap();
         assert!(store.insights(&path, 10, None).await.unwrap().is_empty());
         assert!(!store.review_settings(&path).await.unwrap().auto);
+    }
+
+    /// Un repositorio sin memoria no gana carpeta, base ni registro por consultar su estado.
+    #[tokio::test]
+    async fn f_21_33_leer_notas_ajustes_y_bandeja_no_crea_el_indice() {
+        let (dir, store) = store();
+        let repo = tempdir().unwrap();
+        fs::create_dir_all(repo.path().join(".git")).unwrap();
+        let path = repo.path().to_string_lossy().to_string();
+        assert!(!store.review_settings(&path).await.unwrap().auto);
+        assert!(store.reviewed_shas(&path).await.unwrap().is_empty());
+        assert!(store.insights(&path, 10, None).await.unwrap().is_empty());
+        assert!(!store.publish_enabled(&path, "engram").await.unwrap());
+        assert!(store.due(&path, "engram", 1, 10).await.unwrap().is_empty());
+        assert_eq!(store.counts(&path, "engram").await.unwrap().pending, 0);
+        assert!(store.known(&path, "engram").await.unwrap().is_empty());
+        assert_eq!(store.last_error(&path, "engram").await.unwrap(), None);
+        assert!(!repo.path().join(".git/arka").exists());
+        let folders = fs::read_dir(dir.path().join(INDEX_DIR))
+            .unwrap()
+            .flatten()
+            .filter(|e| e.path().is_dir())
+            .count();
+        assert_eq!(folders, 0);
     }
 
     #[tokio::test]
