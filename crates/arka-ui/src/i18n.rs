@@ -9210,6 +9210,16 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("terminal.title", "Terminal", "Terminal"),
     entry!(
+        "terminal.closed_one",
+        "Se ha cerrado 1 terminal",
+        "1 terminal closed"
+    ),
+    entry!(
+        "terminal.closed_many",
+        "Se han cerrado {n} terminales",
+        "{n} terminals closed"
+    ),
+    entry!(
         "terminal.open_failed",
         "No se pudo abrir la terminal",
         "Could not open the terminal"

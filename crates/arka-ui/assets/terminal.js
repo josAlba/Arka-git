@@ -6,6 +6,8 @@
  *   propio contenedor: `arka-term-data` y `arka-term-resize` (burbujean hasta el panel de Rust).
  *   No hay closures globales ni callbacks de Rust dentro de JS.
  * - Lee los colores del tema de las CSS vars para que la terminal siga a `data-theme`.
+ * - Al desmontarse el panel (cambio de pestaña) el terminal no se destruye: `detach` lo suelta y el
+ *   siguiente `create` lo vuelve a colgar con su historial. Solo `dispose` lo destruye.
  * - Guarda en búfer los datos que lleguen antes de que el contenedor esté montado.
  * - Control de flujo (#331): cada lote se escribe con `term.write(data, cb)` y, cuando xterm lo ha
  *   procesado, se emite `arka-term-ack` en `window` con los bytes UTF-8 del lote para que Rust
@@ -93,10 +95,27 @@
     );
   }
 
+  /* Cuelga en `el` un terminal ya creado (con su historial) y sigue su tamaño. */
+  function attach(entry, el) {
+    if (entry.observer) entry.observer.disconnect();
+    delete entry.el._arkaTerm;
+    delete entry.el._arkaFit;
+    entry.el = el;
+    el._arkaTerm = entry.term;
+    el._arkaFit = entry.resizeNow;
+    if (entry.term.element && entry.term.element.parentNode !== el) {
+      el.appendChild(entry.term.element);
+    }
+    if (entry.observer) entry.observer.observe(el);
+    setTimeout(entry.resizeNow, 0);
+  }
+
   api.create = function (id, el) {
     if (!el) return false;
-    if (terms.has(id) && terms.get(id).el === el) return true;
-    if (terms.has(id)) api.dispose(id);
+    if (terms.has(id)) {
+      if (terms.get(id).el !== el) attach(terms.get(id), el);
+      return true;
+    }
 
     var TerminalCtor = window.Terminal;
     if (!TerminalCtor) {
@@ -119,8 +138,11 @@
     if (fit) term.loadAddon(fit);
 
     term.open(el);
+    // `entry.el` cambia si el panel se desmonta y se vuelve a montar.
+    var entry = { term: term, fit: fit, el: el, observer: null, resizeNow: resizeNow };
 
     function resizeNow() {
+      var el = entry.el;
       if (!el.isConnected) return;
       var rect = el.getBoundingClientRect();
       if (rect.width < 4 || rect.height < 4) return;
@@ -145,7 +167,7 @@
     }
 
     term.onData(function (data) {
-      el.dispatchEvent(
+      entry.el.dispatchEvent(
         new CustomEvent('arka-term-data', {
           bubbles: true,
           detail: { id: id, data: data }
@@ -153,15 +175,14 @@
       );
     });
 
-    var observer = null;
     if (typeof ResizeObserver === 'function') {
-      observer = new ResizeObserver(schedule);
-      observer.observe(el);
+      entry.observer = new ResizeObserver(schedule);
+      entry.observer.observe(el);
     }
 
     el._arkaTerm = term;
     el._arkaFit = resizeNow;
-    terms.set(id, { term: term, fit: fit, el: el, observer: observer });
+    terms.set(id, entry);
 
     var pending = buffers.get(id) || [];
     buffers.delete(id);
@@ -204,6 +225,12 @@
   api.focus = function (id) {
     var entry = terms.get(id);
     if (entry) entry.term.focus();
+  };
+
+  /* El panel se desmonta pero la sesión sigue: el terminal conserva su historial y su salida. */
+  api.detach = function (id) {
+    var entry = terms.get(id);
+    if (entry && entry.observer) entry.observer.disconnect();
   };
 
   api.dispose = function (id) {

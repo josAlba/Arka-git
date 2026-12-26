@@ -892,6 +892,8 @@ servidores o comandos en cada rama en paralelo.
   a un worktree y muestra su rama como título (`feature/login · zsh`). Al desplegar el panel dentro de un repositorio
   se abre directamente una terminal en el worktree activo si aún no tiene ninguna; plegar y desplegar no duplica
   sesiones y cerrar la última pestaña con el panel abierto no abre otra.
+  Las sesiones sobreviven a cambiar de pestaña de repositorio: al volver, cada terminal conserva su historial y la
+  salida que llegó mientras tanto. Cerrar la pestaña del repositorio cierra sus terminales y lo avisa.
 - **F-18.2** Botón "＞_" en cada sub-pestaña de worktree y en el menú contextual: "Abrir terminal aquí" → nueva
   pestaña de terminal con `cwd` = ruta del worktree.
 - **F-18.3** Al cambiar de worktree, el panel filtra/resalta las terminales de ese worktree (opción "mostrar todas").

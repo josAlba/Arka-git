@@ -11,6 +11,8 @@ use arka_contract::{
 use leptos::prelude::*;
 
 use crate::autofetch::FetchState;
+use crate::format::basename;
+use crate::i18n::tp;
 use crate::ipc::call;
 use crate::panels::{self, PanelSpec};
 use crate::session_state::{
@@ -757,6 +759,15 @@ impl Store {
     }
 
     pub fn close_repo(&self, path: &str) {
+        // Antes de soltar el estado: después ya no se sabría qué sesiones cerrar.
+        let closed = self.close_terminals(path);
+        if closed > 0 {
+            self.toast(
+                ToastKind::Info,
+                tp("terminal.closed_one", "terminal.closed_many", closed),
+                Some(basename(path).to_string()),
+            );
+        }
         // #338: libera el estado de la pestaña y su snapshot (la tarjeta lo vuelve a pedir
         // al verse, ya con el estado posterior al trabajo en el repositorio).
         self.repos.update_value(|m| {
@@ -981,6 +992,33 @@ impl Store {
 
     pub fn terminals(&self, repo: &str) -> RwSignal<Vec<TerminalTab>> {
         RwSignal::from(self.arc(repo).terminals)
+    }
+
+    /// ¿Sigue abierta la pestaña de terminal? Sin señales de componente: lo preguntan los canales
+    /// del PTY, que siguen vivos con el panel desmontado.
+    pub fn has_terminal(&self, repo: &str, id: &str) -> bool {
+        self.repos
+            .with_value(|m| m.get(repo).map(|r| r.terminals.clone()))
+            .is_some_and(|list| list.with_untracked(|list| list.iter().any(|t| t.id == id)))
+    }
+
+    /// F-18: mata las terminales de un repositorio que se cierra (nadie podría volver a verlas) y
+    /// devuelve cuántas seguían vivas.
+    fn close_terminals(&self, repo: &str) -> usize {
+        let Some(list) = self
+            .repos
+            .with_value(|m| m.get(repo).map(|r| r.terminals.clone()))
+        else {
+            return 0;
+        };
+        let tabs = list.get_untracked();
+        list.set(Vec::new());
+        let alive = tabs.iter().filter(|tab| tab.alive).count();
+        for tab in tabs {
+            crate::terminal::dispose(&tab.id);
+            spawn(crate::terminal::close(tab.id, tab.session_id));
+        }
+        alive
     }
 
     pub fn terminal_panel_open(&self, repo: &str) -> RwSignal<bool> {
