@@ -38,8 +38,10 @@ pub mod entity_status;
 pub mod fetch_all;
 pub mod fetch_changes;
 pub mod file_history_timeline;
+pub mod file_list;
 pub mod file_stage;
 pub mod file_tree;
+pub mod force_push_view;
 pub mod forges;
 pub mod format;
 pub mod git_config;
@@ -58,9 +60,11 @@ pub mod history_layout;
 pub mod i18n;
 pub mod icon_set;
 pub mod improvements;
+pub mod load_gate;
 pub mod markdown;
 pub mod memory_graph;
 pub mod metro_map;
+pub mod modal_stack;
 pub mod palette_query;
 pub mod panels;
 pub mod patches;
@@ -108,6 +112,8 @@ mod icons;
 mod ipc;
 #[cfg(target_arch = "wasm32")]
 mod notify;
+#[cfg(target_arch = "wasm32")]
+mod push_commit;
 #[cfg(target_arch = "wasm32")]
 mod screens;
 #[cfg(target_arch = "wasm32")]

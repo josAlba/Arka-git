@@ -4,22 +4,54 @@
 //! Los eventos de xterm viajan como `CustomEvent` en el contenedor (ver `assets/terminal.js`); los
 //! bytes del PTY llegan por `Channel` de Tauri. No se usan closures globales ni `eval`.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use arka_contract::{ErrorDto, TerminalExitDto, TerminalOpenedDto};
 use js_sys::{Function, Object, Reflect};
 use leptos::prelude::GetUntracked;
+use leptos::task::spawn_local;
 use serde::de::DeserializeOwned;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
 use crate::ipc::{self, ChannelHandle};
 
-thread_local! {
+/// Lo que mantiene viva una pestaña, esté o no montado su panel.
+struct LiveSession {
+    session_id: String,
     /// Los canales deben seguir vivos después de que `terminal_open` retorne.
-    static CHANNELS: RefCell<HashMap<String, (ChannelHandle, ChannelHandle)>> =
-        RefCell::new(HashMap::new());
+    _channels: (ChannelHandle, ChannelHandle),
+}
+
+thread_local! {
+    /// Sesiones abiertas por id de pestaña.
+    static SESSIONS: RefCell<HashMap<String, LiveSession>> = RefCell::new(HashMap::new());
+    static ACKS_INSTALLED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Control de flujo (#331): xterm acusa cada lote pintado; sin acuses el backend deja de leer el
+/// PTY. Se escucha una vez para toda la app, no en el panel: con otra pestaña a la vista el panel
+/// no existe, pero la terminal sigue recibiendo salida.
+fn install_acks() {
+    if ACKS_INSTALLED.replace(true) {
+        return;
+    }
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let handler = Closure::<dyn Fn(web_sys::Event)>::new(|event: web_sys::Event| {
+        let Some((id, bytes)) = ack_event(&event) else {
+            return;
+        };
+        let session = SESSIONS.with(|s| s.borrow().get(&id).map(|s| s.session_id.clone()));
+        if let Some(session) = session {
+            spawn_local(ack(session, bytes));
+        }
+    });
+    let _ =
+        window.add_event_listener_with_callback("arka-term-ack", handler.as_ref().unchecked_ref());
+    handler.forget();
 }
 
 fn set(target: &Object, key: &str, value: &JsValue) -> Result<(), ErrorDto> {
@@ -60,6 +92,7 @@ pub async fn open_session(
     on_output: impl Fn(String) + 'static,
     on_exit: impl Fn(TerminalExitDto) + 'static,
 ) -> Result<TerminalOpenedDto, ErrorDto> {
+    install_acks();
     let output = ipc::channel(move |value| {
         if let Some(text) = text_payload(&value) {
             on_output(text);
@@ -95,16 +128,17 @@ pub async fn open_session(
     set(&args, "onOutput", output.value())?;
     set(&args, "onExit", exit.value())?;
 
-    let result = ipc::invoke(command, &args).await;
-    match result {
-        Ok(value) => {
-            CHANNELS.with(|c| {
-                c.borrow_mut().insert(tab_id, (output, exit));
-            });
-            from_js(value)
-        }
-        Err(e) => Err(e),
-    }
+    let opened: TerminalOpenedDto = from_js(ipc::invoke(command, &args).await?)?;
+    SESSIONS.with(|s| {
+        s.borrow_mut().insert(
+            tab_id,
+            LiveSession {
+                session_id: opened.id.clone(),
+                _channels: (output, exit),
+            },
+        );
+    });
+    Ok(opened)
 }
 
 pub async fn write(session_id: String, data: String) {
@@ -118,7 +152,7 @@ pub async fn write(session_id: String, data: String) {
 }
 
 /// Control de flujo (#331): xterm terminó de pintar `bytes` (UTF-8) de salida de la sesión.
-pub async fn ack(session_id: String, bytes: usize) {
+async fn ack(session_id: String, bytes: usize) {
     let args = Object::new();
     if set(&args, "id", &JsValue::from_str(&session_id)).is_err()
         || set(&args, "bytes", &JsValue::from_f64(bytes as f64)).is_err()
@@ -141,8 +175,8 @@ pub async fn resize(session_id: String, cols: u16, rows: u16) {
 
 /// Cierra la sesión en Rust y libera los canales de la pestaña.
 pub async fn close(tab_id: String, session_id: Option<String>) {
-    CHANNELS.with(|c| {
-        c.borrow_mut().remove(&tab_id);
+    SESSIONS.with(|s| {
+        s.borrow_mut().remove(&tab_id);
     });
     let Some(session_id) = session_id else { return };
     let args = Object::new();
@@ -175,7 +209,8 @@ fn call(method: &str, id: &str, element: Option<&web_sys::HtmlElement>) -> bool 
     result.map(|v| v.as_bool().unwrap_or(true)).unwrap_or(false)
 }
 
-/// Monta xterm en el contenedor de la pestaña (idempotente).
+/// Monta xterm en el contenedor de la pestaña (idempotente). Si la pestaña ya tenía terminal (el
+/// panel se desmontó al cambiar de repositorio), lo recupera con su historial.
 pub fn mount(id: &str, element: &web_sys::HtmlElement) -> bool {
     call("create", id, Some(element))
 }
@@ -204,6 +239,12 @@ pub fn write_output(id: &str, data: &str) {
     }
 }
 
+/// El panel se desmonta pero la sesión sigue viva: xterm conserva el historial y la salida nueva.
+pub fn detach(id: &str) {
+    call("detach", id, None);
+}
+
+/// Destruye xterm: solo al cerrar la pestaña de terminal o su repositorio.
 pub fn dispose(id: &str) {
     call("dispose", id, None);
 }
@@ -230,7 +271,7 @@ pub fn data_event(event: &web_sys::Event) -> Option<(String, String)> {
 }
 
 /// Extrae `{ id, bytes }` del acuse `arka-term-ack` de xterm.
-pub fn ack_event(event: &web_sys::Event) -> Option<(String, usize)> {
+fn ack_event(event: &web_sys::Event) -> Option<(String, usize)> {
     let detail = Reflect::get(&JsValue::from(event), &JsValue::from_str("detail")).ok()?;
     let id = Reflect::get(&detail, &JsValue::from_str("id"))
         .ok()?

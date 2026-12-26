@@ -527,6 +527,29 @@ impl GitHubReader for GhCli {
         parser::parse_pull_requests(&out)
     }
 
+    /// `gh pr view` sin número resuelve la PR de la rama actual, también desde un fork o en
+    /// repositorios con más PRs abiertas de las que caben en una lista.
+    async fn current_pull_request(&self, repo: &str) -> AppResult<Option<u32>> {
+        let viewed = self
+            .exec(
+                Some(repo),
+                args(&["pr", "view", "--json", "number,state"]),
+                None,
+                None,
+            )
+            .await;
+        let out = match viewed {
+            Ok(out) => out,
+            Err(e) if e.code == "gh.pr-not-found" => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let pr: serde_json::Value = serde_json::from_str(&out).unwrap_or_default();
+        Ok(pr["number"]
+            .as_u64()
+            .filter(|_| pr["state"] == "OPEN")
+            .and_then(|n| u32::try_from(n).ok()))
+    }
+
     async fn pull_request(&self, repo: &str, number: u32) -> AppResult<PullRequestDetail> {
         let number = number.to_string();
         let out = self
@@ -1356,6 +1379,27 @@ exit 1"#,
             let e = gh.list_notifications(false).await.unwrap_err();
             assert_eq!(e.code, "gh.notifications-forbidden");
             assert!(e.message.contains("gh auth refresh -s notifications"));
+        }
+
+        #[tokio::test]
+        async fn f_12_7_la_pr_actual_es_la_abierta_de_la_rama() {
+            for (reply, expected) in [
+                (r#"echo '{"number":120,"state":"OPEN"}'"#, Some(120)),
+                (r#"echo '{"number":7,"state":"MERGED"}'"#, None),
+                (
+                    r#"echo 'no pull requests found for branch "x"' >&2; exit 1"#,
+                    None,
+                ),
+            ] {
+                let dir = tempfile::tempdir().unwrap();
+                let body = format!(
+                    r#"case "$*" in "pr view --json number,state") {reply};; *) exit 9;; esac"#
+                );
+                let (path, _) = script(dir.path(), &body);
+                let gh = GhCli::with_shared_path(path);
+                let repo = dir.path().to_string_lossy().to_string();
+                assert_eq!(gh.current_pull_request(&repo).await.unwrap(), expected);
+            }
         }
 
         #[tokio::test]

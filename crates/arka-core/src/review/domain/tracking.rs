@@ -51,6 +51,39 @@ pub fn commented_lines_changed(diff: &str, start: u32, end: u32) -> bool {
     false
 }
 
+/// ¿La línea `line` del lado viejo dejó de ser la misma línea, con el mismo número, en el nuevo?
+///
+/// Exacto, sin recolocar: cuenta si se borró o modificó, o si lo añadido y borrado antes de ella no
+/// se compensa.
+pub fn line_moved(diff: &str, line: u32) -> bool {
+    let mut old_no: Option<u32> = None;
+    let mut shift = 0i64;
+    for raw in diff.lines() {
+        if raw.starts_with("deleted file mode") || raw == "+++ /dev/null" {
+            return true;
+        }
+        if raw.starts_with("@@ ") {
+            old_no = old_range(raw).map(|(s, len)| if len == 0 { s + 1 } else { s });
+            continue;
+        }
+        let Some(no) = old_no else { continue };
+        if no > line {
+            break;
+        }
+        match raw.as_bytes().first() {
+            Some(b'-') if no == line => return true,
+            Some(b'-') => {
+                shift -= 1;
+                old_no = Some(no + 1);
+            }
+            Some(b'+') => shift += 1,
+            Some(b'\\') => {}
+            _ => old_no = Some(no + 1),
+        }
+    }
+    shift != 0
+}
+
 /// Estado de un comentario frente al head actual. `diff` es `None` si no se pudo calcular (p. ej. el
 /// commit del comentario no está en local).
 pub fn fix_status(
@@ -83,6 +116,31 @@ pub fn same_commit(a: &str, b: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn f_33_4_detecta_si_una_linea_cambia_de_sitio_o_de_contenido() {
+        // Inserta una línea tras la 2, sustituye la 11 y borra la 21.
+        let diff = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1,4 +1,5 @@\n 1\n 2\n+nueva\n 3\n 4\n\
+                    @@ -10,3 +11,3 @@\n 10\n-11\n+once\n 12\n@@ -20,3 +21,2 @@\n 20\n-21\n 22\n";
+        for (line, moved) in [
+            (1, false),
+            (2, false),
+            (3, true),
+            (10, true),
+            (21, true),
+            // Tras el borrado, lo añadido y lo quitado se compensan.
+            (22, false),
+            (99, false),
+        ] {
+            assert_eq!(line_moved(diff, line), moved, "línea {line}");
+        }
+        let replaced = "@@ -4,3 +4,3 @@\n 4\n-5\n+cinco\n 6\n";
+        assert!(line_moved(replaced, 5));
+        assert!(!line_moved(replaced, 4) && !line_moved(replaced, 6));
+        assert!(line_moved("@@ -0,0 +1,2 @@\n+a\n+b\n", 1));
+        assert!(line_moved("deleted file mode 100644\n", 1));
+        assert!(!line_moved("", 7));
+    }
 
     const DIFF: &str = "diff --git a/src/a.rs b/src/a.rs
 index 1111111..2222222 100644

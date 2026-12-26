@@ -1,6 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
-use crate::branch_reveal::{RevealMiss, RevealStep, reveal_miss, reveal_step, should_arm_reveal};
+use crate::branch_reveal::{
+    RevealMiss, RevealStep, can_load_more, reveal_miss, reveal_step, should_arm_reveal,
+};
 use arka_contract::{
     Checkout, CommitDetailDto, Discard, ErrorDto, FilterChipDto, FilterKey, GRAPH_SCALE_MAX,
     GRAPH_SCALE_MIN, GetSettings, GraphAuthorModeDto, GraphColumnsDto, GraphRowDto,
@@ -313,10 +315,11 @@ fn FilterBar(
                             {move || {
                                 let b = branches.data.get().unwrap_or_default();
                                 let current = draft.with(|d| d.branches.first().cloned());
+                                let remote_tag = format!("{} ", t("common.remote_tag"));
                                 b.local
                                     .into_iter()
-                                    .map(|b| ("", b.short_name))
-                                    .chain(b.remote.into_iter().map(|b| ("(remoto) ", b.short_name)))
+                                    .map(|b| (String::new(), b.short_name))
+                                    .chain(b.remote.into_iter().map(|b| (remote_tag.clone(), b.short_name)))
                                     .map(|(prefix, name)| {
                                         let selected = current.as_deref() == Some(name.as_str());
                                         view! {
@@ -440,7 +443,7 @@ fn CommitDetail(
                     files.try_set(paths);
                     detail.try_set(Some(d));
                 }
-                Err(e) => store.report(&e, "Algo ha fallado"),
+                Err(e) => store.report(&e, &t("common.error")),
             }
             loading.try_set(false);
         });
@@ -466,7 +469,7 @@ fn CommitDetail(
                     Ok(d) => {
                         diff.try_set(Some(d));
                     }
-                    Err(e) => store.report(&e, "Algo ha fallado"),
+                    Err(e) => store.report(&e, &t("common.error")),
                 }
             }
         });
@@ -1519,7 +1522,7 @@ pub fn GraphView(
                             drop_menu.set(Some(drop));
                         }
                         on_end_reached=move |()| {
-                            if has_more.get_untracked() && !loading_more.get_value() {
+                            if can_load_more(has_more.get_untracked(), loading.get_untracked(), loading_more.get_value()) {
                                 loading_more.set_value(true);
                                 load(rows.with_untracked(|r| r.len() as u32), false);
                             }
@@ -1551,7 +1554,7 @@ pub fn GraphView(
                                 selected=state.selected
                                 origin=origin
                                 on_load_more=move |()| {
-                                    if has_more.get_untracked() && !loading_more.get_value() {
+                                    if can_load_more(has_more.get_untracked(), loading.get_untracked(), loading_more.get_value()) {
                                         loading_more.set_value(true);
                                         load(rows.with_untracked(|r| r.len() as u32), false);
                                     }

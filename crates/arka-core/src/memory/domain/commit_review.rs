@@ -12,8 +12,7 @@ use arka_contract::{
 };
 use serde_json::Value;
 
-use crate::shared::ai::SecretsPolicy;
-use crate::shared::ai::{Prompt, PromptMessage};
+use crate::shared::ai::{Prompt, PromptMessage, SecretsPolicy, drop_denied};
 use crate::shared::{AppResult, DomainError};
 
 /// Presupuesto del diff que se envía por commit (bytes).
@@ -227,21 +226,6 @@ pub struct PreparedDiff {
     pub removed: Vec<String>,
 }
 
-fn section_path(header: &str) -> String {
-    // `diff --git a/x b/x`, `diff --cc x` o `diff --combined x`.
-    if let Some(rest) = header.strip_prefix("diff --git ") {
-        if let Some(pos) = rest.rfind(" b/") {
-            return rest[pos + 3..].trim().to_string();
-        }
-        return rest.trim_start_matches("a/").trim().to_string();
-    }
-    header
-        .split_whitespace()
-        .last()
-        .unwrap_or_default()
-        .to_string()
-}
-
 fn cut_at_line(text: &str, budget: usize) -> &str {
     if text.len() <= budget {
         return text;
@@ -258,21 +242,7 @@ fn cut_at_line(text: &str, budget: usize) -> &str {
 
 /// Quita los archivos de la deny-list, redacta el resto y recorta al presupuesto.
 pub fn prepare_diff(raw: &str, policy: &SecretsPolicy, budget: usize) -> PreparedDiff {
-    let mut kept = String::with_capacity(raw.len().min(budget * 2));
-    let mut removed = Vec::new();
-    let mut skipping = false;
-    for line in raw.split_inclusive('\n') {
-        if line.starts_with("diff --") {
-            let path = section_path(line.trim_end());
-            skipping = policy.is_denied_path(&path);
-            if skipping {
-                removed.push(path);
-            }
-        }
-        if !skipping {
-            kept.push_str(line);
-        }
-    }
+    let (kept, removed) = drop_denied(raw, policy);
     let clean = policy.scrub(&kept).text;
     let cut = cut_at_line(&clean, budget);
     let truncated = cut.len() < clean.len();
