@@ -356,6 +356,9 @@ impl GitRunner {
         full.extend(args.iter().cloned());
         let mut env = git_args_env();
         env.extend(self.env.iter().cloned());
+        if cfg!(windows) && subcommand(args).first().is_some_and(|c| c == "submodule") {
+            env.push(literal_msys_args(std::env::var("MSYS").ok().as_deref()));
+        }
         env.extend(self.network_credential_env(cwd, args).await);
         env.extend(opts.env.iter().cloned());
         let limit = opts
@@ -500,6 +503,14 @@ fn git_args_env() -> Vec<(String, String)> {
     ]
 }
 
+/// En Windows `git submodule` es un script y MSYS expande los comodines de sus argumentos antes de
+/// ejecutarlo: `lib[1]` llegaría como `lib1` y se quitaría otro submódulo. Conserva las opciones que
+/// ya tuviera el usuario.
+fn literal_msys_args(current: Option<&str>) -> (String, String) {
+    let options = current.unwrap_or_default().trim();
+    ("MSYS".into(), format!("{options} noglob").trim().into())
+}
+
 /// Convierte una salida de proceso en resultado según los códigos aceptados.
 pub fn check(out: ProcessOutput, ok_codes: &[i32]) -> AppResult<String> {
     match out.interrupted {
@@ -638,6 +649,16 @@ mod tests {
             username: user.into(),
             token: token.into(),
         }
+    }
+
+    #[test]
+    fn f_26_5_msys_no_expande_las_rutas_y_conserva_las_opciones_del_usuario() {
+        let value = |current| literal_msys_args(current).1;
+        assert_eq!(value(None), "noglob");
+        assert_eq!(
+            value(Some("winsymlinks:nativestrict")),
+            "winsymlinks:nativestrict noglob"
+        );
     }
 
     #[test]
