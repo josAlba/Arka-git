@@ -407,6 +407,8 @@ export async function installTauriMock(
             return { inProgress: false, conflictedFiles: [], message: 'Cherry-pick completado.' };
           case 'vc.revert':
             return { inProgress: false, conflictedFiles: [], message: 'Revert completado.' };
+          case 'vc.commit.create':
+            return { hash: 'c0ffee0000000000000000000000000000000001' };
           case 'vc.commit':
             return detailFor(String(payload.hash ?? ''));
           case 'vc.fileHistory': {

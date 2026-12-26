@@ -22,6 +22,7 @@ use crate::components::archive_wizard::ArchiveWizard;
 use crate::components::changed_files::{CommitFilesPanel, WipPanel};
 use crate::components::commit_graph::{CommitGraph, WipInfo};
 use crate::components::commit_notes::CommitNotes;
+use crate::components::commit_review_modal::{CommitReviewModal, ViewedFiles};
 use crate::components::file_stage_view::FileStage;
 use crate::components::graph_focus_modal::GraphFocusModal;
 use crate::components::improvements_panel::ImprovementsDialog;
@@ -29,6 +30,7 @@ use crate::components::signature::CommitSignature;
 use crate::components::ui::{
     Avatar, CommandPreview, Dialog, Empty, ErrorState, PanelClose, Splitter,
 };
+use crate::file_stage::DiffMode;
 use crate::file_tree::{commit_tree_files, wip_groups};
 use crate::format::{basename, page_max_width, signature_batches};
 use crate::graph_selection::{
@@ -384,6 +386,8 @@ fn CommitDetail(
     diff: RwSignal<Option<String>>,
     parent: RwSignal<Option<String>>,
     files: RwSignal<Vec<String>>,
+    /// Detalle del commit, compartido con el modal de revisión.
+    detail: RwSignal<Option<CommitDetailDto>>,
     /// #364: contenido fijo encima del detalle, dentro del panel (barra de acciones del stash).
     #[prop(default = None)]
     top: Option<ViewFn>,
@@ -392,7 +396,8 @@ fn CommitDetail(
     on_file_history: Callback<String>,
 ) -> impl IntoView {
     let store = Store::get();
-    let detail = RwSignal::new(None::<CommitDetailDto>);
+    // Al montar puede quedar el detalle del commit anterior: no se pinta.
+    detail.set(None);
     let loading = RwSignal::new(true);
     let repo = StoredValue::new(repo);
     let detail_seq = StoredValue::new(0u64);
@@ -873,6 +878,23 @@ pub fn GraphView(
     let stage_diff = RwSignal::new(None::<String>);
     let stage_parent = RwSignal::new(None::<String>);
     let stage_files = RwSignal::new(Vec::<String>::new());
+    let stage_detail = RwSignal::new(None::<CommitDetailDto>);
+    let stage_mode = RwSignal::new(DiffMode::default());
+    // Memo: un refresco (commit, foco de la ventana) recarga los stashes, pero no vuelve a montar
+    // el detalle; si lo hiciera, cerraría el visor y el modal de revisión.
+    let detail_target = Memo::new(move |_| {
+        let hash = state.selected.get()?;
+        let stash = stashes.with(|list| stash_by_commit(list, &hash).cloned());
+        Some((hash, stash))
+    });
+    // F-03: modal de revisión. Se cierra con el visor (otro commit, fila WIP, panel cerrado).
+    let review_open = RwSignal::new(false);
+    let review_viewed = RwSignal::new(ViewedFiles::new());
+    Effect::new(move |_| {
+        if stage_file.with(Option::is_none) {
+            review_open.set(false);
+        }
+    });
     let open_history = Callback::new(move |history_path: String| {
         store.open_file_history(
             &base.get_value(),
@@ -1131,6 +1153,8 @@ pub fn GraphView(
                     diff=stage_diff
                     files=Signal::derive(move || stage_files.get())
                     on_history=open_history
+                    mode=stage_mode
+                    review=review_open
                 />
                 <FilterBar
                     repo=repo.clone()
@@ -2230,12 +2254,11 @@ pub fn GraphView(
                         }
                             .into_any();
                     }
-                    state
-                        .selected
+                    detail_target
                         .get()
-                        .map(|hash| {
+                        .map(|(hash, stash)| {
                             // #364: un stash seleccionado lleva su barra de acciones encima.
-                            let stash_bar = stashes.with(|list| stash_by_commit(list, &hash).cloned()).map(|stash| {
+                            let stash_bar = stash.map(|stash| {
                                 let repo = path.get_value();
                                 ViewFn::from(move || {
                                     view! {
@@ -2259,6 +2282,7 @@ pub fn GraphView(
                                     diff=stage_diff
                                     parent=stage_parent
                                     files=stage_files
+                                    detail=stage_detail
                                     on_file_history=open_history
                                 />
                             }
@@ -2267,6 +2291,25 @@ pub fn GraphView(
                         .unwrap_or_else(|| ().into_any())
                 }}
             </div>
+            // Fuera de `.graph-wrap`: es un contenedor de tamaño y recortaría un `position: fixed`.
+            <Show when=move || review_open.get()>
+                <CommitReviewModal
+                    repo=path.get_value()
+                    request_repo=base.get_value()
+                    hash=Signal::derive(move || state.selected.get().unwrap_or_default())
+                    parent=stage_parent
+                    detail=stage_detail
+                    file=stage_file
+                    diff=stage_diff
+                    files=stage_files
+                    mode=stage_mode
+                    viewed=review_viewed
+                    status=status
+                    on_changed=on_changed
+                    on_history=open_history
+                    on_close=move |()| review_open.set(false)
+                />
+            </Show>
         </div>
     }
 }

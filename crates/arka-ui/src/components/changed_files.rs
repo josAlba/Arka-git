@@ -121,6 +121,9 @@ pub fn FilesPanel(
     #[prop(optional, into)] on_context: Option<Callback<(String, f64, f64)>>,
     #[prop(optional, into)] on_toggle: Option<Callback<String>>,
     #[prop(optional, into)] on_discard: Option<Callback<String>>,
+    /// Archivos ya revisados (modal de revisión): se atenúan y llevan un ✓.
+    #[prop(optional, into)]
+    viewed: Signal<HashSet<String>>,
     #[prop(into)] id: String,
     #[prop(optional, into)] empty_label: Option<String>,
 ) -> impl IntoView {
@@ -251,7 +254,7 @@ pub fn FilesPanel(
             <For
                 each=move || rows.get()
                 key=|row| row.key.clone()
-                children=move |row| row_view(row, row_prefix.clone(), focus, selected, on_open, on_context, on_toggle, on_discard, collapsed)
+                children=move |row| row_view(row, row_prefix.clone(), focus, selected, on_open, on_context, on_toggle, on_discard, viewed, collapsed)
             />
         </div>
     }
@@ -267,6 +270,7 @@ fn row_view(
     on_context: Option<Callback<(String, f64, f64)>>,
     on_toggle: Option<Callback<String>>,
     on_discard: Option<Callback<String>>,
+    viewed: Signal<HashSet<String>>,
     collapsed: RwSignal<HashSet<String>>,
 ) -> AnyView {
     let key = row.key.clone();
@@ -370,6 +374,8 @@ fn row_view(
     let toggle_path = display_path.clone();
     let discard_path = display_path.clone();
     let selected_path = display_path.clone();
+    let viewed_path = display_path.clone();
+    let is_viewed = Memo::new(move |_| viewed.with(|viewed| viewed.contains(&viewed_path)));
     let is_selected =
         move || selected.with(|selected| selected.as_deref() == Some(selected_path.as_str()));
     let toggle_icon = if staged == Some(true) {
@@ -389,6 +395,7 @@ fn row_view(
             {..custom_attribute("aria-level", (depth + 1).to_string()).into_any_attr()}
             aria-selected=move || is_selected().to_string()
             class=class
+            class:viewed=is_viewed
             style=format!("padding-left: {}px", 8 + depth * 14)
             on:click=move |_| {
                 focus_row(focus, &click_prefix, &click_key);
@@ -422,6 +429,12 @@ fn row_view(
                 }
             </span>
             <span class="grow"></span>
+            <Show when=move || is_viewed.get()>
+                <span class="file-tree-viewed" title=move || t("commit_review.viewed")>
+                    <Icon name="check" />
+                    <span class="sr-only">{move || t("commit_review.viewed")}</span>
+                </span>
+            </Show>
             <Show when=move || { additions > 0 }>
                 <span class="file-tree-added" title=move || t("changed_files.added_lines")>"+" {additions}</span>
             </Show>
