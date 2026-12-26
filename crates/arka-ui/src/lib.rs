@@ -60,6 +60,7 @@ pub mod improvements;
 pub mod markdown;
 pub mod memory_graph;
 pub mod metro_map;
+pub mod modal_stack;
 pub mod palette_query;
 pub mod panels;
 pub mod patches;

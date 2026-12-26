@@ -3,12 +3,33 @@
 //! Centraliza el foco de los diálogos modales (inicial, atrapado con `Tab` y devuelto al
 //! cerrar) y la generación de ids estables para `aria-labelledby`/`aria-describedby`.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use wasm_bindgen::JsCast;
 
+use crate::modal_stack::ModalStack;
+
 thread_local! {
     static SEQ: Cell<u32> = const { Cell::new(0) };
+    static MODALS: RefCell<ModalStack> = const { RefCell::new(ModalStack::new()) };
+}
+
+/// Registra un diálogo modal al montarlo. Hay que quitarlo con [`close_modal`] al desmontarlo.
+pub fn open_modal() -> u32 {
+    MODALS.with(|m| m.borrow_mut().push())
+}
+
+pub fn close_modal(id: u32) {
+    MODALS.with(|m| m.borrow_mut().remove(id));
+}
+
+/// ¿Hay algún diálogo modal abierto?
+pub fn any_modal_open() -> bool {
+    MODALS.with(|m| !m.borrow().is_empty())
+}
+
+fn is_top_modal(id: u32) -> bool {
+    MODALS.with(|m| m.borrow().is_top(id))
 }
 
 /// Id único dentro del documento (los ids no se reutilizan al desmontar).
@@ -109,13 +130,21 @@ pub fn trap_tab(event: &web_sys::KeyboardEvent, container: &web_sys::HtmlElement
     false
 }
 
-/// Gestiona `Escape` y el foco atrapado de un diálogo modal.
+/// Gestiona `Escape` y el foco atrapado de un diálogo modal. Solo responde el que está encima, y a un
+/// `Escape` que nadie haya usado ya (p. ej. para cerrar un menú de dentro).
 pub fn dialog_keydown(
+    modal: u32,
     event: &web_sys::KeyboardEvent,
     container: Option<web_sys::HtmlElement>,
     on_close: &impl Fn(),
 ) {
+    if !is_top_modal(modal) {
+        return;
+    }
     if event.key() == "Escape" {
+        if event.default_prevented() {
+            return;
+        }
         event.prevent_default();
         on_close();
         return;

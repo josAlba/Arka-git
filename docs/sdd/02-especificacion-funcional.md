@@ -1016,6 +1016,9 @@ sin recordar dónde está cada botón, y consultar los atajos disponibles.
   lector de pantalla oye los nombres (`Cmd+Shift+K`).
 - **F-53.5** **Guardia de escritura**: los atajos globales no se disparan con el foco en `input`, `textarea`,
   `select` o `contenteditable`; la excepción es `Ctrl/Cmd+K`, que siempre abre o cierra la paleta.
+  Tampoco actúan con un diálogo modal abierto (salvo salir y cerrar la propia ayuda de atajos). Con varios diálogos
+  apilados, `Esc` cierra solo el de encima. Los atajos con símbolo (`/`, `,`) admiten Shift, porque en teclados como el
+  español o el alemán hace falta para escribirlo.
 - **F-53.6** **Accesibilidad**: `role="dialog"`/`listbox`, `aria-activedescendant`, foco atrapado durante la paleta
   y devuelto al cerrar, etiquetas `aria-label`, foco visible y contraste AA.
 - **F-53.7** **Chips de filtro (#363)**: con un repositorio abierto, `author:`/`autor:`, `path:`/`ruta:`,
