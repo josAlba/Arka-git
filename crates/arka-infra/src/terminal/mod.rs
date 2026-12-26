@@ -11,16 +11,19 @@ pub mod stream;
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 
 use arka_core::shared::{AppResult, DomainError, fail};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 
 pub use stream::OutputEvent;
-use stream::{FlowControl, OutputPump, PumpConfig, spawn_output_pump};
+use stream::{FlowControl, OutputPump, PumpConfig, discard_output, spawn_output_pump};
 
 /// Tamaño inicial de la terminal (80×24 es el valor seguro de xterm).
 pub const DEFAULT_COLS: u16 = 80;
@@ -53,6 +56,11 @@ pub const OUTPUT_HIGH_WATER: usize = 1024 * 1024;
 /// Si xterm no acusa en este plazo se reanuda igualmente (pestaña destruida, acuse perdido).
 pub const OUTPUT_STALL: Duration = Duration::from_secs(10);
 const READ_SIZE: usize = 8192;
+/// Margen entre `SIGHUP` y `SIGKILL` al cerrar: los programas guardan lo que necesiten.
+#[cfg(unix)]
+const HANGUP_GRACE: Duration = Duration::from_millis(500);
+#[cfg(unix)]
+const HANGUP_POLL: Duration = Duration::from_millis(20);
 
 /// Sesión PTY con interior mutabilidad para poder compartirla entre los comandos Tauri.
 ///
@@ -60,13 +68,16 @@ const READ_SIZE: usize = 8192;
 /// la bombean dos hilos ([`stream::spawn_output_pump`]) con control de flujo.
 pub struct PtySession {
     master: Mutex<Box<dyn MasterPty + Send>>,
-    child: Mutex<Box<dyn Child + Send + Sync>>,
+    child: SharedChild,
     reader: Mutex<Option<Box<dyn Read + Send>>>,
     input: Mutex<Option<SyncSender<Vec<u8>>>>,
     writer_thread: JoinHandle<()>,
     pump: Mutex<Option<OutputPump>>,
     flow: Arc<FlowControl>,
+    closed: AtomicBool,
 }
+
+type SharedChild = Arc<Mutex<Box<dyn Child + Send + Sync>>>;
 
 impl std::fmt::Debug for PtySession {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -114,12 +125,13 @@ impl PtySession {
 
         Ok(Self {
             master: Mutex::new(pair.master),
-            child: Mutex::new(child),
+            child: Arc::new(Mutex::new(child)),
             reader: Mutex::new(Some(reader)),
             input: Mutex::new(Some(input)),
             writer_thread,
             pump: Mutex::new(None),
             flow: Arc::new(FlowControl::new(OUTPUT_HIGH_WATER, OUTPUT_STALL)),
+            closed: AtomicBool::new(false),
         })
     }
 
@@ -194,23 +206,46 @@ impl PtySession {
             })
     }
 
-    /// Cierra la sesión (pestaña o app): deja de aceptar entrada, libera el bombeo y mata el
-    /// grupo de procesos del shell y el del programa en primer plano, para que ningún nieto
-    /// mantenga el PTY abierto y el lector reciba EOF.
+    /// Cierra la sesión (pestaña): deja de aceptar entrada, libera el bombeo y termina los
+    /// procesos sin bloquear al llamador.
+    ///
+    /// En Unix envía `SIGHUP` al shell, al primer plano y a los trabajos en segundo plano,
+    /// como al cerrar cualquier terminal, y, pasado [`HANGUP_GRACE`], un hilo mata lo que siga vivo del grupo del
+    /// shell y del programa en primer plano, para que el lector reciba EOF.
     pub fn close(&self) {
+        if let Some(hangup) = self.hang_up() {
+            thread::spawn(move || hangup.finish());
+        }
+    }
+
+    /// Cierra varias sesiones y espera a que terminen (al salir de la app: los hilos de Arka no
+    /// sobreviven al proceso). El margen es común a todas.
+    pub fn close_all_and_wait(sessions: &[Arc<PtySession>]) {
+        let hangups: Vec<_> = sessions.iter().filter_map(|s| s.hang_up()).collect();
+        for hangup in hangups {
+            hangup.finish();
+        }
+    }
+
+    /// Primera fase del cierre. `None` si ya se había cerrado.
+    fn hang_up(&self) -> Option<Hangup> {
+        if self.closed.swap(true, Ordering::SeqCst) {
+            return None;
+        }
         self.flow.close();
         if let Ok(mut input) = self.input.lock() {
             input.take();
+        }
+        // Sin bombeo nadie vaciaría la salida pendiente.
+        if let Some(reader) = self.take_reader() {
+            thread::spawn(move || discard_output(reader));
         }
         let foreground = self
             .master
             .lock()
             .ok()
             .and_then(|m| foreground_process_group(m.as_ref()));
-        kill_process_groups(self.pid(), foreground);
-        if let Ok(mut child) = self.child.lock() {
-            let _ = child.kill();
-        }
+        Some(Hangup::start(self.pid(), foreground, self.child.clone()))
     }
 
     /// `true` cuando los hilos de escritura y de salida ya terminaron.
@@ -266,23 +301,125 @@ fn foreground_process_group(_master: &(dyn MasterPty + Send)) -> Option<i32> {
     None
 }
 
-/// `SIGKILL` al grupo del shell (es líder de sesión: `pgid == pid`) y al del primer plano (con
-/// control de trabajos cada orden tiene su grupo).
+/// Cierre en curso: ya se ha avisado a los procesos y falta comprobar que terminan.
 #[cfg(unix)]
-fn kill_process_groups(shell: Option<u32>, foreground: Option<i32>) {
-    use nix::sys::signal::{Signal, killpg};
-    use nix::unistd::Pid;
+struct Hangup {
+    /// Grupos por terminar: el del shell (es líder de sesión: `pgid == pid`) y el del primer plano
+    /// (con control de trabajos cada orden tiene su grupo).
+    groups: Vec<nix::unistd::Pid>,
+    /// PID del shell, que es también el id de la sesión de todos sus trabajos.
+    session: Option<u32>,
+    child: SharedChild,
+    deadline: Instant,
+}
 
-    let shell = shell.and_then(|pid| i32::try_from(pid).ok());
-    for pgid in [foreground, shell].into_iter().flatten() {
-        if pgid > 1 {
-            let _ = killpg(Pid::from_raw(pgid), Signal::SIGKILL);
+#[cfg(unix)]
+impl Hangup {
+    fn start(shell: Option<u32>, foreground: Option<i32>, child: SharedChild) -> Self {
+        use nix::sys::signal::{Signal, killpg};
+
+        let mut groups: Vec<_> = [shell.and_then(|pid| i32::try_from(pid).ok()), foreground]
+            .into_iter()
+            .flatten()
+            .filter(|pgid| *pgid > 1)
+            .map(nix::unistd::Pid::from_raw)
+            .collect();
+        groups.dedup();
+        for group in &groups {
+            let _ = killpg(*group, Signal::SIGHUP);
+            // Un proceso detenido (Ctrl+Z) no atiende `SIGHUP` hasta que continúa.
+            let _ = killpg(*group, Signal::SIGCONT);
         }
+        Self {
+            groups,
+            session: shell,
+            child,
+            deadline: Instant::now() + HANGUP_GRACE,
+        }
+    }
+
+    /// Espera a que los grupos desaparezcan y mata los que agoten el margen. Un grupo que ya no
+    /// existe se olvida: su número podría reutilizarse.
+    fn finish(mut self) {
+        use nix::sys::signal::{Signal, killpg};
+
+        self.hang_up_background_jobs();
+        loop {
+            // Recoge el shell: un zombi mantendría vivo su grupo.
+            self.reap();
+            self.groups.retain(|group| killpg(*group, None).is_ok());
+            if self.groups.is_empty() {
+                return;
+            }
+            if Instant::now() >= self.deadline {
+                break;
+            }
+            thread::sleep(HANGUP_POLL);
+        }
+        for group in &self.groups {
+            let _ = killpg(*group, Signal::SIGKILL);
+        }
+        // Tras `SIGKILL` el shell termina enseguida; se recoge para no dejar un zombi.
+        let limit = Instant::now() + HANGUP_GRACE;
+        while !self.reap() && Instant::now() < limit {
+            thread::sleep(HANGUP_POLL);
+        }
+    }
+
+    /// Avisa a los trabajos en segundo plano: cada uno tiene su grupo, y no todos los shells les
+    /// reenvían `SIGHUP` (`dash` no lo hace; `bash` puede morir antes). Solo se les avisa: lo
+    /// lanzado con `nohup` sobrevive, como en cualquier terminal.
+    fn hang_up_background_jobs(&self) {
+        use nix::sys::signal::{Signal, kill};
+        use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+
+        let Some(session) = self.session.map(sysinfo::Pid::from_u32) else {
+            return;
+        };
+        let Ok(mut system) = System::new() else {
+            return;
+        };
+        system.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing(),
+        );
+        for (pid, process) in system.processes() {
+            if process.session_id() != Some(session) || *pid == session {
+                continue;
+            }
+            if let Ok(pid) = i32::try_from(pid.as_u32()) {
+                let pid = nix::unistd::Pid::from_raw(pid);
+                let _ = kill(pid, Signal::SIGHUP);
+                let _ = kill(pid, Signal::SIGCONT);
+            }
+        }
+    }
+
+    /// `true` si el shell ya terminó.
+    fn reap(&self) -> bool {
+        self.child
+            .lock()
+            .map(|mut child| !matches!(child.try_wait(), Ok(None)))
+            .unwrap_or(true)
     }
 }
 
+/// Windows: no hay señales; se termina el shell y ConPTY cierra a los clientes de la consola.
 #[cfg(not(unix))]
-fn kill_process_groups(_shell: Option<u32>, _foreground: Option<i32>) {}
+struct Hangup;
+
+#[cfg(not(unix))]
+impl Hangup {
+    fn start(_shell: Option<u32>, _foreground: Option<i32>, child: SharedChild) -> Self {
+        if let Ok(mut child) = child.lock() {
+            let _ = child.kill();
+        }
+        Self
+    }
+
+    fn finish(self) {}
+}
 
 fn validate_cwd(cwd: &Path) -> AppResult<()> {
     if cwd.as_os_str().is_empty() {
