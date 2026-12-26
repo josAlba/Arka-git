@@ -3375,6 +3375,8 @@ Decisión pura `decide_close(trigger, ajuste, bandeja, operaciones en curso)` (`
 - «Trabajo en curso» = streams con cancelación abiertos (push, clone, indexación, IA…) y commands sin streaming
   (commit, merge, rebase…). Las queries no cuentan. La línea de la bandeja (F-42.2) solo cuenta los streams.
 - Confirmar = la ventana se muestra con el diálogo «¿Salir de Arka?» («Seguir en Arka» / «Salir igualmente»).
+- En macOS, «Salir de Arka Git» del menú de la app es una entrada propia: la estándar termina el proceso sin poder
+  confirmar. «Salir» desde el Dock y el cierre de sesión siguen sin preguntar (límite de Tauri/tao).
 - Las ventanas del asistente (`assistant-*`) se cierran como siempre. Salir desde la ventana principal termina la app
   aunque haya alguna abierta.
 
@@ -3415,8 +3417,8 @@ Decisión pura `decide_close(trigger, ajuste, bandeja, operaciones en curso)` (`
   con bandeja, se queda en la bandeja. Sin bandeja, siempre visible (el ajuste lo explica).
 
 ### F-42.9 Idioma de la bandeja (#260)
-- Al guardar los ajustes, «Abrir Arka», «Salir» y la línea de tareas de la bandeja cambian de idioma al momento, sin
-  reiniciar.
+- Al guardar los ajustes, «Abrir Arka», «Salir» y la línea de tareas de la bandeja, y «Salir de Arka Git» del menú de
+  macOS, cambian de idioma al momento, sin reiniciar.
 
 ### Alcance implementado y diferido
 - Implementado: F-42.1–F-42.9. La bandeja, los eventos reales de ventana, la instancia única y el registro de

@@ -71,6 +71,10 @@ fn main() {
             app.manage(background::BackgroundState::new(&data_dir));
             let tray = background::setup_tray(app.handle());
             background::set_tray_available(app.handle(), tray);
+            #[cfg(target_os = "macos")]
+            if let Err(e) = background::setup_app_menu(app.handle()) {
+                eprintln!("[arka] menú de la app: {e}");
+            }
             // F-42.8: la ventana nace oculta y se muestra salvo arranque con el sistema.
             background::show_on_startup(app.handle(), &startup_args);
             if let Some(dir) = std::env::var_os("ARKA_SMOKE_DIR") {
@@ -105,7 +109,7 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("no se pudo construir Arka Git");
     app.run(|handle, event| match event {
-        // F-42.3: Cmd+Q (menú de macOS) u otra salida sin decidir: confirma si hay trabajo.
+        // F-42.3: una salida sin decidir confirma si hay trabajo en curso.
         tauri::RunEvent::ExitRequested { api, .. } => {
             if background::should_prevent_exit(handle) {
                 api.prevent_exit();

@@ -17,7 +17,7 @@ use arka_core::settings::domain::{
 };
 use arka_core::shared::Ctx;
 use serde::Serialize;
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State, WindowEvent, Wry};
 use tauri_plugin_autostart::ManagerExt as _;
@@ -43,6 +43,8 @@ pub struct BackgroundState {
     exit_allowed: AtomicBool,
     /// «Abrir Arka», estado y «Salir»: se reetiquetan al cambiar el idioma (F-42.9).
     tray_items: Mutex<Option<TrayItems>>,
+    /// macOS: «Salir de Arka Git» del menú de la app (F-42.3).
+    app_quit_item: Mutex<Option<MenuItem<Wry>>>,
     language: Mutex<Language>,
 }
 
@@ -53,6 +55,7 @@ impl BackgroundState {
             tray_available: AtomicBool::new(false),
             exit_allowed: AtomicBool::new(false),
             tray_items: Mutex::new(None),
+            app_quit_item: Mutex::new(None),
             language: Mutex::new(Language::Es),
         }
     }
@@ -111,6 +114,8 @@ pub struct BackgroundInfo {
 pub struct TrayTexts {
     pub open: &'static str,
     pub quit: &'static str,
+    /// Entrada del menú de la app en macOS.
+    pub app_quit: &'static str,
     pub tooltip: &'static str,
     pub notice_title: &'static str,
     pub notice_body: &'static str,
@@ -121,6 +126,7 @@ pub fn tray_texts(language: Language) -> TrayTexts {
         Language::Es => TrayTexts {
             open: "Abrir Arka",
             quit: "Salir",
+            app_quit: "Salir de Arka Git",
             tooltip: "Arka Git",
             notice_title: "Arka sigue en segundo plano",
             notice_body: "Arka sigue trayendo cambios de los remotos; la memoria y las terminales siguen activas. \
@@ -129,6 +135,7 @@ pub fn tray_texts(language: Language) -> TrayTexts {
         Language::En => TrayTexts {
             open: "Open Arka",
             quit: "Quit",
+            app_quit: "Quit Arka Git",
             tooltip: "Arka Git",
             notice_title: "Arka is still running in the background",
             notice_body: "Auto-fetch, memory and terminals keep running. Open it from the \
@@ -274,7 +281,7 @@ pub fn on_window_event<R: Runtime>(window: &tauri::Window<R>, event: &WindowEven
     }
 }
 
-/// `RunEvent::ExitRequested` sin decisión previa (p. ej. Cmd+Q del menú de macOS): si hay
+/// `RunEvent::ExitRequested` sin decisión previa: si hay
 /// trabajo en curso, se pide confirmación en lugar de salir.
 pub fn should_prevent_exit<R: Runtime>(app: &AppHandle<R>) -> bool {
     if background(app).is_none_or(|bg| bg.exit_allowed()) {
@@ -353,6 +360,45 @@ pub fn setup_tray(app: &AppHandle<Wry>) -> bool {
     }
 }
 
+/// Id propio: Tauri entrega cada evento de menú a todos los oyentes, también al de la bandeja.
+const APP_QUIT_ID: &str = "arka-app-quit";
+
+/// macOS: el «Salir» del menú por defecto termina el proceso sin emitir `ExitRequested`, así que
+/// no se podría confirmar. Se sustituye por una entrada propia que pasa por [`request_quit`].
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn setup_app_menu(app: &AppHandle<Wry>) -> tauri::Result<()> {
+    let menu = Menu::default(app)?;
+    // El menú de la app es el primero y «Salir» su última entrada (`tauri::menu::Menu::default`).
+    let Some(MenuItemKind::Submenu(app_menu)) = menu.items()?.into_iter().next() else {
+        return Ok(());
+    };
+    let Some(last) = app_menu.items()?.len().checked_sub(1) else {
+        return Ok(());
+    };
+    let language = background(app).map_or(Language::Es, |bg| bg.language());
+    let quit = MenuItem::with_id(
+        app,
+        APP_QUIT_ID,
+        tray_texts(language).app_quit,
+        true,
+        Some("CmdOrCtrl+Q"),
+    )?;
+    app_menu.remove_at(last)?;
+    app_menu.append(&quit)?;
+    app.set_menu(menu)?;
+    app.on_menu_event(|app, event| {
+        if event.id().as_ref() == APP_QUIT_ID {
+            request_quit(app);
+        }
+    });
+    if let Some(bg) = background(app)
+        && let Ok(mut current) = bg.app_quit_item.lock()
+    {
+        *current = Some(quit);
+    }
+    Ok(())
+}
+
 /// Refresca la línea «N tareas en curso» del menú de la bandeja.
 pub fn refresh_status<R: Runtime>(app: &AppHandle<R>) {
     let Some(bg) = background(app) else { return };
@@ -371,6 +417,11 @@ pub fn apply_language<R: Runtime>(app: &AppHandle<R>, language: Language) {
         *current = language;
     }
     let texts = tray_texts(language);
+    if let Ok(item) = bg.app_quit_item.lock()
+        && let Some(item) = item.as_ref()
+    {
+        let _ = item.set_text(texts.app_quit);
+    }
     if let Ok(items) = bg.tray_items.lock()
         && let Some(items) = items.as_ref()
     {
@@ -589,6 +640,7 @@ mod tests {
     fn f_42_2_textos_de_la_bandeja_en_los_dos_idiomas() {
         assert_eq!(tray_texts(Language::Es).open, "Abrir Arka");
         assert_eq!(tray_texts(Language::En).quit, "Quit");
+        assert_eq!(tray_texts(Language::Es).app_quit, "Salir de Arka Git");
         assert_eq!(status_text(Language::Es, 0), "Sin tareas en curso");
         assert_eq!(status_text(Language::Es, 3), "3 tareas en curso");
         assert_eq!(status_text(Language::En, 1), "1 task running");
