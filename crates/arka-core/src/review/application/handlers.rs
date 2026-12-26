@@ -18,8 +18,8 @@ use super::ports::{
 use crate::assistant::application::Completion;
 use crate::review::domain::{
     DraftComment, DraftInput, MAX_AI_DIFF_CHARS, ReviewTarget, annotate_diff, fix_status,
-    line_moved, parse_findings, parse_raw_blobs, review_system_prompt, review_user_prompt,
-    same_commit, truncate_diff,
+    parse_findings, parse_raw_blobs, review_system_prompt, review_user_prompt, same_commit,
+    truncate_diff,
 };
 use crate::shared::ai::SecretsPolicy;
 use crate::shared::ai::{Prompt, PromptMessage};
@@ -339,7 +339,7 @@ async fn draft_moved(
         return false;
     }
     match compare.file_diff(repo, &from, to, &draft.path).await {
-        Ok(diff) => line_moved(&diff, draft.line),
+        Ok(diff) => crate::review::domain::line_moved(&diff, draft.line),
         Err(_) => true,
     }
 }

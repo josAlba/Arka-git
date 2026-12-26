@@ -1133,13 +1133,11 @@ mod tests {
     #[test]
     fn f_21_3_al_abrir_un_repo_al_dia_tambien_se_vigila() {
         let (service, source, indexer, store) = service_parts_with_store();
-        futures::executor::block_on(async {
-            let head = source.head_rev("/repo/arka").await.unwrap();
-            let mut metas = store.metas.lock().unwrap();
-            metas.get_mut("/repo/arka").unwrap().indexed_rev = Some(head);
-            drop(metas);
-            service.auto_index("/repo/arka").await.unwrap();
-        });
+        let head = futures::executor::block_on(source.head_rev("/repo/arka")).unwrap();
+        let mut metas = store.metas.lock().unwrap();
+        metas.get_mut("/repo/arka").unwrap().indexed_rev = Some(head);
+        drop(metas);
+        futures::executor::block_on(service.auto_index("/repo/arka")).unwrap();
         assert!(!indexer.running("/repo/arka"));
         assert_eq!(*indexer.watched.lock().unwrap(), ["/repo/arka"]);
     }
