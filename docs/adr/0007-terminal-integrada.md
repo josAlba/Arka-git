@@ -35,11 +35,11 @@ El renderer carga **`@xterm/xterm@5.5.0` + `@xterm/addon-fit@0.10.0`** vendoriza
   `arka-term-ack` con los bytes UTF-8 del lote; la UI llama a `terminal_ack`. Con más de 1 MiB sin acusar el
   reenviador espera y la contrapresión llega al programa a través del PTY. Si no llegan acuses en 10 s se reanuda
   (pestaña destruida o acuse perdido) para no congelar la terminal.
-- **Cerrar** suelta la cola de entrada, cierra el control de flujo y envía `SIGHUP` al grupo de procesos del shell y
-  al del primer plano (`tcgetpgrp`): el shell lo reenvía a sus trabajos en segundo plano (`npm run dev &`), como en
-  cualquier terminal. Tras un margen de 500 ms, `SIGKILL` a los grupos que sigan vivos, para que los hilos terminen.
+- **Cerrar** suelta la cola de entrada, cierra el control de flujo y envía `SIGHUP` al grupo de procesos del shell,
+  al del primer plano (`tcgetpgrp`) y a los trabajos en segundo plano de la sesión (`npm run dev &`). No se confía en
+  que el shell los avise: `dash` no lo hace. Tras un margen de 500 ms, `SIGKILL` a los grupos que sigan vivos, para que los hilos terminen.
   Cerrar una pestaña no bloquea (el margen lo espera un hilo); al salir de la app se espera, con un margen común a
-  todas las terminales. Lo lanzado con `nohup`, `disown` o `setsid` sobrevive a propósito. En Windows se termina el
+  todas las terminales. Lo lanzado con `nohup` o `setsid` sobrevive a propósito. En Windows se termina el
   shell y ConPTY cierra a los clientes de la consola.
 
 **CSP y `freezePrototype`**: la CSP actual (`script-src 'self' 'wasm-unsafe-eval'`) es suficiente porque los scripts

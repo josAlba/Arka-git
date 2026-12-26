@@ -227,11 +227,9 @@ fn f_18_2_cerrar_termina_los_trabajos_en_segundo_plano_sin_bloquear() {
         started.elapsed()
     );
 
-    wait_until(
-        "el shell reenvía SIGHUP a sus trabajos",
-        Duration::from_secs(5),
-        || !process_alive(job),
-    );
+    wait_until("los trabajos terminan", Duration::from_secs(5), || {
+        !process_alive(job)
+    });
 }
 
 #[test]
@@ -254,4 +252,39 @@ fn f_18_6_al_salir_se_espera_a_que_terminen_todas_las_terminales() {
     wait_until("los trabajos terminan", Duration::from_secs(2), || {
         !process_alive(job_a) && !process_alive(job_b)
     });
+}
+
+/// `dash` (el `/bin/sh` de Debian y Ubuntu) no reenvía `SIGHUP` a sus trabajos.
+#[test]
+fn f_18_2_cerrar_termina_los_trabajos_aunque_el_shell_no_los_avise() {
+    let (session, job) = session_with_background_job("/bin/sh", &[], "sleep 60");
+    assert!(process_alive(job));
+
+    session.close();
+
+    wait_until("Arka avisa a los trabajos", Duration::from_secs(5), || {
+        !process_alive(job)
+    });
+}
+
+#[test]
+fn f_18_2_un_trabajo_lanzado_con_nohup_sobrevive_al_cierre() {
+    let (session, job) =
+        session_with_background_job("/bin/sh", &[], "nohup sleep 60 >/dev/null 2>&1");
+    let shell = session.pid().unwrap();
+
+    session.close();
+
+    wait_until("el shell termina", Duration::from_secs(5), || {
+        !process_alive(shell)
+    });
+    thread::sleep(Duration::from_millis(700));
+    let survived = process_alive(job);
+    let _ = std::process::Command::new("kill")
+        .arg(job.to_string())
+        .status();
+    assert!(
+        survived,
+        "`nohup` protege al trabajo, como en cualquier terminal"
+    );
 }

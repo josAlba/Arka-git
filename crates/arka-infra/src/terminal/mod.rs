@@ -56,8 +56,7 @@ pub const OUTPUT_HIGH_WATER: usize = 1024 * 1024;
 /// Si xterm no acusa en este plazo se reanuda igualmente (pestaña destruida, acuse perdido).
 pub const OUTPUT_STALL: Duration = Duration::from_secs(10);
 const READ_SIZE: usize = 8192;
-/// Margen entre `SIGHUP` y `SIGKILL` al cerrar: el shell avisa a sus trabajos en segundo plano y los
-/// programas guardan lo que necesiten.
+/// Margen entre `SIGHUP` y `SIGKILL` al cerrar: los programas guardan lo que necesiten.
 #[cfg(unix)]
 const HANGUP_GRACE: Duration = Duration::from_millis(500);
 #[cfg(unix)]
@@ -210,8 +209,8 @@ impl PtySession {
     /// Cierra la sesión (pestaña): deja de aceptar entrada, libera el bombeo y termina los
     /// procesos sin bloquear al llamador.
     ///
-    /// En Unix envía `SIGHUP` (el shell lo reenvía a sus trabajos en segundo plano, como al cerrar
-    /// cualquier terminal) y, pasado [`HANGUP_GRACE`], un hilo mata lo que siga vivo del grupo del
+    /// En Unix envía `SIGHUP` al shell, al primer plano y a los trabajos en segundo plano,
+    /// como al cerrar cualquier terminal, y, pasado [`HANGUP_GRACE`], un hilo mata lo que siga vivo del grupo del
     /// shell y del programa en primer plano, para que el lector reciba EOF.
     pub fn close(&self) {
         if let Some(hangup) = self.hang_up() {
@@ -304,6 +303,8 @@ struct Hangup {
     /// Grupos por terminar: el del shell (es líder de sesión: `pgid == pid`) y el del primer plano
     /// (con control de trabajos cada orden tiene su grupo).
     groups: Vec<nix::unistd::Pid>,
+    /// PID del shell, que es también el id de la sesión de todos sus trabajos.
+    session: Option<u32>,
     child: SharedChild,
     deadline: Instant,
 }
@@ -327,6 +328,7 @@ impl Hangup {
         }
         Self {
             groups,
+            session: shell,
             child,
             deadline: Instant::now() + HANGUP_GRACE,
         }
@@ -337,6 +339,7 @@ impl Hangup {
     fn finish(mut self) {
         use nix::sys::signal::{Signal, killpg};
 
+        self.hang_up_background_jobs();
         loop {
             // Recoge el shell: un zombi mantendría vivo su grupo.
             self.reap();
@@ -356,6 +359,36 @@ impl Hangup {
         let limit = Instant::now() + HANGUP_GRACE;
         while !self.reap() && Instant::now() < limit {
             thread::sleep(HANGUP_POLL);
+        }
+    }
+
+    /// Avisa a los trabajos en segundo plano: cada uno tiene su grupo, y no todos los shells les
+    /// reenvían `SIGHUP` (`dash` no lo hace; `bash` puede morir antes). Solo se les avisa: lo
+    /// lanzado con `nohup` sobrevive, como en cualquier terminal.
+    fn hang_up_background_jobs(&self) {
+        use nix::sys::signal::{Signal, kill};
+        use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+
+        let Some(session) = self.session.map(sysinfo::Pid::from_u32) else {
+            return;
+        };
+        let Ok(mut system) = System::new() else {
+            return;
+        };
+        system.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing(),
+        );
+        for (pid, process) in system.processes() {
+            if process.session_id() != Some(session) || *pid == session {
+                continue;
+            }
+            if let Ok(pid) = i32::try_from(pid.as_u32()) {
+                let pid = nix::unistd::Pid::from_raw(pid);
+                let _ = kill(pid, Signal::SIGHUP);
+                let _ = kill(pid, Signal::SIGCONT);
+            }
         }
     }
 
