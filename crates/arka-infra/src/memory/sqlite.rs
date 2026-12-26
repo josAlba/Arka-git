@@ -1354,7 +1354,8 @@ impl MemoryStore for SqliteMemoryStore {
         let tokens: Vec<String> = query
             .split(|c: char| !(c.is_alphanumeric() || c == '_'))
             .filter(|t| !t.is_empty())
-            .map(|t| format!("{t}*"))
+            // Entre comillas: `OR`, `NOT` o `NEAR` son texto, no operadores.
+            .map(|t| format!("\"{t}\"*"))
             .collect();
         let fts_query = tokens.join(" OR ");
         let like = format!("%{}%", query.replace('%', "\\%").replace('_', "\\_"));
@@ -2339,6 +2340,26 @@ mod tests {
             .filter(|e| e.path().is_dir())
             .count();
         assert_eq!(folders, 0);
+    }
+
+    /// `OR`, `AND` y `NOT` son palabras de lo que se busca, no operadores de FTS5.
+    #[tokio::test]
+    async fn f_21_4_buscar_palabras_reservadas_de_fts_usa_el_indice() {
+        let (_dir, store) = store();
+        let repo = repo();
+        let path = repo.path().to_string_lossy().to_string();
+        let mut snap = snapshot("r1");
+        snap.nodes[0].label = "parse_config".into();
+        store.save_snapshot(&path, &snap).await.unwrap();
+        for query in [
+            "config OR nada",
+            "config NOT nada",
+            "NEAR parse_con",
+            "parse_config",
+        ] {
+            let page = store.search(&path, query, 10, None).await.unwrap();
+            assert_eq!(page.total, 1, "{query}");
+        }
     }
 
     /// Desplazar un archivo cambia el id de sus nodos: borrarlos del índice de texto no puede
