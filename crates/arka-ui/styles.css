@@ -4106,6 +4106,8 @@ kbd {
   color: var(--fg-2);
 }
 .file-stage-pos {
+  flex: none;
+  white-space: nowrap;
   font-size: var(--font-xs);
   font-variant-numeric: tabular-nums;
 }
@@ -4536,6 +4538,13 @@ aside.detail[aria-busy="true"] > .detail-head {
   overflow: auto;
   flex: 1;
   background: var(--bg-0);
+}
+/* Una sola columna tan ancha como la línea más larga: el fondo de añadido/borrado no se
+   corta al desplazar en horizontal. La vista dividida y la de descarte ajustan su texto. */
+.diff:not(.diff-split):not(.discard-preview) {
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr);
+  align-content: start;
 }
 .diff .ln {
   display: flex;
@@ -16052,9 +16061,20 @@ button.sig-badge:focus-visible {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  margin: var(--space-1) var(--space-3) var(--space-2) 112px;
+  --thread-indent: 112px;
+  margin: var(--space-1) var(--space-3) var(--space-2) var(--thread-indent);
   font-family: inherit;
   white-space: normal;
+}
+/* Los hilos miden lo que el área visible, no lo que la línea más larga, y no se desplazan. */
+.review-diff-lines {
+  container-type: inline-size;
+}
+.review-diff-lines > .review-thread {
+  position: sticky;
+  left: 0;
+  box-sizing: border-box;
+  width: calc(100cqi - var(--thread-indent) - var(--space-3));
 }
 .review-comment,
 .review-suggestion {
@@ -16197,7 +16217,7 @@ button.sig-badge:focus-visible {
     grid-template-columns: 1fr;
   }
   .review-thread {
-    margin-left: var(--space-3);
+    --thread-indent: var(--space-3);
   }
 }
 
@@ -21894,8 +21914,14 @@ html[data-glass='true']
   ) {
   background-color: transparent;
 }
-html[data-glass='true'] .detail-panel > .detail:not(.multi-panel) {
-  background: color-mix(in srgb, var(--bg-1) 25%, transparent);
+/* Solo acoplado: como cajón o a ≤760 px se superpone al historial y debe ser opaco. */
+@media (min-width: 761px) {
+  html[data-glass='true']
+    .graph-layout:not(.detail-drawer)
+    > .detail-panel
+    > .detail:not(.multi-panel) {
+    background: color-mix(in srgb, var(--bg-1) 25%, transparent);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .detail-panel > .detail:not(.multi-panel) {
