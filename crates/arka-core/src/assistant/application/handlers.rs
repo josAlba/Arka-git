@@ -35,7 +35,7 @@ use crate::memory::application::{
     ContextRequest, render_bundle_for_chat, render_readme, render_repo_overview,
 };
 use crate::shared::ai::{
-    AiCompletionPort, CompletionRequest, Prompt, ReasoningEffort, SecretsPolicy,
+    AiCompletionPort, CompletionRequest, Prompt, ReasoningEffort, SecretsPolicy, drop_denied,
 };
 use crate::shared::{
     AppResult, Clock, Ctx, DocumentStore, DocumentStoreExt, DomainError, Handler, fail,
@@ -657,52 +657,6 @@ fn phrase_matches(words: &[&str], phrase: &str) -> bool {
     })
 }
 
-/// Rutas `a/…` y `b/…` de una cabecera `diff --git` (con o sin comillas).
-fn diff_header_paths(header: &str) -> Vec<String> {
-    let rest = header.trim_start_matches("diff --git ").trim();
-    let unquote = |p: &str| {
-        let p = p.trim().trim_matches('"');
-        p.strip_prefix("a/")
-            .or_else(|| p.strip_prefix("b/"))
-            .unwrap_or(p)
-            .to_string()
-    };
-    let split = rest
-        .find(" \"b/")
-        .or_else(|| rest.find(" b/"))
-        .map(|i| (&rest[..i], &rest[i + 1..]));
-    match split {
-        Some((a, b)) => vec![unquote(a), unquote(b)],
-        None => vec![unquote(rest)],
-    }
-}
-
-/// Quita de un diff unificado los bloques (`diff --git a/… b/…`) de rutas que la política de
-/// secretos deniega. Devuelve el diff restante y las rutas excluidas (para avisar, nunca en silencio).
-fn filter_denied_diff(diff: &str, policy: &SecretsPolicy) -> (String, Vec<String>) {
-    let mut kept = String::with_capacity(diff.len());
-    let mut denied: Vec<String> = Vec::new();
-    let mut skipping = false;
-    for line in diff.split_inclusive('\n') {
-        if line.starts_with("diff --git ") {
-            let paths = diff_header_paths(line);
-            skipping = paths.iter().any(|p| policy.is_denied_path(p))
-                // Conservador: si la cabecera es ambigua, se evalúa también entera.
-                || policy.is_denied_path(line.trim_start_matches("diff --git ").trim());
-            if skipping {
-                let shown = paths.last().cloned().unwrap_or_default();
-                if !denied.contains(&shown) {
-                    denied.push(shown);
-                }
-            }
-        }
-        if !skipping {
-            kept.push_str(line);
-        }
-    }
-    (kept, denied)
-}
-
 /// F-12.7: estado de trabajo real (status + diffs + archivos nuevos), leído en vivo de git.
 ///
 /// No depende de la memoria: el índice puede estar desactualizado (`stale`/`dirty`).
@@ -739,7 +693,7 @@ async fn pending_changes_attachment(
         ("Cambios preparados (git diff --cached)", staged),
         ("Cambios sin preparar (git diff)", unstaged),
     ] {
-        let (diff, excluded) = filter_denied_diff(&diff, policy);
+        let (diff, excluded) = drop_denied(&diff, policy);
         for path in excluded {
             if !denied.contains(&path) {
                 denied.push(path);
@@ -1339,7 +1293,7 @@ async fn run_agent_tool(
             };
             // Los diffs no pasan rutas sensibles (el estado completo ya viene filtrado).
             let raw = if matches!(kind.as_str(), "staged" | "unstaged" | "commit" | "branch") {
-                let (kept, denied) = filter_denied_diff(&raw, policy);
+                let (kept, denied) = drop_denied(&raw, policy);
                 if denied.is_empty() {
                     kept
                 } else {
@@ -3779,25 +3733,6 @@ mod tests {
         .unwrap();
         assert!(out.text.contains("diff --git a/app.ts"));
         assert!(out.text.contains("config/credentials.yml") && out.text.contains("excluido"));
-    }
-
-    #[test]
-    fn filtrar_diff_quita_bloques_denegados_y_conserva_la_cabecera() {
-        let policy = SecretsPolicy::default();
-        let diff = "commit abc\nAuthor: x\n\ndiff --git a/src/a.rs b/src/a.rs\n+a\n\
-                    diff --git a/old.txt b/certs/server.pem\n+k\n\
-                    diff --git \"a/.env\" \"b/.env\"\n+s\n";
-        let (kept, denied) = filter_denied_diff(diff, &policy);
-        assert_eq!(
-            kept,
-            "commit abc\nAuthor: x\n\ndiff --git a/src/a.rs b/src/a.rs\n+a\n"
-        );
-        assert_eq!(
-            denied,
-            vec!["certs/server.pem".to_string(), ".env".to_string()]
-        );
-        let (same, none) = filter_denied_diff("sin diffs", &policy);
-        assert_eq!((same.as_str(), none.len()), ("sin diffs", 0));
     }
 
     #[test]

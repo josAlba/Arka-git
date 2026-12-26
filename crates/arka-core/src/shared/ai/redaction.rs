@@ -215,7 +215,6 @@ impl SecretsPolicy {
     pub fn is_denied_path(&self, path: &str) -> bool {
         let p = path.replace('\\', "/");
         let lower = p.to_ascii_lowercase();
-        let file = lower.rsplit('/').next().unwrap_or(&lower);
         if lower.contains("/.ssh/")
             || lower.starts_with(".ssh/")
             || lower.contains("/.aws/")
@@ -227,19 +226,7 @@ impl SecretsPolicy {
         {
             return true;
         }
-        if file == ".env" || file.starts_with(".env.") || file.ends_with(".env") {
-            return true;
-        }
-        if file.ends_with(".pem")
-            || file.ends_with(".key")
-            || file.ends_with(".p12")
-            || file.ends_with(".pfx")
-            || file.ends_with(".keystore")
-            || file == "id_rsa"
-            || file == "id_ed25519"
-            || file == "id_ecdsa"
-            || file.ends_with(".kdbx")
-        {
+        if self.is_secret_file(path) {
             return true;
         }
         if lower.contains("credentials")
@@ -253,8 +240,53 @@ impl SecretsPolicy {
         false
     }
 
+    /// Archivo de secretos por su nombre: `.env`, claves, almacenes y configuración que los nombra
+    /// (`secrets.yml`). Es la parte de la deny-list que se aplica también a lo que el usuario elige
+    /// enviar: el resto (cualquier ruta que diga `token` o `password`) dejaría fuera código normal
+    /// como `token.rs`.
+    pub fn is_secret_file(&self, path: &str) -> bool {
+        const EXTENSIONS: [&str; 6] = ["pem", "key", "p12", "pfx", "keystore", "kdbx"];
+        const SSH_KEYS: [&str; 3] = ["id_rsa", "id_ed25519", "id_ecdsa"];
+        const WORDS: [&str; 5] = ["credentials", "secret", "token", "password", "passwd"];
+        const CONFIG: [&str; 9] = [
+            "yml",
+            "yaml",
+            "json",
+            "toml",
+            "ini",
+            "conf",
+            "cfg",
+            "properties",
+            "txt",
+        ];
+        let lower = path.replace('\\', "/").to_ascii_lowercase();
+        let env_segment = lower
+            .split('/')
+            .any(|s| s == ".env" || s.starts_with(".env."));
+        let file = lower.rsplit('/').next().unwrap_or(&lower);
+        let extension = file.rsplit_once('.').map(|(_, e)| e);
+        env_segment
+            || extension.is_some_and(|e| e == "env" || EXTENSIONS.contains(&e))
+            || lower
+                .split('/')
+                .any(|s| SSH_KEYS.iter().any(|k| s.starts_with(k)))
+            || file == ".npmrc"
+            || (extension.is_none_or(|e| CONFIG.contains(&e))
+                && WORDS.iter().any(|w| file.contains(w)))
+    }
+
     /// F-21.30: redacta secretos y PII de un texto ya leído antes de persistirlo o servirlo.
     pub fn scrub(&self, text: &str) -> Redaction {
+        self.redact(text, true)
+    }
+
+    /// Solo credenciales, sin tocar emails, IP ni rutas: para lo que el usuario elige enviar, donde
+    /// esos datos pueden ser justo lo que pregunta.
+    pub fn scrub_secrets(&self, text: &str) -> Redaction {
+        self.redact(text, false)
+    }
+
+    fn redact(&self, text: &str, pii: bool) -> Redaction {
         if text.is_empty() {
             return Redaction {
                 text: String::new(),
@@ -305,15 +337,15 @@ impl SecretsPolicy {
                 replacements += count;
                 current = text;
             }
-            if EMAIL.is_match(&current) {
+            if pii && EMAIL.is_match(&current) {
                 replacements += EMAIL.find_iter(&current).count();
                 current = EMAIL.replace_all(&current, "[redacted email]").into_owned();
             }
-            if IPV4.is_match(&current) {
+            if pii && IPV4.is_match(&current) {
                 replacements += IPV4.find_iter(&current).count();
                 current = IPV4.replace_all(&current, "[redacted ip]").into_owned();
             }
-            if !self.home_dir.trim().is_empty() {
+            if pii && !self.home_dir.trim().is_empty() {
                 let home = self.home_dir.trim_end_matches('/');
                 if !home.is_empty() && current.contains(home) {
                     replacements += current.matches(home).count();
@@ -357,6 +389,24 @@ mod tests {
             "credentials",
         ] {
             assert!(p.is_denied_path(path), "debería excluir {path}");
+        }
+        for path in [
+            "config/.env.local",
+            ".npmrc",
+            ".ssh/id_ed25519.bak",
+            "config/secrets.yml",
+            "credentials",
+            "certs/server.PEM",
+        ] {
+            assert!(p.is_secret_file(path) && p.is_denied_path(path), "{path}");
+        }
+        for path in [
+            "src/token.rs",
+            "styles/tokens.css",
+            "docs/password.md",
+            "src/env.ts",
+        ] {
+            assert!(!p.is_secret_file(path), "{path}");
         }
         assert!(!p.is_denied_path("src/main.rs"));
         assert!(!p.is_denied_path("docs/adr/0009-contexto.md"));
@@ -472,6 +522,16 @@ mod tests {
             // Redactar dos veces no cambia nada: se indexa y se sirve con la misma política.
             assert_eq!(policy().scrub(&r.text).text, r.text, "{text}");
         }
+    }
+
+    #[test]
+    fn f_12_7_scrub_secrets_solo_quita_credenciales() {
+        let r = policy()
+            .scrub_secrets("ana@empresa.com 10.0.0.42 /Users/ana/x\nDB_PASSWORD=hunter2222");
+        assert_eq!(
+            r.text,
+            "ana@empresa.com 10.0.0.42 /Users/ana/x\nDB_PASSWORD=[redacted]"
+        );
     }
 
     /// Código corriente que habla de secretos sin contenerlos: no se toca.
