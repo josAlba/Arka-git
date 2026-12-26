@@ -451,3 +451,31 @@ async fn f_26_11_configurar_lfs_previsualiza_y_solo_ejecuta_con_git_lfs() {
         assert!(!Path::new(&app).join(".gitattributes").exists());
     }
 }
+
+/// Quitar el submódulo `lib[1]` no quita también `lib1`.
+#[tokio::test]
+async fn f_26_5_quitar_un_submodulo_trata_la_ruta_como_literal() {
+    let sb = Sandbox::new();
+    let lib = sb.repo("lib").await;
+    let app = sb.repo("app").await;
+    for path in ["lib[1]", "lib1"] {
+        sb.sh(&app, &["submodule", "add", "-q", &lib, path]).await;
+    }
+    sb.sh(&app, &["commit", "-q", "-m", "subs"]).await;
+    RemoveSubmoduleHandler::new(Arc::new(GitSubmodules::new(sb.git.clone())))
+        .handle(
+            RemoveSubmodule {
+                repo: app.clone(),
+                path: "lib[1]".into(),
+                keep_files: false,
+                keep_gitmodules: false,
+                confirm: "lib[1]".into(),
+            },
+            &Ctx::default(),
+        )
+        .await
+        .expect("remove");
+    let tracked = sb.sh(&app, &["ls-files", "--", "lib*"]).await;
+    assert_eq!(tracked.trim(), "lib1");
+    assert!(Path::new(&app).join("lib1/README.md").exists());
+}

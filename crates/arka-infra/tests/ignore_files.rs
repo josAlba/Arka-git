@@ -8,6 +8,7 @@ use arka_contract::{
     VcRulesFile, VcRulesPreview, VcTrackedIgnored,
 };
 use arka_core::shared::{Ctx, Handler};
+use arka_core::version_control::application::ports::IgnoreGateway;
 use arka_core::version_control::application::ports::WorkingTreeGateway;
 use arka_core::version_control::application::{
     IgnorePathHandler, IgnorePreviewQueryHandler, RulesFileQueryHandler, RulesPreviewQueryHandler,
@@ -347,4 +348,23 @@ async fn f_27_4_detecta_y_deja_de_seguir_archivos_ignorados_con_seguimiento() {
         .await
         .expect("listar");
     assert!(left.paths.is_empty());
+}
+
+/// `a[1].txt` es una ruta, no un patrón: `a1.txt` no se toca.
+#[tokio::test]
+async fn f_27_dejar_de_seguir_trata_la_ruta_como_literal() {
+    let sb = Sandbox::new().await;
+    for file in ["a[1].txt", "a1.txt", "b[1].txt", "b1.txt"] {
+        sb.write(file, "x\n");
+    }
+    sb.sh(&["add", "."]).await;
+    let gw = sb.gw();
+    gw.untrack(&sb.repo, "a[1].txt").await.expect("untrack");
+    gw.untrack_paths(&sb.repo, &["b[1].txt".into()])
+        .await
+        .expect("untrack_paths");
+    assert!(gw.is_tracked(&sb.repo, "a1.txt").await.unwrap());
+    assert!(gw.is_tracked(&sb.repo, "b1.txt").await.unwrap());
+    assert!(!gw.is_tracked(&sb.repo, "a[1].txt").await.unwrap());
+    assert!(!gw.is_tracked(&sb.repo, "b[1].txt").await.unwrap());
 }
