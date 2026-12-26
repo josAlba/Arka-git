@@ -138,6 +138,8 @@ test.describe('F-33 E2E · Revisión de código', () => {
     await expect(suggestions.first()).toContainText('Aviso');
     await expect(suggestions.first()).toContainText('El resultado no se comprueba');
     await expect(suggestions.first()).toContainText('Propaga el error con ?');
+    // Lo que no se envió a la IA queda a la vista.
+    await expect(page.locator('.review-ai-note')).toContainText('.env');
     // Nunca se muestra JSON crudo.
     await expect(page.locator('.review-ai-section')).not.toContainText('{');
 
