@@ -4382,6 +4382,16 @@ pub const DICT: &[Entry] = &[
         "Abrir terminal en {branch}",
         "Open terminal in {branch}"
     ),
+    entry!(
+        "worktrees.search_placeholder",
+        "Buscar por rama o carpeta…",
+        "Search by branch or folder…"
+    ),
+    entry!(
+        "worktrees.search_label",
+        "Buscar worktrees",
+        "Search worktrees"
+    ),
     entry!("worktrees.none", "Sin worktrees", "No worktrees"),
     entry!("worktrees.main", "principal", "main"),
     entry!("worktrees.new_short", "Nuevo worktree", "New worktree"),
