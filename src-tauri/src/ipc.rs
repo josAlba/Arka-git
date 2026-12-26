@@ -89,9 +89,9 @@ impl AppState {
         }
     }
 
-    /// F-18.5/F-18.6: cierra todas las terminales al salir de la app.
+    /// F-18.5/F-18.6: cierra todas las terminales al salir de la app (espera, como mucho, el margen de cierre).
     pub fn close_all_terminals(&self) {
-        self.terminals.close_all();
+        self.terminals.close_all_and_wait();
     }
 }
 

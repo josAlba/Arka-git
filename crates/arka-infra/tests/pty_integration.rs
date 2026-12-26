@@ -176,3 +176,82 @@ fn f_18_2_redimensionar_y_matar_una_sesion_viva() {
         thread::sleep(Duration::from_millis(20));
     }
 }
+
+/// Lanza un shell que deja `job &` en segundo plano (con su propio grupo de procesos) y devuelve la
+/// sesión y el PID de ese trabajo.
+fn session_with_background_job(shell: &str, args: &[&str], job: &str) -> (PtySession, u32) {
+    let session = PtySession::spawn(PtyOptions {
+        shell: shell.into(),
+        args: args.iter().map(|a| a.to_string()).collect(),
+        cwd: std::env::temp_dir(),
+        cols: 80,
+        rows: 24,
+        env: Vec::new(),
+    })
+    .expect("el PTY debe abrirse");
+    let output = Arc::new(Mutex::new(String::new()));
+    let sink = Arc::clone(&output);
+    session
+        .start_output(move |event| {
+            if let OutputEvent::Data(text) = event {
+                sink.lock().unwrap().push_str(&text);
+            }
+            true
+        })
+        .expect("el bombeo arranca");
+    session
+        .write(format!("{job} & echo trabajo:$!\n").as_bytes())
+        .expect("escritura encolada");
+    let pid_re = regex::Regex::new(r"trabajo:(\d+)").unwrap();
+    let mut pid = None;
+    wait_until("el trabajo arranca", Duration::from_secs(5), || {
+        pid = pid_re
+            .captures(&output.lock().unwrap())
+            .and_then(|c| c[1].parse::<u32>().ok());
+        pid.is_some()
+    });
+    (session, pid.unwrap())
+}
+
+#[test]
+fn f_18_2_cerrar_termina_los_trabajos_en_segundo_plano_sin_bloquear() {
+    let (session, job) =
+        session_with_background_job("/bin/bash", &["--norc", "--noprofile"], "sleep 60");
+    assert!(process_alive(job));
+
+    let started = Instant::now();
+    session.close();
+    assert!(
+        started.elapsed() < Duration::from_millis(100),
+        "cerrar no espera al margen: {:?}",
+        started.elapsed()
+    );
+
+    wait_until(
+        "el shell reenvía SIGHUP a sus trabajos",
+        Duration::from_secs(5),
+        || !process_alive(job),
+    );
+}
+
+#[test]
+fn f_18_6_al_salir_se_espera_a_que_terminen_todas_las_terminales() {
+    let (a, job_a) =
+        session_with_background_job("/bin/bash", &["--norc", "--noprofile"], "sleep 60");
+    let (b, job_b) =
+        session_with_background_job("/bin/bash", &["--norc", "--noprofile"], "sleep 60");
+    let shells = [a.pid().unwrap(), b.pid().unwrap()];
+
+    let started = Instant::now();
+    PtySession::close_all_and_wait(&[Arc::new(a), Arc::new(b)]);
+
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "el margen es común, no por terminal"
+    );
+    // Al volver, el proceso de Arka puede terminar: ningún shell depende ya de sus hilos.
+    assert!(shells.iter().all(|pid| !process_alive(*pid)));
+    wait_until("los trabajos terminan", Duration::from_secs(2), || {
+        !process_alive(job_a) && !process_alive(job_b)
+    });
+}

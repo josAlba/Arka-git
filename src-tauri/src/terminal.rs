@@ -80,8 +80,8 @@ impl TerminalSessions {
         self.get(id)?.resize(cols, rows)
     }
 
-    /// Cierra una sesión: la quita del mapa y mata los grupos de procesos del PTY, de modo que
-    /// los hilos de E/S terminan aunque hubiera un hijo vivo.
+    /// Cierra una sesión: la quita del mapa y termina los procesos del PTY (`SIGHUP` y, tras
+    /// un margen, `SIGKILL`) sin bloquear.
     pub fn close(&self, id: &str) {
         let session = self
             .sessions
@@ -93,16 +93,24 @@ impl TerminalSessions {
         }
     }
 
-    /// Cierra todas las terminales (al salir de la app).
-    pub fn close_all(&self) {
-        let sessions: Vec<_> = self
-            .sessions
+    /// Saca del mapa todas las sesiones para cerrarlas.
+    fn drain(&self) -> Vec<Arc<PtySession>> {
+        self.sessions
             .lock()
             .map(|mut sessions| sessions.drain().map(|(_, s)| s).collect())
-            .unwrap_or_default();
-        for session in sessions {
+            .unwrap_or_default()
+    }
+
+    /// Cierra todas las terminales sin bloquear: la página que las mostraba ya no existe.
+    pub fn close_all(&self) {
+        for session in self.drain() {
             session.close();
         }
+    }
+
+    /// Cierra todas las terminales y espera a que terminen (al salir de la app).
+    pub fn close_all_and_wait(&self) {
+        PtySession::close_all_and_wait(&self.drain());
     }
 
     fn remove_finished(&self, id: &str) {
