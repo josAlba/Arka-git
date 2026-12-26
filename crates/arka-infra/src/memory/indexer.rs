@@ -1304,7 +1304,10 @@ mod tests {
         }
         let names: Vec<String> = watch_targets(repo.path())
             .iter()
-            .map(|(p, _)| p.strip_prefix(repo.path()).unwrap().display().to_string())
+            .map(|(p, _)| {
+                let rel = p.strip_prefix(repo.path()).unwrap();
+                rel.to_string_lossy().replace('\\', "/")
+            })
             .collect();
         assert_eq!(names, ["", ".git", ".git/logs", "docs", "src"]);
 
