@@ -972,6 +972,8 @@ firma) y que cada repo use el correcto, pudiendo cambiarlo en un clic, para no s
 - **F-20.5** Aviso preventivo: si el email del repo no coincide con la regla aplicable (o no hay identidad), el botón
   Commit muestra "⚠ Vas a commitear como X" con opción de cambiar.
 - **F-20.6** Importar la identidad global actual como primer perfil al iniciar por primera vez.
+  Al sincronizarla después, el perfil se busca por email; el nombre solo lo identifica si es el perfil global activo.
+  Otro perfil con el mismo nombre y distinto email no se modifica: se crea uno nuevo.
 ```gherkin
 Escenario: Regla automática por carpeta
   Dado un perfil "Trabajo" con email "ana@empresa.com" y regla "~/work/**"
