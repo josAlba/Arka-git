@@ -73,7 +73,16 @@ impl PatchFileGateway for GitPatches {
         let mut args = git_args!["format-patch", "--stdout"];
         args.extend(revs.iter().cloned());
         args.push("--".into());
-        let content = self.git.exec(repo, &args).await?;
+        let content = self.git.exec_utf8(repo, &args).await.map_err(|e| {
+            if e.code == "git.not-utf8" {
+                DomainError::new(
+                    e.code,
+                    "Algún commit tiene archivos que no están en UTF-8. Exporta un archivo por commit, que conserva los bytes originales.",
+                )
+            } else {
+                e
+            }
+        })?;
         let mut file = tokio::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -128,7 +137,12 @@ impl PatchFileGateway for GitPatches {
         let bytes = tokio::fs::read(path)
             .await
             .map_err(|e| io_error("patch.read", &format!("No se pudo leer {path}"), &e))?;
-        Ok(String::from_utf8_lossy(&bytes).into_owned())
+        String::from_utf8(bytes).map_err(|_| {
+            DomainError::new(
+                "patch.not-utf8",
+                "El parche no está en UTF-8 y aplicarlo corrompería los archivos. Aplícalo desde la terminal con git am.",
+            )
+        })
     }
 
     async fn check(&self, repo: &str, patch: &str) -> AppResult<Option<String>> {

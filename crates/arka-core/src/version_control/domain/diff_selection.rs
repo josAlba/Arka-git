@@ -229,7 +229,8 @@ fn take_range(s: &str) -> Option<(u32, u32, &str)> {
 }
 
 /// Construye el patch parcial de una selección. Devuelve `vc.no-selection` si no hay cambios
-/// marcados y `vc.selection-invalid` si la selección no encaja en el diff.
+/// marcados, `vc.selection-invalid` si la selección no encaja en el diff y `vc.diff-not-utf8` si el
+/// parche contendría texto que git no entregó en UTF-8.
 pub fn build_selection_patch(
     diff: &FileDiff,
     selection: &[HunkSelection],
@@ -374,6 +375,14 @@ pub fn build_selection_patch(
     )
     .expect("escritura en String");
     patch.push_str(&body);
+    // La salida de git llega decodificada: los bytes que no eran UTF-8 ya son `U+FFFD` y aplicar el
+    // parche los escribiría en el índice o en el archivo.
+    if patch.contains(char::REPLACEMENT_CHARACTER) {
+        return fail(
+            "vc.diff-not-utf8",
+            "Las líneas elegidas (o su contexto) no están en UTF-8 y se corromperían. Prepara o descarta el archivo completo.",
+        );
+    }
     Ok(patch)
 }
 
@@ -482,6 +491,27 @@ mod tests {
 
     fn lines(diff: &str) -> FileDiff {
         parse_file_diff(diff)
+    }
+
+    #[test]
+    fn f_04_2_no_construye_parches_con_texto_que_no_era_utf8() {
+        let diff = parse_file_diff(
+            "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1 +1,2 @@\n uno\n+caf\u{FFFD}\n\
+             @@ -10 +11,2 @@\n diez\n+once\n",
+        );
+        let build = |hunk| {
+            build_selection_patch(
+                &diff,
+                &[HunkSelection {
+                    hunk,
+                    lines: vec![],
+                }],
+                PatchDirection::Forward,
+            )
+        };
+        assert_eq!(build(0).unwrap_err().code, "vc.diff-not-utf8");
+        // Un hunk legible del mismo archivo sí se puede preparar.
+        assert!(build(1).unwrap().contains("+once"));
     }
 
     #[test]

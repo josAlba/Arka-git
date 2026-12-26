@@ -4,7 +4,7 @@ Principios **no negociables**. Un PR que viole alguno se rechaza aunque funcione
 
 ## I. Spec primero
 - Cada comportamiento observable existe antes como criterio de aceptación en `02-especificacion-funcional.md`.
-- Los IDs de spec (`F-XX.Y`) se citan en tests (`describe('F-03.2 …')`) e issues.
+- Los IDs de spec (`F-XX.Y`) se citan en tests (`fn f_03_2_…`) e issues.
 
 ## II. TDD estricto (Red → Green → Refactor)
 - No hay código de producción sin un test que haya fallado antes.
