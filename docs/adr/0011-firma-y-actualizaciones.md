@@ -17,9 +17,9 @@ macOS.
    vacíos se eliminan del entorno antes de `cargo tauri build`, porque Tauri trata una variable vacía como definida.
 2. **Updater sin `tauri-action`.** Se mantiene `cargo tauri build` y el renombrado propio de los artefactos
    (`Arka-Git-<v>-<so>-<arch>`), del que dependen `installer-smoke.yml` y la documentación. Con la clave privada,
-   `bundle.createUpdaterArtifacts` se activa por `--config` y cada job sube sus `.sig`; un job final
-   (`updater-manifest`) reúne las firmas y publica `latest.json` en el draft release
-   (`scripts/release/updater-manifest.sh`). Se anuncian `{os}-{arch}-{instalador}` y `{os}-{arch}`.
+   `bundle.createUpdaterArtifacts` se activa por `--config` y cada job entrega sus `.sig`; un job final
+   (`publish`, el único con permiso de escritura junto al que crea el borrador) comprueba que están todas, genera
+   `latest.json` (`scripts/release/updater-manifest.sh`) y lo sube todo al draft release. Se anuncian `{os}-{arch}-{instalador}` y `{os}-{arch}`.
    `requireSignedVersion: true` obliga a que la firma incluya la versión (tauri-cli ≥ 2.13), lo que impide «actualizar»
    a una release antigua con un manifiesto manipulado.
 3. **Clave pública vacía = no configurado, comprobado en tiempo de ejecución.** `plugins.updater.pubkey` está vacía en
@@ -47,7 +47,7 @@ macOS.
 - Activar #55/#56 es crear secretos y, para el updater, publicar la clave pública
   ([guía](../release/firma-y-actualizaciones.md)); no hace falta tocar el workflow.
 - El job de macOS dura más (dos compilaciones seguidas y, con secretos, dos notarizaciones): su límite sube a 120 min.
-- Si un job falla no se publica `latest.json`: un manifiesto incompleto dejaría plataformas sin actualizar.
+- Si un job falla no se sube nada, tampoco `latest.json`: un manifiesto incompleto dejaría plataformas sin actualizar.
 - La primera release con updater solo la podrán instalar automáticamente las versiones que ya incluyan la clave
   pública; quien tenga la 0.12.0 o anterior tendrá que instalarla a mano una vez.
 - Perder la clave privada del updater obliga a publicar una versión con clave nueva que todos instalen a mano.

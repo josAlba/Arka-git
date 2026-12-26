@@ -3,20 +3,66 @@ name: Release
 # Firma de código (#55) y auto-update (#56) se activan solos cuando existen sus secretos; sin
 # ellos la release se construye como siempre (sin firmar y sin latest.json). Guía de secretos:
 # docs/release/firma-y-actualizaciones.md · Decisión: docs/adr/0011-firma-y-actualizaciones.md
+#
+# Orden: versión y borrador → compilar (sin permiso de escritura) → smoke de los instaladores y CI
+# verde del commit → subir todo de una vez al borrador. O se sube la release completa o nada.
 on:
   push:
     tags: ['v*.*.*']
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  prepare:
+    name: Versión y borrador
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: El tag coincide con Cargo.toml
+        id: version
+        run: bash scripts/release/release-version.sh "$GITHUB_REF_TYPE" "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+      - name: Borrador de la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: bash scripts/release/ensure-draft.sh "$TAG" "$VERSION"
+
+  # Espera mientras se compila: el push a main lanza la CI a la vez que el tag lanza la release.
+  ci:
+    name: CI verde del commit
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/release
+          persist-credentials: false
+      - name: Esperar a CI y E2E
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release/require-ci.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA" ci.yml e2e.yml
+
   build:
     name: ${{ matrix.name }}
+    needs: prepare
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.timeout }}
     strategy:
@@ -27,40 +73,48 @@ jobs:
           # la 0.12.0 perdió el job x64 cuatro veces esperando un segundo runner de macOS (ADR-0011).
           - name: macOS arm64 + x64
             os: macos-latest
+            artifact: mac
             platform: mac
             targets: aarch64-apple-darwin x86_64-apple-darwin
             toolchain: aarch64-apple-darwin,x86_64-apple-darwin
             timeout: 120
           - name: Windows x64
             os: windows-latest
+            artifact: win-x64
             platform: win
             targets: x86_64-pc-windows-msvc
             toolchain: x86_64-pc-windows-msvc
             timeout: 60
           - name: Windows arm64
             os: windows-latest
+            artifact: win-arm64
             platform: win
             targets: aarch64-pc-windows-msvc
             toolchain: aarch64-pc-windows-msvc
             timeout: 60
           - name: Linux x64
             os: ubuntu-22.04
+            artifact: linux-x64
             platform: linux
             targets: x86_64-unknown-linux-gnu
             toolchain: x86_64-unknown-linux-gnu
             timeout: 60
           - name: Linux arm64
             os: ubuntu-22.04-arm
+            artifact: linux-arm64
             platform: linux
             targets: aarch64-unknown-linux-gnu
             toolchain: aarch64-unknown-linux-gnu
             timeout: 60
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
           targets: ${{ matrix.toolchain }},wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.toolchain }}
       - name: Dependencias del sistema (Linux)
@@ -69,7 +123,7 @@ jobs:
         run: |
           sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
           sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev pkg-config rpm
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
           tool: trunk,tauri-cli@2
       - name: wasm-bindgen desde el código fuente (Linux arm64)
@@ -205,63 +259,75 @@ jobs:
           Write-Host "$($exe.Name): $($sig.Status) · $($sig.SignerCertificate.Subject)"
           if ($sig.Status -ne 'Valid') { throw "El instalador no tiene una firma Authenticode válida" }
 
-      - name: Renombrar y publicar en el draft release
+      - name: Renombrar los artefactos
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
-          TAG="${GITHUB_REF_NAME}"
-          [[ "$TAG" == v* ]] || TAG="v$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
-          V="${TAG#v}"
-          OUT="dist-release"
           for target in ${{ matrix.targets }}; do
-            bash scripts/release/collect-artifacts.sh "${{ matrix.platform }}" "$target" "$V" "$OUT"
+            bash scripts/release/collect-artifacts.sh "${{ matrix.platform }}" "$target" "$VERSION" dist-release
           done
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --title "Arka Git $V" --notes "Borrador generado por CI." || true
-          gh release upload "$TAG" "$OUT"/* --clobber
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.artifact }}
+          path: dist-release/*
+          if-no-files-found: error
+          # Ya van comprimidos.
+          compression-level: 0
+          retention-days: 7
 
       - name: Borrar el llavero temporal (macOS)
         if: always() && matrix.platform == 'mac' && env.ARKA_KEYCHAIN != ''
         shell: bash
         run: security delete-keychain "$ARKA_KEYCHAIN" || true
 
-  # F-34 (#56): reúne las firmas .sig de todos los jobs y publica latest.json en el draft release.
-  # Sin TAURI_SIGNING_PRIVATE_KEY no hay firmas y el job termina sin publicar nada.
-  updater-manifest:
-    name: latest.json (updater)
+  smoke:
+    name: Smoke
     needs: build
+    uses: ./.github/workflows/installer-smoke.yml
+
+  # Único job que sube archivos. Con el updater activo genera también latest.json (F-34, #56).
+  publish:
+    name: Subir al borrador
+    needs: [prepare, ci, build, smoke]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      VERSION: ${{ needs.prepare.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: |
-            scripts/release
-            CHANGELOG.md
-            Cargo.toml
-          sparse-checkout-cone-mode: false
-      - name: Generar y publicar latest.json
-        shell: bash
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist-release
+      - name: ¿Lleva updater?
+        # La misma decisión que tomó cada compilación (exporta ARKA_UPDATER).
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARKA_HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+          ARKA_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+        run: bash scripts/release/signing-config.sh linux "$RUNNER_TEMP/tauri.release.json"
+      - name: Comprobar que no falta nada
+        run: bash scripts/release/check-artifacts.sh "$VERSION" dist-release "$ARKA_UPDATER"
+      - name: Generar latest.json
+        if: env.ARKA_UPDATER == '1'
         run: |
           set -euo pipefail
-          TAG="${GITHUB_REF_NAME}"
-          [[ "$TAG" == v* ]] || TAG="v$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
-          V="${TAG#v}"
-          SIGS="$RUNNER_TEMP/sigs"
-          mkdir -p "$SIGS"
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.sig' --dir "$SIGS" --clobber || true
-          bash scripts/release/changelog-notes.sh "$V" CHANGELOG.md > "$RUNNER_TEMP/notes.md" || true
-          set +e
-          bash scripts/release/updater-manifest.sh "$V" "$TAG" "$GITHUB_REPOSITORY" "$SIGS" "$RUNNER_TEMP/notes.md" > "$RUNNER_TEMP/latest.json"
-          status=$?
-          set -e
-          if [[ $status -eq 3 ]]; then
-            echo "Release sin artefactos del updater (faltan los secretos de #56): no se publica latest.json."
-            exit 0
-          fi
-          [[ $status -eq 0 ]] || exit "$status"
+          bash scripts/release/changelog-notes.sh "$VERSION" CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          bash scripts/release/updater-manifest.sh "$VERSION" "$TAG" "$GITHUB_REPOSITORY" dist-release "$RUNNER_TEMP/notes.md" > "$RUNNER_TEMP/latest.json"
           jq . "$RUNNER_TEMP/latest.json"
-          gh release upload "$TAG" "$RUNNER_TEMP/latest.json" --repo "$GITHUB_REPOSITORY" --clobber
+          mv "$RUNNER_TEMP/latest.json" dist-release/
+      - name: Subir al borrador
+        # Se vuelve a comprobar: podría haberse publicado mientras se compilaba.
+        run: |
+          set -euo pipefail
+          bash scripts/release/ensure-draft.sh "$TAG" "$VERSION"
+          gh release upload "$TAG" dist-release/* --clobber

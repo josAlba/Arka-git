@@ -1,7 +1,7 @@
 # 02 · Especificación funcional
 
 Cada feature tiene un ID `F-XX`, historias de usuario y criterios de aceptación en Gherkin.
-Los tests citan el ID (`describe('F-04.2 …')`). Prioridad: **P0** (MVP v0.1), **P1** (v0.x), **P2** (v1.x).
+Los tests citan el ID (`fn f_04_2_…`; en los E2E, en el título). Prioridad: **P0** (MVP v0.1), **P1** (v0.x), **P2** (v1.x).
 
 ---
 
@@ -358,6 +358,7 @@ Escenario: Calcular niveles de intensidad
 ## F-04 · Working tree, staging y commit — P0
 - **F-04.1** Lista de archivos *Unstaged* / *Staged* con estado (nuevo, modificado, borrado, renombrado, conflicto).
 - **F-04.2** Stage/unstage por archivo, por todos, y **por hunk o líneas** (patch parcial con `git apply --cached`).
+  Las líneas que no están en UTF-8 no admiten selección parcial (`vc.diff-not-utf8`): se prepara el archivo completo.
 - **F-04.3** Descartar cambios (archivo/hunk) → confirmación con previsualización del diff que se perderá.
 - **F-04.4** Formulario de commit: resumen (contador 50/72), descripción, *amend*, firma (`-S` si configurada),
   co-autores, plantilla Conventional Commits (tipo/scope selector). Botón **"✨ Generar con IA"**.
@@ -475,6 +476,10 @@ Escenario: Misma acción con teclado
 ## F-06 · Integración de ramas — P1
 - **Merge** (wizard): origen → destino → estrategia (ff, no-ff, squash) → previsualización (commits que entran, archivos en conflicto previstos con `git merge-tree`) → ejecutar.
 - **Rebase** (wizard) incluido **interactivo visual**: lista arrastrable de commits con acción pick/reword/squash/fixup/drop.
+  Como `git rebase`, aplana la historia: los merges no aparecen en la lista ni se reaplican (en un plan →
+  `rebase.merge-commit`, sin tocar nada) y los commits que ya están en la base se omiten. «Saltar» descarta solo el
+  commit detenido; si era el que recibía un squash/fixup, el siguiente se aplica como pick. Si un hook u otro fallo
+  detiene un paso se muestra su error y «Continuar» lo reintenta.
 - **Desde las ramas** (#369, F-05): arrastrar una rama sobre otra o «Fusionar en… / Rebase sobre…» abre el
   wizard de merge o de rebase con origen y destino ya elegidos; el de merge sigue mostrando la previsualización y
   los conflictos previstos con `git merge-tree` antes de confirmar.
@@ -537,7 +542,9 @@ Escenario: Ver qué se pierde antes de un reset --hard
   diff sobre el resultado y el usuario la **acepta, edita o descarta** — nunca se aplica sola.
 - **F-07.4** "Resolver todo con IA": recorre todos los archivos en conflicto, deja cada propuesta pendiente de revisión
   y muestra un resumen con nivel de confianza; nada se marca como resuelto sin confirmación por archivo.
-- **F-07.5** Marcar resuelto (`git add`) solo cuando no quedan marcadores `<<<<<<<`/`>>>>>>>`.
+- **F-07.5** Marcar resuelto (`git add`) solo cuando no quedan marcadores `<<<<<<<`/`>>>>>>>`. Un título subrayado
+  con `=======` (Markdown, reStructuredText) no cuenta como marcador si no hay ningún otro. Si dentro de un bloque hay
+  más de un separador posible, no se ofrece «Aceptar nuestro/suyo» para él: se edita a mano, para no perder texto.
 - **F-07.6** **Conflict Wizard** (#368): recorrido guiado que se abre desde el banner («Resolver conflictos…») y
   solo cuando, en la misma ruta, se pasa de 0 archivos en conflicto a alguno (al fallar un merge, rebase,
   cherry-pick, pull o stash pop); abrir un repositorio que ya estaba en conflicto o cambiar de worktree no lo abre.
@@ -2810,7 +2817,8 @@ aplicar parches de forma masiva sin revisión, listas de correo y `git send-emai
     primer commit como hace git) o **serie numerada** (`git format-patch -o <carpeta>`: `0001-….patch`,
     `0002-….patch`). La carpeta se elige con el diálogo nativo (`shell.pickDirectory`); sin carpeta no se puede seguir.
   - Confirmar: resumen (commits, formato y carpeta) y comando equivalente. Exportar no cambia el repositorio.
-- El `.patch` único **nunca sobrescribe** un archivo existente (`patch.file-exists`).
+- El `.patch` único **nunca sobrescribe** un archivo existente (`patch.file-exists`) y se rechaza si algún cambio no está
+  en UTF-8 (`git.not-utf8`): la serie numerada, que escribe git, sí conserva los bytes.
 - Validación (`arka-core`): refs no vacías, sin espacios ni aspecto de opción o rango (`patch.invalid-ref`); carpeta
   absoluta (`patch.invalid-dir`); nombre sin `/`, `\`, `..` ni `.`/`-` inicial (`patch.invalid-name`), con extensión
   `.patch` añadida si falta; rango vacío → `patch.empty-range`.
@@ -2825,7 +2833,8 @@ aplicar parches de forma masiva sin revisión, listas de correo y `git send-emai
   `git apply --check` (el parche va por stdin): «se aplica sin conflictos» o «puede haber conflictos en: …» con los
   archivos señalados y la salida de git desplegable.
 - **El texto pegado se valida antes de habilitar «Aplicar»**: sin ningún diff → `patch.not-a-patch`; más de 20 MiB →
-  `patch.too-large`; archivos con otra extensión o rutas relativas → `patch.invalid-file`.
+  `patch.too-large`; archivos con otra extensión o rutas relativas → `patch.invalid-file`; archivo que no está en UTF-8 →
+  `patch.not-utf8`.
 
 ### F-36.3 Aplicar
 - Modos:
