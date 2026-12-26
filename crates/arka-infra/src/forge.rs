@@ -19,6 +19,8 @@ use async_trait::async_trait;
 use serde_json::Value;
 
 const PER_PAGE: &str = "100";
+/// Páginas que se leen como máximo de los repositorios propios en GitHub.
+const MAX_PAGES: u32 = 20;
 const SEARCH_PAGE: &str = "30";
 
 /// A4: sin redirecciones a otro origen (`PRIVATE-TOKEN` las sobreviviría) y siempre con límites.
@@ -104,6 +106,38 @@ impl HttpForgeApi {
                 format!("{label} ha devuelto una respuesta inesperada"),
             )
         })
+    }
+}
+
+impl HttpForgeApi {
+    /// GitHub no filtra esta lista en el servidor: se leen todas las páginas (con un tope) y la
+    /// búsqueda se aplica después.
+    async fn all_github_repositories(
+        &self,
+        auth: &ForgeAuth<'_>,
+    ) -> AppResult<Vec<RemoteRepository>> {
+        let mut out = Vec::new();
+        for page in 1..=MAX_PAGES {
+            let req = self.get(
+                auth,
+                "/user/repos",
+                &[
+                    ("per_page", PER_PAGE),
+                    ("sort", "updated"),
+                    ("affiliation", "owner,collaborator,organization_member"),
+                    ("page", &page.to_string()),
+                ],
+            )?;
+            let body = self.json(auth, req).await?;
+            out.extend(parse_repositories(auth.forge, &body));
+            let full = body
+                .as_array()
+                .is_some_and(|items| items.len().to_string() == PER_PAGE);
+            if !full {
+                break;
+            }
+        }
+        Ok(out)
     }
 }
 
@@ -320,15 +354,7 @@ impl ForgeApi for HttpForgeApi {
         let query = query.trim();
         let filter = bitbucket_filter(query);
         let req = match auth.forge {
-            Forge::GitHub => self.get(
-                &auth,
-                "/user/repos",
-                &[
-                    ("per_page", PER_PAGE),
-                    ("sort", "updated"),
-                    ("affiliation", "owner,collaborator,organization_member"),
-                ],
-            )?,
+            Forge::GitHub => return self.all_github_repositories(&auth).await,
             Forge::GitLab => {
                 let mut params = vec![
                     ("membership", "true"),
@@ -512,5 +538,53 @@ mod tests {
         assert_eq!(http_error(403, "GitLab").code, "forge.forbidden");
         assert_eq!(http_error(500, "Bitbucket").code, "forge.http");
         assert_eq!(bitbucket_filter("a\"b"), "name ~ \"ab\"");
+    }
+
+    /// GitHub devuelve 100 por página y no busca: con más, los restantes no se encontraban.
+    #[tokio::test]
+    async fn f_23_3_github_recorre_todas_las_paginas() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut buffer = vec![0; 4096];
+                let n = socket.read(&mut buffer).await.unwrap_or(0);
+                let request = String::from_utf8_lossy(&buffer[..n]).to_string();
+                let (from, to) = if request.contains("page=2 ") || request.contains("page=2&") {
+                    (100, 130)
+                } else {
+                    (0, 100)
+                };
+                let repos: Vec<Value> = (from..to)
+                    .map(|i| {
+                        json!({
+                            "name": format!("r{i}"), "full_name": format!("ana/r{i}"),
+                            "owner": {"login": "ana"}, "html_url": "https://github.com/ana/r",
+                            "clone_url": "https://github.com/ana/r.git", "private": false,
+                            "updated_at": "2026-12-01T00:00:00Z"
+                        })
+                    })
+                    .collect();
+                let body = Value::from(repos).to_string();
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = socket.write_all((head + &body).as_bytes()).await;
+            }
+        });
+        let auth = ForgeAuth {
+            forge: Forge::GitHub,
+            host: "github.com",
+            auth_user: None,
+            token: "t",
+        };
+        let repos = HttpForgeApi::with_base(base)
+            .own_repositories(auth, "r129")
+            .await
+            .unwrap();
+        assert_eq!(repos.len(), 130);
+        assert_eq!(repos[129].name, "r129");
     }
 }

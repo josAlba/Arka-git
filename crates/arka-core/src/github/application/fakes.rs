@@ -83,6 +83,11 @@ impl GitHubReader for FakeGitHub {
         Ok(self.pull_requests.lock().unwrap().clone())
     }
 
+    async fn current_pull_request(&self, _repo: &str) -> AppResult<Option<u32>> {
+        let prs = self.pull_requests.lock().unwrap();
+        Ok(prs.first().map(|pr| pr.number))
+    }
+
     async fn pull_request(&self, _repo: &str, _number: u32) -> AppResult<PullRequestDetail> {
         self.detail
             .lock()

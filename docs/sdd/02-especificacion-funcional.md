@@ -357,10 +357,15 @@ Escenario: Calcular niveles de intensidad
 
 ## F-04 · Working tree, staging y commit — P0
 - **F-04.1** Lista de archivos *Unstaged* / *Staged* con estado (nuevo, modificado, borrado, renombrado, conflicto).
+  El nombre de cada archivo es un botón: `Tab` llega a él, `Intro`/`Espacio` lo elige y `↑`/`↓`, `Inicio` y `Fin`
+  recorren la lista. Con más de 500 archivos se pintan por tramos («Mostrar más»); las acciones «todo» afectan a todos.
 - **F-04.2** Stage/unstage por archivo, por todos, y **por hunk o líneas** (patch parcial con `git apply --cached`).
+  Las líneas que no están en UTF-8 no admiten selección parcial (`vc.diff-not-utf8`): se prepara el archivo completo.
 - **F-04.3** Descartar cambios (archivo/hunk) → confirmación con previsualización del diff que se perderá.
 - **F-04.4** Formulario de commit: resumen (contador 50/72), descripción, *amend*, firma (`-S` si configurada),
   co-autores, plantilla Conventional Commits (tipo/scope selector). Botón **"✨ Generar con IA"**.
+  El mensaje a medio escribir y *amend* se conservan por ruta (repositorio o worktree) durante la sesión al cambiar de
+  vista o de pestaña; se vacían al hacer el commit.
 - **F-04.5** Validación: no se puede commitear sin staged (salvo amend) ni con resumen vacío.
   El botón Commit deshabilitado muestra debajo el motivo (conflictos, nada preparado o resumen vacío).
 - **F-04.6** Un único formulario (`CommitForm`, #277) en la vista Cambios y al pie del panel WIP del Historial.
@@ -372,6 +377,8 @@ Escenario: Calcular niveles de intensidad
   defecto `false`) y se desmarca tras cada commit. **Publicar tras el commit** se recuerda por pestaña durante la sesión
   y publica con las mismas reglas que el botón «Publicar» de la barra. Tras un *amend* no publica solo, porque
   subirlo exigiría forzar el push, que tiene su propio wizard.
+  **Push tras commit** publica el worktree del commit aunque al terminar haya otro a la vista. Si hay una operación de
+  red en curso espera a que acabe (2 minutos como mucho) y, si no puede, avisa de que no se ha publicado.
 - **F-04.8** (#362) Panel WIP limpio: cabecera de una línea («Cambios pendientes · n cambios» y la rama), secciones
   con el título en versalitas, una línea fina y acciones de texto a la derecha (**Preparar todo** en verde,
   **Descartar todo** en rojo, **Quitar todo**), y los botones +/− de cada fila atenuados hasta pasar el ratón.
@@ -475,6 +482,10 @@ Escenario: Misma acción con teclado
 ## F-06 · Integración de ramas — P1
 - **Merge** (wizard): origen → destino → estrategia (ff, no-ff, squash) → previsualización (commits que entran, archivos en conflicto previstos con `git merge-tree`) → ejecutar.
 - **Rebase** (wizard) incluido **interactivo visual**: lista arrastrable de commits con acción pick/reword/squash/fixup/drop.
+  Como `git rebase`, aplana la historia: los merges no aparecen en la lista ni se reaplican (en un plan →
+  `rebase.merge-commit`, sin tocar nada) y los commits que ya están en la base se omiten. «Saltar» descarta solo el
+  commit detenido; si era el que recibía un squash/fixup, el siguiente se aplica como pick. Si un hook u otro fallo
+  detiene un paso se muestra su error y «Continuar» lo reintenta.
 - **Desde las ramas** (#369, F-05): arrastrar una rama sobre otra o «Fusionar en… / Rebase sobre…» abre el
   wizard de merge o de rebase con origen y destino ya elegidos; el de merge sigue mostrando la previsualización y
   los conflictos previstos con `git merge-tree` antes de confirmar.
@@ -532,12 +543,17 @@ Escenario: Ver qué se pierde antes de un reset --hard
 - **F-07.1** Banner "Merge/rebase en curso: N archivos en conflicto" con acciones Continuar / Abortar / Saltar (rebase).
 - **F-07.2** Editor de 3 paneles (ours · resultado · theirs) por bloque de conflicto: "Aceptar nuestro", "Aceptar suyo",
   "Ambos (nuestro primero / suyo primero)", edición manual del resultado. Navegación siguiente/anterior conflicto.
+  Las resoluciones sin guardar se conservan aunque se refresque el estado (stage de otro archivo, fetch, foco); solo
+  se vacían al elegir otro archivo o si cambia el contenido del que se edita.
 - **F-07.3** **Resolver con IA** (si hay proveedor configurado): por bloque o archivo completo. La IA recibe base,
   ours, theirs y el mensaje de los commits implicados; devuelve propuesta + explicación. La propuesta se muestra como
-  diff sobre el resultado y el usuario la **acepta, edita o descarta** — nunca se aplica sola.
+  diff sobre el resultado y el usuario la **acepta, edita o descarta** — nunca se aplica sola. Una respuesta
+  cortada por el límite de tokens no es una propuesta: se informa del error (`ai.truncated`).
 - **F-07.4** "Resolver todo con IA": recorre todos los archivos en conflicto, deja cada propuesta pendiente de revisión
   y muestra un resumen con nivel de confianza; nada se marca como resuelto sin confirmación por archivo.
-- **F-07.5** Marcar resuelto (`git add`) solo cuando no quedan marcadores `<<<<<<<`/`>>>>>>>`.
+- **F-07.5** Marcar resuelto (`git add`) solo cuando no quedan marcadores `<<<<<<<`/`>>>>>>>`. Un título subrayado
+  con `=======` (Markdown, reStructuredText) no cuenta como marcador si no hay ningún otro. Si dentro de un bloque hay
+  más de un separador posible, no se ofrece «Aceptar nuestro/suyo» para él: se edita a mano, para no perder texto.
 - **F-07.6** **Conflict Wizard** (#368): recorrido guiado que se abre desde el banner («Resolver conflictos…») y
   solo cuando, en la misma ruta, se pasa de 0 archivos en conflicto a alguno (al fallar un merge, rebase,
   cherry-pick, pull o stash pop); abrir un repositorio que ya estaba en conflicto o cambiar de worktree no lo abre.
@@ -587,6 +603,8 @@ Escenario: Rebase con varios commits en conflicto (F-07.6)
 
 ## F-08 · Remotos y sincronización — P0
 - Fetch (todos / uno, prune), pull (merge o rebase), push (con upstream, tags), **force push con lease** solo vía wizard.
+  Si el lease falla porque el remoto cambió, el wizard vuelve a la revisión con la lista de commits actualizada y
+  borra la confirmación escrita: nunca se reintenta sobre commits que nadie ha visto.
 - Gestionar remotos: añadir, renombrar, cambiar URL, borrar.
 - Añadir un remoto desde GitHub (#159): si `gh` está instalado y autenticado, el paso **Datos** ofrece
   **Manual** o **Elegir de GitHub**. El picker reutiliza **Mis repos** (búsqueda, propietario usuario/organización,
@@ -747,6 +765,8 @@ Escenario: Generar título y descripción
   el modo y el último plan durante la sesión. Cerrar una pestaña conserva la conversación guardada. El backend
   expone `assistant.historyRename` y `assistant.historyArchive` (commands CQRS) y lista `archived` en las
   conversaciones guardadas.
+  Si la respuesta llega con el panel desmontado (otra pestaña a la vista) se guarda igual, se avisa y se abre al
+  volver; si falla, la pregunta vuelve al borrador.
 - **F-12.6** Responder en streaming (texto aparece progresivamente) y poder cancelar.
 ```gherkin
 Escenario: Generar commit sin proveedor configurado
@@ -796,6 +816,8 @@ como si fueran pestañas, sin recordar comandos.
   más «+ Nuevo worktree» y «Limpiar huérfanos». Clic = cambiar el contexto de toda la vista a ese worktree.
   El nombre accesible del botón empieza por la rama visible. `Escape`, elegir un worktree o abrir un diálogo desde
   el panel lo cierran y devuelven el foco al botón; al cerrar ese diálogo, el foco vuelve también al botón.
+  Al cambiar de worktree no se muestra el estado del anterior mientras llega el del nuevo (ni si falla): las acciones
+  de Cambios solo operan sobre archivos del worktree activo.
 - **F-16.2** Crear worktree (wizard 3 pasos): **rama** (existente o nueva desde X) → **carpeta** (sugerida:
   `../<repo>.worktrees/<rama>`) → **resumen** → `git worktree add [-b <nueva>] <ruta> <ref>`. Se abre en una sub-pestaña.
   (#370) También desde el diálogo **Crear rama** (F-05) con «Crear en un worktree nuevo»: `git worktree add -b` en una
@@ -892,6 +914,8 @@ servidores o comandos en cada rama en paralelo.
   a un worktree y muestra su rama como título (`feature/login · zsh`). Al desplegar el panel dentro de un repositorio
   se abre directamente una terminal en el worktree activo si aún no tiene ninguna; plegar y desplegar no duplica
   sesiones y cerrar la última pestaña con el panel abierto no abre otra.
+  Las sesiones sobreviven a cambiar de pestaña de repositorio: al volver, cada terminal conserva su historial y la
+  salida que llegó mientras tanto. Cerrar la pestaña del repositorio cierra sus terminales y lo avisa.
 - **F-18.2** Botón "＞_" en cada sub-pestaña de worktree y en el menú contextual: "Abrir terminal aquí" → nueva
   pestaña de terminal con `cwd` = ruta del worktree.
 - **F-18.3** Al cambiar de worktree, el panel filtra/resalta las terminales de ese worktree (opción "mostrar todas").
@@ -900,6 +924,8 @@ servidores o comandos en cada rama en paralelo.
 - **F-18.5** Shell configurable (por defecto `$SHELL` / PowerShell). Cerrar el worktree avisa si hay terminales con
   procesos vivos.
 - **F-18.6** Eliminar un worktree (F-16.3) cierra antes sus terminales, previa confirmación.
+- **F-18.7** Cerrar una terminal (pestaña, app o recarga de la ventana) termina también sus trabajos en segundo plano
+  (`cmd &`); lo lanzado con `nohup` o `setsid` sobrevive (ADR-0007).
 ```gherkin
 Escenario: Abrir terminal en un worktree
   Dado un worktree "feature/login" en "/repos/app.worktrees/feature-login"
@@ -972,6 +998,8 @@ firma) y que cada repo use el correcto, pudiendo cambiarlo en un clic, para no s
 - **F-20.5** Aviso preventivo: si el email del repo no coincide con la regla aplicable (o no hay identidad), el botón
   Commit muestra "⚠ Vas a commitear como X" con opción de cambiar.
 - **F-20.6** Importar la identidad global actual como primer perfil al iniciar por primera vez.
+  Al sincronizarla después, el perfil se busca por email; el nombre solo lo identifica si es el perfil global activo.
+  Otro perfil con el mismo nombre y distinto email no se modifica: se crea uno nuevo.
 ```gherkin
 Escenario: Regla automática por carpeta
   Dado un perfil "Trabajo" con email "ana@empresa.com" y regla "~/work/**"
@@ -1016,6 +1044,9 @@ sin recordar dónde está cada botón, y consultar los atajos disponibles.
   lector de pantalla oye los nombres (`Cmd+Shift+K`).
 - **F-53.5** **Guardia de escritura**: los atajos globales no se disparan con el foco en `input`, `textarea`,
   `select` o `contenteditable`; la excepción es `Ctrl/Cmd+K`, que siempre abre o cierra la paleta.
+  Tampoco actúan con un diálogo modal abierto (salvo salir y cerrar la propia ayuda de atajos). Con varios diálogos
+  apilados, `Esc` cierra solo el de encima. Los atajos con símbolo (`/`, `,`) admiten Shift, porque en teclados como el
+  español o el alemán hace falta para escribirlo.
 - **F-53.6** **Accesibilidad**: `role="dialog"`/`listbox`, `aria-activedescendant`, foco atrapado durante la paleta
   y devuelto al cerrar, etiquetas `aria-label`, foco visible y contraste AA.
 - **F-53.7** **Chips de filtro (#363)**: con un repositorio abierto, `author:`/`autor:`, `path:`/`ruta:`,
@@ -1159,6 +1190,7 @@ todo lo externo es un puerto con implementación nula; sin secretos (deny-list a
 - Desactivar bloquea consultas nuevas **y cierra las existentes**; salir de Arka cierra el servicio.
 - Volver a abrir con MCP activado restablece el acceso sin comandos ni arranques manuales.
 - Revocación por cliente y por repositorio; el servidor es de solo lectura.
+- Atiende como máximo 32 conexiones a la vez; las que sobran se cierran.
 
 ### F-21.7 Reservada (no aplicable en esta épica)
 
@@ -1244,6 +1276,8 @@ criterios en esta oleada.
 - Verificar que las exclusiones de secretos están activas y que el índice no contiene rutas absolutas de `$HOME`.
 - Informar del estado de MCP (activo, puerto, clientes) sin exponer el token.
 - Salida legible y `--json`, con código de salida distinto por gravedad (0 sano, 1 avisos, 2 errores).
+- Se ejecuta con `arka-git --doctor`. En Windows la app no tiene consola: si la salida no está redirigida, el informe se
+  muestra en un cuadro de diálogo; `arka-git --doctor | more` lo escribe en la terminal.
 - Solo lectura: no repara, no migra y no escribe. Nunca imprime claves ni contenido de archivos excluidos.
 
 ### F-21.27 Contrato del agente para usar el contexto — #163 (PAUSADA)
@@ -1286,6 +1320,11 @@ criterios en esta oleada.
 - `arka doctor` verifica que la redacción está activa.
 - Nunca registrar en logs el contenido redactado ni el original.
 - La redacción ocurre en dos límites: al indexar y al servir. Mejor un falso positivo que una fuga.
+- Las asignaciones a un nombre de secreto se redactan con prefijo o sufijo (`DB_PASSWORD=`, `clientSecret:`), con la
+  clave entre comillas (JSON) y con tipo (`const API_KEY: &str = "…"`). También las claves de URL
+  (`https://usuario:clave@host`), `Authorization` y los tokens de GitHub, GitLab, Atlassian y de los proveedores de IA.
+- No se redacta el código que solo nombra un secreto: tipos (`token: String`), llamadas (`secret = get_secret()`),
+  variables ni referencias (`${DB_PASSWORD}`, `{{ clave }}`). En `CLAVE=valor` siempre se redacta.
 
 ### F-21.31 Presupuesto de contexto por cliente y capacidad — #167
 
@@ -1323,6 +1362,7 @@ aunque el mensaje del commit no lo diga. Decisión técnica en
 - **Automática y opcional por repositorio** (desactivada por defecto): al activarla se apunta la fecha de activación y
   solo se revisan los commits nuevos de HEAD (primer padre) a partir de esa fecha. El historial anterior nunca se
   revisa solo. Cada vez que HEAD cambia, los commits nuevos entran en una cola en segundo plano, que se puede cancelar.
+  El vigía mira para ello `HEAD` y su registro (también los de un worktree enlazado), aunque no cambie ningún archivo.
 - **Revisión manual del historial**: solo commits de la rama principal (`origin/HEAD`, o en su defecto `main`,
   `master` o `trunk`), siguiendo el primer padre para que cada merge cuente como una unidad, del más reciente al más
   antiguo, sin los que ya tienen nota y con un máximo de N (por defecto 50, tope 500). Antes de empezar se muestra un
@@ -1332,6 +1372,8 @@ aunque el mensaje del commit no lo diga. Decisión técnica en
   - Un commit enorme se revisa en modo resumen: mensaje, estadística y lista de archivos, sin diff.
   - Un commit sin cambios no llama a la IA.
   - La revisión automática tiene un tope diario (30 commits por defecto) y al llegar a él se para y lo dice.
+    Cuenta cada respuesta del modelo, también las que no se pueden interpretar; tras dos respuestas inservibles, ese
+    commit deja de intentarse solo hasta reiniciar la app (a mano se puede siempre).
   - La revisión manual solo gasta lo que se confirmó.
 - **Privacidad**: los archivos de la deny-list (F-21.30) se quitan del diff, y el resto se redacta con la misma
   política antes de salir del equipo. Nunca se guardan ni se registran en logs el diff ni la respuesta en bruto.
@@ -1661,7 +1703,8 @@ de rama sin conocer el reflog de memoria, y quiero que Arka me diga exactamente 
   última acción») abre un wizard con la operación, el antes → después, el comando equivalente y los avisos.
 - La decisión es pura (`arka-core`, `plan_undo`):
   - commit / amend → `git reset --soft <antes>` (los cambios vuelven al índice; nada se pierde);
-  - reset / rebase / merge / restaurar HEAD → `git reset --keep <antes>`;
+  - reset soft o mixed → `git reset --soft|--mixed <antes>` (no tocan el árbol de trabajo);
+  - reset hard / rebase / merge / restaurar HEAD → `git reset --keep <antes>`;
   - merge o restauración sobre una rama que no es la actual → `git branch -f <rama> <antes>`;
   - checkout → `git checkout <rama o hash anterior>`;
   - borrado de rama → `git branch <rama> <último hash>`.
@@ -2517,7 +2560,10 @@ F-30 (Comparar), F-13 (GitHub) y F-12 (Asistente IA). Issue #191. Esta primera e
 - Envía **una única revisión** con `gh api -X POST repos/{owner}/{repo}/pulls/<n>/reviews --input -`
   (`event: COMMENT`, `commit_id` = head revisado y `comments[]` con `path`, `line`, `side` `LEFT`/`RIGHT` y `body`),
   con argumentos en array y el JSON por stdin. Al publicarse se borran los borradores enviados.
-- Errores: `review.not-a-pr` (revisión de rama), `review.no-drafts`, y los de `gh` (sin sesión, red, 422).
+- GitHub ancla cada comentario al número de línea en `commit_id`. Si el head avanzó desde que se escribió un borrador y
+  su línea ya no es la misma (cambió, se desplazó o el commit no está en local), **no se publica nada** y se dice qué
+  borradores hay que revisar (`review.stale-drafts`); nunca se recolocan solos.
+- Errores: `review.not-a-pr` (revisión de rama), `review.no-drafts`, `review.stale-drafts` y los de `gh` (sin sesión, red, 422).
 
 ### F-33.5 Comentarios publicados en la PR
 - Los comentarios de revisión existentes se leen con `gh api repos/{owner}/{repo}/pulls/<n>/comments --paginate` y se
@@ -2529,8 +2575,13 @@ F-30 (Comparar), F-13 (GitHub) y F-12 (Asistente IA). Issue #191. Esta primera e
 - El parser es robusto: acepta un array, un objeto `{"findings": […]}` o JSON envuelto en texto o en bloques
   ```` ``` ````, ignora entradas inválidas o de archivos fuera del cambio y **nunca muestra JSON crudo**; si no hay
   hallazgos válidos se dice «La IA no encontró nada que comentar».
+- El diff pasa por la misma política y presupuesto que F-41.2: los archivos de secretos, lockfiles y binarios **no se
+  envían** (tampoco al pedir la revisión de uno de ellos) y se listan, igual que los recortados.
+- Si el modelo agota los tokens o su JSON no se puede leer, se muestran los hallazgos que llegaron enteros y se avisa
+  de que la respuesta está incompleta (`AiReviewReportDto { suggestions, omitted, truncated, incomplete }`).
 - Las sugerencias aparecen como **comentarios sugeridos**: **Aceptar** (pasa a borrador), **Editar** (abre el
   borrador con el texto) o **Descartar**. Nada de la IA se publica sin pasar por el wizard de F-33.4.
+- La respuesta pertenece a la revisión que la pidió: si mientras tanto se abre otra, se descarta.
 
 ### F-33.7 Seguimiento de correcciones
 - Cada comentario (borrador o publicado) guarda el commit head sobre el que se hizo (en GitHub, `original_commit_id`
@@ -2634,18 +2685,23 @@ Releases, con progreso y sin reinstalar a mano (#56, ADR-0011).
 - Botón «Buscar actualizaciones» (`updates.check`, Query): consulta
   `https://github.com/josAlba/Arka-git/releases/latest/download/latest.json` y compara versiones SemVer (una
   pre-release es anterior a su estable; nunca se ofrece una versión igual o anterior).
+- Sin `latest.json` en la última release (404) → `upToDate`. Cualquier otro error HTTP o de red → `updates.network`,
+  nunca «al día».
 - Resultados: `available` (versión, notas y fecha), `upToDate`, `notConfigured` y `unsupported`.
 
 ### F-34.2 Wizard de instalación
 - Pasos: **Versión** (instalada → nueva y notas) → **Confirmar** (resumen, verificación de firma y aviso de reinicio)
   → **Descargar** (barra de progreso; `updates.install` emite `{downloaded, total, percent}` por streaming, una vez
   por punto porcentual) → **Reiniciar**. Nada se descarga sin confirmar ni se reinicia sin pulsar «Reiniciar».
+- En Windows el instalador cierra la app, así que se lanza al pulsar «Reiniciar»; en macOS y AppImage la versión nueva
+  queda instalada al terminar la descarga. Si en Windows se sale sin reiniciar, hay que volver a descargarla.
 - La firma minisign se verifica con la clave pública compilada (`requireSignedVersion`). Errores con código estable:
   `updates.signature`, `updates.network`, `updates.platform`, `updates.manifest`, `updates.stale`,
-  `updates.not-newer`, `updates.install`. Ante cualquier error la app sigue en la versión actual.
+  `updates.not-newer`, `updates.install`, `updates.busy`. Ante cualquier error la app sigue en la versión actual.
 
 ### F-34.3 Reiniciar
 - `updates.restart` (Command) pide a Tauri un reinicio ordenado (se cierran las terminales).
+- Con trabajo en curso (F-42.3) no reinicia: responde `updates.busy`, la UI lo explica y «Reiniciar» sigue disponible.
 
 ### F-34.4 Cuándo no hay actualizaciones automáticas
 - **Sin clave pública** (vacía o de ejemplo en `plugins.updater.pubkey`): `notConfigured` sin tocar la red; la UI
@@ -2801,7 +2857,8 @@ aplicar parches de forma masiva sin revisión, listas de correo y `git send-emai
     primer commit como hace git) o **serie numerada** (`git format-patch -o <carpeta>`: `0001-….patch`,
     `0002-….patch`). La carpeta se elige con el diálogo nativo (`shell.pickDirectory`); sin carpeta no se puede seguir.
   - Confirmar: resumen (commits, formato y carpeta) y comando equivalente. Exportar no cambia el repositorio.
-- El `.patch` único **nunca sobrescribe** un archivo existente (`patch.file-exists`).
+- El `.patch` único **nunca sobrescribe** un archivo existente (`patch.file-exists`) y se rechaza si algún cambio no está
+  en UTF-8 (`git.not-utf8`): la serie numerada, que escribe git, sí conserva los bytes.
 - Validación (`arka-core`): refs no vacías, sin espacios ni aspecto de opción o rango (`patch.invalid-ref`); carpeta
   absoluta (`patch.invalid-dir`); nombre sin `/`, `\`, `..` ni `.`/`-` inicial (`patch.invalid-name`), con extensión
   `.patch` añadida si falta; rango vacío → `patch.empty-range`.
@@ -2816,7 +2873,8 @@ aplicar parches de forma masiva sin revisión, listas de correo y `git send-emai
   `git apply --check` (el parche va por stdin): «se aplica sin conflictos» o «puede haber conflictos en: …» con los
   archivos señalados y la salida de git desplegable.
 - **El texto pegado se valida antes de habilitar «Aplicar»**: sin ningún diff → `patch.not-a-patch`; más de 20 MiB →
-  `patch.too-large`; archivos con otra extensión o rutas relativas → `patch.invalid-file`.
+  `patch.too-large`; archivos con otra extensión o rutas relativas → `patch.invalid-file`; archivo que no está en UTF-8 →
+  `patch.not-utf8`.
 
 ### F-36.3 Aplicar
 - Modos:
@@ -3274,8 +3332,9 @@ contexto. Nunca se aplica ni se publica nada sin confirmación.
   *inference*. Si no hay nada relevante, `{"findings":[]}`.
 - **Parser tolerante** (puro): acepta texto alrededor, bloques ```` ``` ````, arrays sueltos, saltos de línea literales
   en cadenas, sinónimos de categoría y severidad y ubicaciones `ruta:12-15`; descarta categorías desconocidas, rutas
-  fuera del cambio, líneas 0, mensajes vacíos y duplicados; ordena por severidad (máx. 40). Basura o JSON cortado → sin
-  hallazgos (nunca se inventan).
+  fuera del cambio, líneas 0, mensajes vacíos y duplicados; ordena por severidad (máx. 40). De un JSON cortado se
+  aprovechan los hallazgos que llegaron enteros (nunca se inventan) y el informe se marca `incomplete`: la UI avisa de
+  que pueden faltar, en vez de decir que no hay mejoras.
 - UI: resumen «N mejoras en M archivos», grupos por severidad, filtros por severidad (con recuento) y categoría, e
   insignias de categoría y evidencia/inferencia. Sin hallazgos se dice explícitamente.
 - Acciones por hallazgo: **Copiar** (Markdown), **Descartar**, **A borrador** (solo PR/rama: `review.saveDraft` de
@@ -3365,9 +3424,13 @@ Decisión pura `decide_close(trigger, ajuste, bandeja, operaciones en curso)` (`
 | Botón cerrar | salir, o sin bandeja | Salir | Confirmar |
 | «Salir» (bandeja, Cmd/Ctrl+Q, menú de macOS) | cualquiera | Salir | Confirmar |
 
-- «Trabajo en curso» = streams con cancelación abiertos (push, clone, indexación, IA…).
+- «Trabajo en curso» = streams con cancelación abiertos (push, clone, indexación, IA…) y commands sin streaming
+  (commit, merge, rebase…). Las queries no cuentan. La línea de la bandeja (F-42.2) solo cuenta los streams.
 - Confirmar = la ventana se muestra con el diálogo «¿Salir de Arka?» («Seguir en Arka» / «Salir igualmente»).
-- Las ventanas del asistente (`assistant-*`) se cierran como siempre.
+- En macOS, «Salir de Arka Git» del menú de la app es una entrada propia: la estándar termina el proceso sin poder
+  confirmar. «Salir» desde el Dock y el cierre de sesión siguen sin preguntar (límite de Tauri/tao).
+- Las ventanas del asistente (`assistant-*`) se cierran como siempre. Salir desde la ventana principal termina la app
+  aunque haya alguna abierta.
 
 ### F-42.4 Lo que sigue en segundo plano
 - Ocultar no es cerrar: el WASM, los PTY de las terminales y las tareas siguen vivos; solo `RunEvent::Exit` cierra
@@ -3406,8 +3469,8 @@ Decisión pura `decide_close(trigger, ajuste, bandeja, operaciones en curso)` (`
   con bandeja, se queda en la bandeja. Sin bandeja, siempre visible (el ajuste lo explica).
 
 ### F-42.9 Idioma de la bandeja (#260)
-- Al guardar los ajustes, «Abrir Arka», «Salir» y la línea de tareas de la bandeja cambian de idioma al momento, sin
-  reiniciar.
+- Al guardar los ajustes, «Abrir Arka», «Salir» y la línea de tareas de la bandeja, y «Salir de Arka Git» del menú de
+  macOS, cambian de idioma al momento, sin reiniciar.
 
 ### Alcance implementado y diferido
 - Implementado: F-42.1–F-42.9. La bandeja, los eventos reales de ventana, la instancia única y el registro de

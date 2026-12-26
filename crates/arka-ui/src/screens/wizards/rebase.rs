@@ -91,11 +91,12 @@ fn branch_options(branches: Option<BranchesDto>) -> Vec<(String, String)> {
     b.local
         .into_iter()
         .map(|x| (x.short_name.clone(), x.short_name))
-        .chain(
-            b.remote
-                .into_iter()
-                .map(|x| (x.short_name.clone(), format!("{} (remoto)", x.short_name))),
-        )
+        .chain(b.remote.into_iter().map(|x| {
+            (
+                x.short_name.clone(),
+                format!("{} {}", x.short_name, t("common.remote_tag")),
+            )
+        }))
         .collect()
 }
 
@@ -558,6 +559,7 @@ fn finish(
             Some(out.message),
         );
     }
-    on_done.run(());
-    on_close.run(());
+    // Se llama al terminar la operación: el wizard puede no existir ya.
+    on_done.try_run(());
+    on_close.try_run(());
 }

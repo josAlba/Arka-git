@@ -680,6 +680,9 @@ pub fn ImprovementsDialog(
                 {(!r.truncated.is_empty()).then(|| view! {
                     <Callout kind="warn">{tf("improve.truncated", &[("files", r.truncated.join(", "))])}</Callout>
                 })}
+                {r.incomplete.then(|| view! {
+                    <Callout kind="warn">{move || t("review.ai_incomplete")}</Callout>
+                })}
                 {detection.then(|| view! {
                     <div class="improve-disclaimer" role="note">
                         <Icon name="warn" />
@@ -715,7 +718,9 @@ pub fn ImprovementsDialog(
                         </button>
                     })}
                 </div>
-                {if nothing_found {
+                {if nothing_found && r.incomplete {
+                    ().into_any()
+                } else if nothing_found {
                     view! { <p class="muted improve-empty">{move || t("improve.nothing_found")}</p> }.into_any()
                 } else if groups.is_empty() {
                     view! { <p class="muted improve-empty">{move || t("improve.no_match")}</p> }.into_any()

@@ -526,11 +526,11 @@ pub fn RepoHealthView(
 
     // F-17.2: una muestra de tamaño al día alimenta la gráfica de evolución.
     let sample = move || {
+        let Some(repo) = path.try_get_value() else {
+            return;
+        };
         spawn(async move {
-            let _ = call(RecordRepoSizeSample {
-                repo: path.get_value(),
-            })
-            .await;
+            let _ = call(RecordRepoSizeSample { repo }).await;
             history.reload();
         });
     };
@@ -544,7 +544,7 @@ pub fn RepoHealthView(
     };
     let after_change = move || {
         reload();
-        on_changed.run(());
+        on_changed.try_run(());
     };
 
     let execute = move |action: Action| {

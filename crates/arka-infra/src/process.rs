@@ -20,6 +20,9 @@ const POLL: Duration = Duration::from_millis(50);
 /// Margen para vaciar las tuberías tras matar el proceso (algún nieto puede mantenerlas abiertas).
 const DRAIN_GRACE: Duration = Duration::from_secs(1);
 
+/// Margen para que un proceso interrumpido limpie (SIGTERM) antes de matarlo (SIGKILL).
+const TERM_GRACE: Duration = Duration::from_secs(2);
+
 /// Motivo por el que se interrumpió un proceso.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Interrupted {
@@ -53,6 +56,12 @@ pub struct RunOptions {
 
 /// Ejecuta `program args…` y espera a que termine. Nunca usa shell.
 pub async fn run(program: &str, args: &[String], opts: RunOptions) -> ProcessOutput {
+    run_utf8(program, args, opts).await.0
+}
+
+/// Como [`run`], e indica además si stdout era UTF-8 válido (`false`: `stdout` lleva `U+FFFD` en
+/// lugar de los bytes originales y no se puede volver a escribir sin corromperlos).
+pub async fn run_utf8(program: &str, args: &[String], opts: RunOptions) -> (ProcessOutput, bool) {
     let mut cmd = Command::new(program);
     cmd.args(args)
         .stdin(Stdio::piped())
@@ -79,7 +88,7 @@ pub async fn run(program: &str, args: &[String], opts: RunOptions) -> ProcessOut
         .as_ref()
         .is_some_and(|c| c.load(Ordering::SeqCst))
     {
-        return interrupted_output(Interrupted::Cancelled);
+        return (interrupted_output(Interrupted::Cancelled), true);
     }
 
     let mut child = match cmd.spawn() {
@@ -91,12 +100,13 @@ pub async fn run(program: &str, args: &[String], opts: RunOptions) -> ProcessOut
             } else {
                 format!("spawn {program}: {e}")
             };
-            return ProcessOutput {
+            let failed = ProcessOutput {
                 code: -1,
                 stdout: String::new(),
                 stderr,
                 interrupted: None,
             };
+            return (failed, true);
         }
     };
 
@@ -192,6 +202,11 @@ pub async fn run(program: &str, args: &[String], opts: RunOptions) -> ProcessOut
                     interrupted = Some(reason);
                     guard.disarm();
                     if let Some(pid) = pid {
+                        // Primero SIGTERM: git borra sus `*.lock` al recibirlo; con SIGKILL
+                        // `index.lock` se quedaría y bloquearía el repositorio.
+                        if terminate_tree(pid) {
+                            let _ = tokio::time::timeout(TERM_GRACE, child.wait()).await;
+                        }
                         kill_tree(pid);
                     }
                     let _ = child.kill().await;
@@ -235,12 +250,14 @@ pub async fn run(program: &str, args: &[String], opts: RunOptions) -> ProcessOut
     }
     let (stdout, stderr) = (out_buf.take(), err_buf.take());
 
-    ProcessOutput {
+    let valid = std::str::from_utf8(&stdout).is_ok();
+    let out = ProcessOutput {
         code: status.and_then(|s| s.code()).unwrap_or(-1),
         stdout: String::from_utf8_lossy(&stdout).into_owned(),
         stderr: String::from_utf8_lossy(&stderr).into_owned(),
         interrupted,
-    }
+    };
+    (out, valid)
 }
 
 /// Bytes leídos de una tubería, compartidos con la tarea lectora.
@@ -281,6 +298,20 @@ impl Drop for TreeGuard {
             kill_tree(pid);
         }
     }
+}
+
+/// Pide al grupo de `pid` que termine. `false` si no se pudo pedir (o en Windows, donde no hay
+/// equivalente para procesos sin consola): no merece la pena esperar.
+#[cfg(unix)]
+fn terminate_tree(pid: u32) -> bool {
+    use nix::sys::signal::{Signal, killpg};
+    use nix::unistd::Pid;
+    i32::try_from(pid).is_ok_and(|pid| killpg(Pid::from_raw(pid), Signal::SIGTERM).is_ok())
+}
+
+#[cfg(not(unix))]
+fn terminate_tree(_pid: u32) -> bool {
+    false
 }
 
 /// Mata el grupo de procesos de `pid` con `killpg` (sin `unsafe` ni procesos auxiliares):

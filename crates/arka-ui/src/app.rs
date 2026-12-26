@@ -137,6 +137,15 @@ pub fn App() -> impl IntoView {
                 return;
             };
             event.prevent_default();
+            // Con un modal delante, el resto de atajos actuaría a ciegas sobre la vista de detrás.
+            if crate::a11y::any_modal_open()
+                && !crate::modal_stack::allowed_over_modal(
+                    action,
+                    store.shortcuts_open.get_untracked(),
+                )
+            {
+                return;
+            }
             let active_repo = || match store.active.get_untracked() {
                 Active::Repo(path) => Some(path),
                 _ => None,

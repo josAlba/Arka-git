@@ -68,8 +68,7 @@ impl AuditLog {
     fn push(&self, event: CommandAuditEvent) {
         let event = sanitize_git_config(event);
         let (output, output_truncated) = render_output(&event);
-        let summary = redact(&summarize(&output));
-        let output = redact(&output);
+        let summary = summarize(&output);
         let entry = AuditEntry {
             id: 0,
             at: self.clock.now(),
@@ -133,18 +132,26 @@ impl AuditTrail for AuditLog {
     }
 }
 
-/// Extracto de la salida de un proceso que basta para auditarlo: el registro nunca guarda más
-/// de [`MAX_AUDIT_OUTPUT`] caracteres, así que se recorta *antes* de copiarla (un carácter de
-/// más conserva la marca de «salida truncada»).
+/// Lo que se examina de una salida para auditarla: margen de sobra sobre [`MAX_AUDIT_OUTPUT`] para
+/// que un secreto (hasta una clave privada) no quede partido por el recorte y sin reconocer.
+const MAX_AUDIT_EXCERPT: usize = 4 * MAX_AUDIT_OUTPUT;
+const TRUNCATED: &str = "\n… (salida truncada)";
+
+/// Extracto de la salida de un proceso que basta para auditarlo: se recorta *antes* de copiarla,
+/// por el último espacio para no dejar una palabra (quizá un secreto) a medias.
 pub fn audit_excerpt(text: &str) -> String {
-    match text.char_indices().nth(MAX_AUDIT_OUTPUT + 1) {
-        Some((end, _)) => text[..end].to_string(),
-        None => text.to_string(),
+    let Some((end, _)) = text.char_indices().nth(MAX_AUDIT_EXCERPT) else {
+        return text.to_string();
+    };
+    let cut = &text[..end];
+    match cut.rfind(char::is_whitespace) {
+        Some(space) if space > end / 2 => cut[..space].to_string(),
+        _ => cut.to_string(),
     }
 }
 
-/// Construye la salida que se guarda: sin binarios ni controles, prioriza stderr en errores y
-/// recorta el texto grande *antes* de redactar para no penalizar comandos con mucha salida.
+/// Construye la salida que se guarda: sin binarios ni controles y con stderr primero en errores.
+/// Se redacta sobre el extracto y solo después se recorta a [`MAX_AUDIT_OUTPUT`].
 fn render_output(event: &CommandAuditEvent) -> (String, bool) {
     let (first, second) = if event.code != 0 && !event.stderr.trim().is_empty() {
         (event.stderr.as_str(), event.stdout.as_str())
@@ -152,23 +159,21 @@ fn render_output(event: &CommandAuditEvent) -> (String, bool) {
         (event.stdout.as_str(), event.stderr.as_str())
     };
     let mut raw = String::new();
-    let mut truncated = false;
-    for (index, text) in [first, second].into_iter().enumerate() {
+    for text in [first, second] {
         if text.trim().is_empty() {
             continue;
         }
-        if index > 0 && !raw.is_empty() && !raw.ends_with('\n') {
+        if !raw.is_empty() && !raw.ends_with('\n') {
             raw.push('\n');
         }
-        let remaining = MAX_AUDIT_OUTPUT.saturating_sub(raw.chars().count());
-        truncated |= append_plain(&mut raw, text, remaining);
+        append_plain(&mut raw, &audit_excerpt(text));
     }
-    let raw = raw.trim().to_string();
-    let (mut output, cut) = truncate(&raw, MAX_AUDIT_OUTPUT, "\n… (salida truncada)");
-    if truncated && !cut {
-        output.push_str("\n… (salida truncada)");
+    let long = raw.trim().chars().count() > MAX_AUDIT_OUTPUT;
+    let (mut output, cut) = truncate(redact(&raw).trim(), MAX_AUDIT_OUTPUT, TRUNCATED);
+    if long && !cut {
+        output.push_str(TRUNCATED);
     }
-    (output, truncated || cut)
+    (output, long || cut)
 }
 
 fn summarize(output: &str) -> String {
@@ -180,12 +185,9 @@ fn summarize(output: &str) -> String {
     truncate(line, MAX_AUDIT_SUMMARY, "…").0
 }
 
-/// Copia texto legible (sin NUL ni controles) hasta `max` caracteres.
-fn append_plain(destination: &mut String, source: &str, max: usize) -> bool {
-    for (written, c) in source.chars().enumerate() {
-        if written >= max {
-            return true;
-        }
+/// Copia el texto legible (sin NUL ni controles).
+fn append_plain(destination: &mut String, source: &str) {
+    for c in source.chars() {
         match c {
             '\n' | '\t' => destination.push(c),
             '\r' => {
@@ -197,7 +199,6 @@ fn append_plain(destination: &mut String, source: &str, max: usize) -> bool {
             c => destination.push(c),
         }
     }
-    false
 }
 
 fn truncate(text: &str, max: usize, suffix: &str) -> (String, bool) {
@@ -516,21 +517,24 @@ fn redact_key_paths(text: &str) -> String {
 }
 
 fn redact_private_keys(text: &str) -> String {
-    let Some(begin) = text.find("-----BEGIN") else {
-        return text.to_string();
-    };
-    let Some(header) = text[begin..].find("PRIVATE KEY-----") else {
-        return text.to_string();
-    };
-    let header_end = begin + header + "PRIVATE KEY-----".len();
-    let end = text[header_end..]
-        .find("-----END")
-        .map(|at| {
-            let at = header_end + at;
-            text[at..].find("-----").map_or(text.len(), |n| at + n + 5)
-        })
-        .unwrap_or(text.len());
-    format!("{}[REDACTED PRIVATE KEY]{}", &text[..begin], &text[end..])
+    const HEADER: &str = "PRIVATE KEY-----";
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(begin) = rest.find("-----BEGIN") {
+        let Some(header) = rest[begin..].find(HEADER) else {
+            break;
+        };
+        out.push_str(&rest[..begin]);
+        out.push_str("[REDACTED PRIVATE KEY]");
+        // Sin cierre, todo lo que sigue es de la clave.
+        let body = &rest[begin + header + HEADER.len()..];
+        rest = body.find("-----END").map_or("", |end| {
+            let footer = &body[end + "-----END".len()..];
+            footer.find("-----").map_or("", |n| &footer[n + 5..])
+        });
+    }
+    out.push_str(rest);
+    out
 }
 
 #[cfg(test)]
@@ -560,6 +564,53 @@ mod tests {
             stdout: stdout.into(),
             stderr: stderr.into(),
         }
+    }
+
+    /// Cortar antes de redactar parte el secreto y deja de reconocerse.
+    #[test]
+    fn f_15_un_secreto_en_el_borde_del_recorte_se_redacta() {
+        let secrets = [
+            ("https://ana:cl4ve-l4rga@git.x/r.git", "cl4ve"),
+            (
+                "-----BEGIN RSA PRIVATE KEY-----\nMIIabcdef\nMIIghijkl\n-----END RSA PRIVATE KEY-----",
+                "MII",
+            ),
+        ];
+        for (secret, leak) in secrets {
+            for limit in [MAX_AUDIT_SUMMARY, MAX_AUDIT_OUTPUT] {
+                for back in 1..secret.len() {
+                    let text = format!("{} {secret} fin", "x".repeat(limit - back));
+                    let log = Arc::new(AuditLog::new(1));
+                    log.record(event(
+                        AuditOrigin::Git,
+                        &["push"],
+                        1,
+                        "",
+                        &audit_excerpt(&text),
+                    ));
+                    let entry = &log.list(&AuditFilter::default())[0];
+                    assert!(
+                        !entry.output.contains(leak),
+                        "{limit}-{back}: {}",
+                        entry.output
+                    );
+                    assert!(
+                        !entry.summary.contains(leak),
+                        "{limit}-{back}: {}",
+                        entry.summary
+                    );
+                    assert!(entry.output.chars().count() <= MAX_AUDIT_OUTPUT + 30);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn f_15_redacta_todas_las_claves_privadas() {
+        let pem = "-----BEGIN PRIVATE KEY-----\nMIIuno\n-----END PRIVATE KEY-----\n";
+        let out = redact(&format!("a\n{pem}b\n{pem}c"));
+        assert!(!out.contains("MII"), "{out}");
+        assert!(out.contains("b\n") && out.ends_with('c'), "{out}");
     }
 
     #[test]
@@ -726,7 +777,7 @@ mod tests {
     fn audit_p5_el_extracto_acota_la_salida_sin_cambiar_la_entrada() {
         let huge = "línea con texto\n".repeat(50_000);
         let excerpt = audit_excerpt(&huge);
-        assert_eq!(excerpt.chars().count(), MAX_AUDIT_OUTPUT + 1);
+        assert!(excerpt.chars().count() <= MAX_AUDIT_EXCERPT);
         assert!(huge.starts_with(&excerpt));
         assert_eq!(audit_excerpt("corto"), "corto");
 

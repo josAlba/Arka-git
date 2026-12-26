@@ -330,7 +330,7 @@ impl GitIntegration {
         while state.index < total {
             let step = state.steps[state.index].clone();
             if step.action == RebaseActionDto::Drop {
-                state.index += 1;
+                state.advance();
                 self.save_state(repo, &state).await?;
                 continue;
             }
@@ -347,6 +347,8 @@ impl GitIntegration {
                 let combined = format!("{}\n\n{}", previous.trim_end(), step.original.trim());
                 state.steps[state.index].amend_message = Some(combined);
             }
+            state.base = Some(self.head(repo).await?);
+            state.applied = Some(false);
             self.save_state(repo, &state).await?;
 
             let mut args = git_args!["cherry-pick", "--allow-empty"];
@@ -362,14 +364,24 @@ impl GitIntegration {
                 if out.interrupted.is_some() {
                     return check(out, &[0]).map(|_| OperationOutcome::default());
                 }
-                if self.has_conflict(repo).await {
+                if !self.conflicted_files(repo).await.is_empty() {
+                    state.applied = Some(true);
+                    self.save_state(repo, &state).await?;
                     return Ok(self.in_progress(repo).await);
                 }
+                if self.drop_if_empty(repo).await? {
+                    state.omit_current();
+                    self.save_state(repo, &state).await?;
+                    continue;
+                }
+                // Sin conflicto que resolver: se enseña el error real, no «en curso».
                 check(out, &[0])?;
             }
+            state.applied = Some(true);
+            self.save_state(repo, &state).await?;
             self.finish_step(repo, &state.steps[state.index], &opts)
                 .await?;
-            state.index += 1;
+            state.advance();
             self.save_state(repo, &state).await?;
         }
         self.move_branch(repo, &state).await?;
@@ -480,19 +492,27 @@ impl GitIntegration {
             RebaseActionDto::Squash => step.amend_message.clone(),
             _ => None,
         };
+        // `--allow-empty`: un commit vacío a propósito, o que queda vacío al fundir el siguiente,
+        // se conserva en vez de bloquear el rebase.
         let args = match step.action {
             RebaseActionDto::Pick | RebaseActionDto::Drop => return Ok(()),
             // Mensaje nuevo: se ejecutan los hooks (`pre-commit`, `commit-msg`), como hace
             // `git rebase -i` en reword/squash. Si fallan, el error se propaga y el paso se puede
             // reintentar con «continuar».
             RebaseActionDto::Reword | RebaseActionDto::Squash => {
-                git_args!["commit", "--amend", "-F", "-"]
+                git_args!["commit", "--amend", "--allow-empty", "-F", "-"]
             }
             // Amend intermedio que conserva el mensaje ya validado: el secuenciador de git
             // también lo hace sin hooks (`-n`), y ejecutarlos aquí bloquearía el rebase por un
             // commit que no cambia de mensaje.
             RebaseActionDto::Fixup => {
-                git_args!["commit", "--amend", "--no-verify", "--no-edit"]
+                git_args![
+                    "commit",
+                    "--amend",
+                    "--allow-empty",
+                    "--no-verify",
+                    "--no-edit"
+                ]
             }
         };
         let mut opts = opts.clone();
@@ -502,45 +522,123 @@ impl GitIntegration {
         self.git.exec_with(Some(repo), &args, &opts).await.map(drop)
     }
 
-    /// Continúa un paso que quedó en conflicto antes de aplicar el resto del plan.
-    async fn resume_state(&self, repo: &str, state: RebaseState) -> AppResult<OperationOutcome> {
+    /// Continúa el paso que se detuvo (conflicto, hook, cancelación) y aplica el resto del plan.
+    async fn resume_state(
+        &self,
+        repo: &str,
+        mut state: RebaseState,
+    ) -> AppResult<OperationOutcome> {
+        if !self.conflicted_files(repo).await.is_empty() {
+            return Ok(self.in_progress(repo).await);
+        }
+        let Some(step) = state.steps.get(state.index).cloned() else {
+            // Todos los pasos aplicados: solo faltaba mover la rama.
+            return self.apply_state(repo, state, None, None).await;
+        };
         let editor = GitOptions {
             env: vec![("GIT_EDITOR".into(), "true".into())],
             ..Default::default()
         };
-        if self.operation(repo).await.is_some() {
-            let current = state
-                .steps
-                .get(state.index)
-                .map(|s| s.action)
-                .unwrap_or(RebaseActionDto::Pick);
-            let args = if matches!(current, RebaseActionDto::Squash | RebaseActionDto::Fixup) {
-                // El cherry-pick fue con `--no-commit`: no debe crear un commit propio; se
-                // funde en el anterior con `commit --amend` en `finish_step`.
-                git_args!["cherry-pick", "--quit"]
-            } else {
-                git_args!["cherry-pick", "--continue"]
+        if self.cherry_pick_open(repo).await {
+            if self.drop_if_empty(repo).await? {
+                state.omit_current();
+                self.save_state(repo, &state).await?;
+                return self.apply_state(repo, state, None, None).await;
+            }
+            self.git
+                .exec_with(Some(repo), &git_args!["cherry-pick", "--continue"], &editor)
+                .await?;
+        } else {
+            let committed = match state.base.as_deref() {
+                Some(base) => self.head(repo).await? != base,
+                None => true,
             };
-            let out = self.git.run_raw(Some(repo), &args, &editor).await;
-            if out.code != 0 {
-                if out.interrupted.is_some() {
-                    return check(out, &[0]).map(|_| OperationOutcome::default());
-                }
-                if self.has_conflict(repo).await {
-                    return Ok(self.in_progress(repo).await);
-                }
-                check(out, &[0])?;
+            if step.is_group_head() && !committed && state.applied == Some(true) {
+                // Se omitió fuera de Arka: `finish_step` cambiaría el mensaje del commit anterior.
+                state.omit_current();
+                self.save_state(repo, &state).await?;
+                return self.apply_state(repo, state, None, None).await;
+            }
+            let applied = state.applied.unwrap_or(true) || (step.is_group_head() && committed);
+            if !applied {
+                return self.apply_state(repo, state, None, None).await;
             }
         }
-        let Some(step) = state.steps.get(state.index).cloned() else {
-            self.clear_state(repo).await?;
-            return Ok(OperationOutcome::done("Rebase completado."));
-        };
+        state.applied = Some(true);
+        self.save_state(repo, &state).await?;
         self.finish_step(repo, &step, &editor).await?;
-        let mut state = state;
-        state.index += 1;
+        state.advance();
         self.save_state(repo, &state).await?;
         self.apply_state(repo, state, None, None).await
+    }
+
+    async fn head(&self, repo: &str) -> AppResult<String> {
+        let out = self
+            .git
+            .exec(repo, &git_args!["rev-parse", "--verify", "HEAD^{commit}"])
+            .await?;
+        Ok(out.trim().to_string())
+    }
+
+    async fn cherry_pick_open(&self, repo: &str) -> bool {
+        self.git
+            .try_exec(
+                repo,
+                &git_args!["rev-parse", "--verify", "--quiet", "CHERRY_PICK_HEAD"],
+            )
+            .await
+            .is_some()
+    }
+
+    /// Un cherry-pick detenido sin nada preparado ya está en la base (o se resolvió sin cambios):
+    /// `--continue` fallaría siempre, así que se omite, como hace `git rebase`.
+    async fn drop_if_empty(&self, repo: &str) -> AppResult<bool> {
+        let empty = self.cherry_pick_open(repo).await
+            && self
+                .git
+                .try_exec(repo, &git_args!["diff", "--cached", "--quiet"])
+                .await
+                .is_some();
+        if empty {
+            self.git
+                .exec(repo, &git_args!["cherry-pick", "--skip"])
+                .await?;
+        }
+        Ok(empty)
+    }
+
+    /// Vuelve al último commit aplicado, como `git rebase --skip`/`--abort`. Los `--skip` y
+    /// `--abort` de cherry-pick no sirven: squash y fixup se aplican con `--no-commit`, sin
+    /// `CHERRY_PICK_HEAD`. El árbol estaba limpio al empezar.
+    async fn discard_current_step(&self, repo: &str) -> AppResult<()> {
+        self.git
+            .exec(repo, &git_args!["reset", "--hard", "HEAD"])
+            .await
+            .map(drop)
+    }
+
+    /// Un merge no se puede reaplicar con cherry-pick: se rechaza antes de tocar nada.
+    async fn reject_merges(&self, repo: &str, hashes: &[&str]) -> AppResult<()> {
+        if hashes.is_empty() {
+            return Ok(());
+        }
+        let mut args = git_args!["rev-list", "--no-walk", "--merges"];
+        for h in hashes {
+            let h = GitRevision::parse(h, "vc.invalid-ref", format!("Referencia no válida: {h}"))?;
+            args.push(h.into_inner());
+        }
+        args.push("--".into());
+        let out = self.git.exec(repo, &args).await?;
+        match out.lines().next() {
+            None => Ok(()),
+            Some(hash) => fail(
+                "rebase.merge-commit",
+                format!(
+                    "El commit {} es un merge y el rebase no puede volver a aplicarlo. Quítalo del plan.",
+                    &hash[..hash.len().min(7)]
+                ),
+            ),
+        }
     }
 }
 
@@ -553,6 +651,13 @@ struct SavedStep {
     amend_message: Option<String>,
 }
 
+impl SavedStep {
+    /// Crea un commit propio; squash y fixup se funden en el anterior.
+    fn is_group_head(&self) -> bool {
+        matches!(self.action, RebaseActionDto::Pick | RebaseActionDto::Reword)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct RebaseState {
     branch: String,
@@ -562,6 +667,39 @@ struct RebaseState {
     /// (`update-ref` con valor esperado); `None` en estados guardados por versiones anteriores.
     #[serde(default)]
     original_tip: Option<String>,
+    /// HEAD antes del paso actual.
+    #[serde(default)]
+    base: Option<String>,
+    /// El paso actual ya está aplicado (o en conflicto) y solo falta rematarlo; `Some(false)`: hay
+    /// que aplicarlo; `None` en estados de versiones anteriores, que siempre lo remataban.
+    #[serde(default)]
+    applied: Option<bool>,
+}
+
+impl RebaseState {
+    fn advance(&mut self) {
+        self.index += 1;
+        self.base = None;
+        self.applied = Some(false);
+    }
+
+    /// Pasa al siguiente sin que el actual haya dejado commit. Si el siguiente iba a fundirse en
+    /// él, se aplica como pick: si no, reescribiría un commit ajeno al grupo (quizá de la base).
+    fn omit_current(&mut self) {
+        let head = self
+            .steps
+            .get(self.index)
+            .is_some_and(SavedStep::is_group_head);
+        self.advance();
+        if head
+            && let Some(next) = self.steps[self.index..]
+                .iter_mut()
+                .find(|s| s.action != RebaseActionDto::Drop)
+            && !next.is_group_head()
+        {
+            next.action = RebaseActionDto::Pick;
+        }
+    }
 }
 
 fn parse_merge_commits(output: &str) -> Vec<MergeCommitDto> {
@@ -722,6 +860,9 @@ impl IntegrationReader for GitIntegration {
                 &git_args![
                     "log",
                     "--reverse",
+                    // Como `git rebase`: sin merges y cada rama seguida, no por fecha.
+                    "--topo-order",
+                    "--no-merges",
                     "--format=%H%x1f%h%x1f%an%x1f%ae%x1f%aI%x1f%s%x1f%B%x1e",
                     format!("{}..HEAD", upstream.value()),
                     "--"
@@ -817,6 +958,7 @@ impl IntegrationWriter for GitIntegration {
                 wanted.push(step.hash.as_str());
             }
         }
+        self.reject_merges(repo, &wanted).await?;
         let messages = self.plan_messages(repo, &wanted).await?;
         let mut steps = Vec::with_capacity(plan.steps().len());
         for step in plan.steps() {
@@ -840,6 +982,8 @@ impl IntegrationWriter for GitIntegration {
             index: 0,
             steps,
             original_tip: Some(original_tip),
+            base: None,
+            applied: Some(false),
         };
         self.save_state(repo, &state).await?;
         if let Err(e) = self
@@ -1027,10 +1171,7 @@ impl IntegrationWriter for GitIntegration {
 
     async fn abort_operation(&self, repo: &str) -> AppResult<OperationOutcome> {
         if let Some(state) = self.load_state(repo).await? {
-            let _ = self
-                .git
-                .try_exec(repo, &git_args!["cherry-pick", "--abort"])
-                .await;
+            self.discard_current_step(repo).await?;
             self.git
                 .exec(repo, &git_args!["switch", state.branch.as_str()])
                 .await?;
@@ -1059,11 +1200,12 @@ impl IntegrationWriter for GitIntegration {
 
     async fn skip_operation(&self, repo: &str) -> AppResult<OperationOutcome> {
         if let Some(mut state) = self.load_state(repo).await? {
-            let _ = self
-                .git
-                .try_exec(repo, &git_args!["cherry-pick", "--skip"])
-                .await;
-            state.index += 1;
+            self.discard_current_step(repo).await?;
+            if state.base == Some(self.head(repo).await?) {
+                state.omit_current();
+            } else {
+                state.advance();
+            }
             self.save_state(repo, &state).await?;
             return self.apply_state(repo, state, None, None).await;
         }
@@ -1131,6 +1273,8 @@ mod tests {
                 amend_message: Some("uno\n\ndos".into()),
             }],
             original_tip: Some("abc".into()),
+            base: Some("def".into()),
+            applied: Some(true),
         };
         let raw = serde_json::to_string(&state).unwrap();
         let back: RebaseState = serde_json::from_str(&raw).unwrap();
@@ -1141,5 +1285,6 @@ mod tests {
         let old: RebaseState =
             serde_json::from_str(r#"{"branch":"b","index":0,"steps":[]}"#).unwrap();
         assert_eq!(old.original_tip, None);
+        assert_eq!(old.applied, None);
     }
 }

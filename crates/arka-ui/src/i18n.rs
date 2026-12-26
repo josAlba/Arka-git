@@ -62,6 +62,7 @@ pub const DICT: &[Entry] = &[
     entry!("common.add", "Añadir", "Add"),
     entry!("common.description", "Descripción", "Description"),
     entry!("common.branch", "Rama", "Branch"),
+    entry!("common.remote_tag", "(remoto)", "(remote)"),
     entry!("common.commit", "Commit", "Commit"),
     entry!(
         "common.repositories_one",
@@ -915,6 +916,21 @@ pub const DICT: &[Entry] = &[
     entry!("repo.publish", "Publicar", "Publish"),
     entry!("repo.op_done", "{op}: completado", "{op}: done"),
     entry!(
+        "repo.network_busy",
+        "Ya hay una operación de red en curso",
+        "A network operation is already running"
+    ),
+    entry!(
+        "repo.network_busy_hint",
+        "Espera a que termine y vuelve a intentarlo.",
+        "Wait for it to finish and try again."
+    ),
+    entry!(
+        "repo.push_after_skipped",
+        "El commit está hecho, pero no se ha publicado",
+        "The commit was created but not pushed"
+    ),
+    entry!(
         "repo.autofetch_running",
         "Comprobando remotos…",
         "Checking remotes…"
@@ -1761,6 +1777,19 @@ pub const DICT: &[Entry] = &[
     entry!("changes.open_all", "Abrir todo", "Open all"),
     entry!("changes.stage_all", "Preparar todo", "Stage all"),
     entry!("changes.unstage_all", "Quitar todo", "Unstage all"),
+    entry!("changes.stage_file", "Preparar {file}", "Stage {file}"),
+    entry!("changes.unstage_file", "Quitar {file}", "Unstage {file}"),
+    entry!("changes.open_file", "Abrir {file}", "Open {file}"),
+    entry!(
+        "changes.discard_file_aria",
+        "Descartar cambios de {file}",
+        "Discard changes in {file}"
+    ),
+    entry!(
+        "changes.show_more",
+        "Mostrar más ({n} archivos ocultos)",
+        "Show more ({n} hidden files)"
+    ),
     entry!("changes.discard_all", "Descartar todo", "Discard all"),
     entry!(
         "changes.discard_file",
@@ -5550,6 +5579,11 @@ pub const DICT: &[Entry] = &[
         "Summarize my uncommitted changes"
     ),
     entry!(
+        "assistant.late_reply",
+        "El asistente ha respondido",
+        "The assistant has replied"
+    ),
+    entry!(
         "assistant.suggest_release",
         "¿Qué cambió desde la última release?",
         "What changed since the last release?"
@@ -8516,6 +8550,16 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("wizard.force_push_lease", "Solo con lease.", "Lease only."),
     entry!(
+        "wizard.force_push_moved",
+        "El remoto cambió desde tu revisión.",
+        "The remote changed since your review."
+    ),
+    entry!(
+        "wizard.force_push_moved_hint",
+        " No se ha sobrescrito nada. Revisa los commits que se perderían ahora y vuelve a confirmar.",
+        " Nothing was overwritten. Review the commits that would be lost now and confirm again."
+    ),
+    entry!(
         "wizard.force_push_lease_hint",
         " Arka usará --force-with-lease con el hash remoto actual. Si alguien sube algo entre la previsualización y la confirmación, git abortará sin sobrescribir nada.",
         " Arka uses --force-with-lease with the current remote hash. If someone pushes between preview and confirmation, git aborts without overwriting anything."
@@ -9046,6 +9090,8 @@ pub const DICT: &[Entry] = &[
     entry!("conflict.whole_file", "archivo completo", "whole file"),
     entry!("conflict.block", "bloque {n}", "block {n}"),
     entry!("conflict.discard", "Descartar", "Discard"),
+    entry!("conflict.block_resolved", "Resuelto", "Resolved"),
+    entry!("conflict.block_pending", "Pendiente", "Pending"),
     entry!(
         "conflict.confidence_high",
         "Confianza alta",
@@ -9209,6 +9255,16 @@ pub const DICT: &[Entry] = &[
         "Immersive graph (in History)"
     ),
     entry!("terminal.title", "Terminal", "Terminal"),
+    entry!(
+        "terminal.closed_one",
+        "Se ha cerrado 1 terminal",
+        "1 terminal closed"
+    ),
+    entry!(
+        "terminal.closed_many",
+        "Se han cerrado {n} terminales",
+        "{n} terminals closed"
+    ),
     entry!(
         "terminal.open_failed",
         "No se pudo abrir la terminal",
@@ -10158,8 +10214,13 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "updates.installed_restart",
-        "Arka Git {version} está instalada. Reinicia para usarla.",
-        "Arka Git {version} is installed. Restart to use it."
+        "Arka Git {version} está lista. Reinicia para usarla.",
+        "Arka Git {version} is ready. Restart to use it."
+    ),
+    entry!(
+        "updates.restart_failed",
+        "No se puede reiniciar todavía",
+        "Can't restart yet"
     ),
     entry!("updates.restarting", "Reiniciando…", "Restarting…"),
     entry!(
@@ -10229,8 +10290,8 @@ pub const DICT: &[Entry] = &[
     ),
     entry!(
         "updates.ready_body",
-        "Arka Git {version} se ha instalado. Reinicia para empezar a usarla.",
-        "Arka Git {version} has been installed. Restart to start using it."
+        "Arka Git {version} está lista. Reinicia para empezar a usarla.",
+        "Arka Git {version} is ready. Restart to start using it."
     ),
     entry!("updates.restart", "Reiniciar", "Restart"),
     entry!(
@@ -11090,6 +11151,11 @@ pub const DICT: &[Entry] = &[
         "review.ai_nothing",
         "La IA no encontró nada que comentar",
         "The AI found nothing to comment on"
+    ),
+    entry!(
+        "review.ai_incomplete",
+        "La respuesta de la IA llegó incompleta: pueden faltar hallazgos. Prueba con menos archivos o con otro modelo.",
+        "The AI reply was incomplete: some findings may be missing. Try fewer files or another model."
     ),
     entry!(
         "review.ai_failed",
@@ -15992,6 +16058,8 @@ mod tests {
             "group_key: \"",
             "success_key: \"",
             "failure_key: \"",
+            // F-04.1: acción por archivo de las listas de Cambios.
+            "row_action=\"",
         ] {
             let mut offset = 0;
             while let Some(found) = source[offset..].find(marker) {
