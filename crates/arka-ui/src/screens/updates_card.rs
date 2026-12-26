@@ -11,6 +11,7 @@ use crate::components::ui::{Callout, Toggle, Wizard};
 use crate::i18n::{t, tf, ts};
 use crate::icons::Icon;
 use crate::ipc::{call, stream};
+use crate::store::{Store, ToastKind};
 use crate::updates::{UpdateEvent, UpdatePhase, parse_progress, progress_text, progress_width};
 use crate::util::{spawn, use_async};
 
@@ -20,6 +21,7 @@ pub fn UpdatesCard(
     check_on_start: bool,
     #[prop(into)] on_toggle: Callback<bool>,
 ) -> impl IntoView {
+    let store = Store::get();
     let phase = RwSignal::new(UpdatePhase::Idle);
     let open = RwSignal::new(false);
     let env = use_async(|| call(SystemEnvironment));
@@ -58,7 +60,12 @@ pub fn UpdatesCard(
         send(UpdateEvent::Restart);
         spawn(async move {
             if let Err(e) = call(RestartApp).await {
-                send(UpdateEvent::InstallFailed(e.message));
+                send(UpdateEvent::RestartFailed);
+                store.toast(
+                    ToastKind::Error,
+                    t("updates.restart_failed"),
+                    Some(e.message),
+                );
             }
         });
     };
@@ -82,7 +89,7 @@ pub fn UpdatesCard(
                 tf("updates.downloading", &[("version", release.version)])
             }
             UpdatePhase::Ready(r) => tf("updates.installed_restart", &[("version", r.version)]),
-            UpdatePhase::Restarting => t("updates.restarting"),
+            UpdatePhase::Restarting(_) => t("updates.restarting"),
             UpdatePhase::Failed { message, .. } => tf("updates.failed", &[("error", message)]),
         };
         let kind = match phase.get() {
@@ -129,7 +136,7 @@ pub fn UpdatesCard(
                     UpdatePhase::Confirming(_) => Some(t("updates.install")),
                     UpdatePhase::Failed { .. } => Some(t("common.retry")),
                     UpdatePhase::Downloading { .. } => Some(t("updates.install")),
-                    UpdatePhase::Ready(_) | UpdatePhase::Restarting => Some(t("updates.restart")),
+                    UpdatePhase::Ready(_) | UpdatePhase::Restarting(_) => Some(t("updates.restart")),
                     _ => None,
                 })
                 busy=busy

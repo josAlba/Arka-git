@@ -907,6 +907,8 @@ servidores o comandos en cada rama en paralelo.
 - **F-18.5** Shell configurable (por defecto `$SHELL` / PowerShell). Cerrar el worktree avisa si hay terminales con
   procesos vivos.
 - **F-18.6** Eliminar un worktree (F-16.3) cierra antes sus terminales, previa confirmación.
+- **F-18.7** Cerrar una terminal (pestaña, app o recarga de la ventana) termina también sus trabajos en segundo plano
+  (`cmd &`); lo lanzado con `nohup` o `setsid` sobrevive (ADR-0007).
 ```gherkin
 Escenario: Abrir terminal en un worktree
   Dado un worktree "feature/login" en "/repos/app.worktrees/feature-login"
@@ -1251,6 +1253,8 @@ criterios en esta oleada.
 - Verificar que las exclusiones de secretos están activas y que el índice no contiene rutas absolutas de `$HOME`.
 - Informar del estado de MCP (activo, puerto, clientes) sin exponer el token.
 - Salida legible y `--json`, con código de salida distinto por gravedad (0 sano, 1 avisos, 2 errores).
+- Se ejecuta con `arka-git --doctor`. En Windows la app no tiene consola: si la salida no está redirigida, el informe se
+  muestra en un cuadro de diálogo; `arka-git --doctor | more` lo escribe en la terminal.
 - Solo lectura: no repara, no migra y no escribe. Nunca imprime claves ni contenido de archivos excluidos.
 
 ### F-21.27 Contrato del agente para usar el contexto — #163 (PAUSADA)
@@ -2641,18 +2645,23 @@ Releases, con progreso y sin reinstalar a mano (#56, ADR-0011).
 - Botón «Buscar actualizaciones» (`updates.check`, Query): consulta
   `https://github.com/josAlba/Arka-git/releases/latest/download/latest.json` y compara versiones SemVer (una
   pre-release es anterior a su estable; nunca se ofrece una versión igual o anterior).
+- Sin `latest.json` en la última release (404) → `upToDate`. Cualquier otro error HTTP o de red → `updates.network`,
+  nunca «al día».
 - Resultados: `available` (versión, notas y fecha), `upToDate`, `notConfigured` y `unsupported`.
 
 ### F-34.2 Wizard de instalación
 - Pasos: **Versión** (instalada → nueva y notas) → **Confirmar** (resumen, verificación de firma y aviso de reinicio)
   → **Descargar** (barra de progreso; `updates.install` emite `{downloaded, total, percent}` por streaming, una vez
   por punto porcentual) → **Reiniciar**. Nada se descarga sin confirmar ni se reinicia sin pulsar «Reiniciar».
+- En Windows el instalador cierra la app, así que se lanza al pulsar «Reiniciar»; en macOS y AppImage la versión nueva
+  queda instalada al terminar la descarga. Si en Windows se sale sin reiniciar, hay que volver a descargarla.
 - La firma minisign se verifica con la clave pública compilada (`requireSignedVersion`). Errores con código estable:
   `updates.signature`, `updates.network`, `updates.platform`, `updates.manifest`, `updates.stale`,
-  `updates.not-newer`, `updates.install`. Ante cualquier error la app sigue en la versión actual.
+  `updates.not-newer`, `updates.install`, `updates.busy`. Ante cualquier error la app sigue en la versión actual.
 
 ### F-34.3 Reiniciar
 - `updates.restart` (Command) pide a Tauri un reinicio ordenado (se cierran las terminales).
+- Con trabajo en curso (F-42.3) no reinicia: responde `updates.busy`, la UI lo explica y «Reiniciar» sigue disponible.
 
 ### F-34.4 Cuándo no hay actualizaciones automáticas
 - **Sin clave pública** (vacía o de ejemplo en `plugins.updater.pubkey`): `notConfigured` sin tocar la red; la UI
@@ -3374,9 +3383,13 @@ Decisión pura `decide_close(trigger, ajuste, bandeja, operaciones en curso)` (`
 | Botón cerrar | salir, o sin bandeja | Salir | Confirmar |
 | «Salir» (bandeja, Cmd/Ctrl+Q, menú de macOS) | cualquiera | Salir | Confirmar |
 
-- «Trabajo en curso» = streams con cancelación abiertos (push, clone, indexación, IA…).
+- «Trabajo en curso» = streams con cancelación abiertos (push, clone, indexación, IA…) y commands sin streaming
+  (commit, merge, rebase…). Las queries no cuentan. La línea de la bandeja (F-42.2) solo cuenta los streams.
 - Confirmar = la ventana se muestra con el diálogo «¿Salir de Arka?» («Seguir en Arka» / «Salir igualmente»).
-- Las ventanas del asistente (`assistant-*`) se cierran como siempre.
+- En macOS, «Salir de Arka Git» del menú de la app es una entrada propia: la estándar termina el proceso sin poder
+  confirmar. «Salir» desde el Dock y el cierre de sesión siguen sin preguntar (límite de Tauri/tao).
+- Las ventanas del asistente (`assistant-*`) se cierran como siempre. Salir desde la ventana principal termina la app
+  aunque haya alguna abierta.
 
 ### F-42.4 Lo que sigue en segundo plano
 - Ocultar no es cerrar: el WASM, los PTY de las terminales y las tareas siguen vivos; solo `RunEvent::Exit` cierra
@@ -3415,8 +3428,8 @@ Decisión pura `decide_close(trigger, ajuste, bandeja, operaciones en curso)` (`
   con bandeja, se queda en la bandeja. Sin bandeja, siempre visible (el ajuste lo explica).
 
 ### F-42.9 Idioma de la bandeja (#260)
-- Al guardar los ajustes, «Abrir Arka», «Salir» y la línea de tareas de la bandeja cambian de idioma al momento, sin
-  reiniciar.
+- Al guardar los ajustes, «Abrir Arka», «Salir» y la línea de tareas de la bandeja, y «Salir de Arka Git» del menú de
+  macOS, cambian de idioma al momento, sin reiniciar.
 
 ### Alcance implementado y diferido
 - Implementado: F-42.1–F-42.9. La bandeja, los eventos reales de ventana, la instancia única y el registro de

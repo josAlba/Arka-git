@@ -5,20 +5,46 @@
 //! `plugins.updater` en `tauri.conf.json`; mientras la clave esté vacía, el núcleo responde
 //! «no configurado» sin llegar a llamar a este adaptador.
 
+use std::sync::{Arc, Mutex as StdMutex, PoisonError};
+
 use arka_core::shared::{AppResult, DomainError};
 use arka_core::updates::application::ports::{ProgressFn, RemoteRelease, UpdaterGateway};
 use arka_core::updates::domain::{InstallKind, UpdaterSetup};
 use async_trait::async_trait;
 use serde_json::Value;
 use tauri::utils::config::BundleType;
-use tauri::{AppHandle, Runtime};
+use tauri::{AppHandle, Manager, Runtime};
 use tauri_plugin_updater::{Error as UpdaterError, Update, UpdaterExt};
 use tokio::sync::Mutex;
+
+use crate::ipc::AppState;
 
 pub struct TauriUpdater<R: Runtime> {
     app: AppHandle<R>,
     /// Última actualización encontrada: el wizard instala exactamente la que mostró.
     pending: Mutex<Option<Update>>,
+    /// Windows: descargada y verificada, a la espera de «Reiniciar» (ver [`installs_on_restart`]).
+    staged: StdMutex<Option<(Update, Vec<u8>)>>,
+}
+
+/// En Windows el plugin termina el proceso al lanzar el instalador, así que se instala al pulsar
+/// «Reiniciar» y no al acabar la descarga (F-34.2).
+pub fn installs_on_restart(platform: &str) -> bool {
+    platform == "windows"
+}
+
+/// El plugin responde `ReleaseNotFound` a cualquier respuesta HTTP fallida. Solo un 404 significa
+/// que la última release no trae `latest.json`; el resto es un error y no «estás al día».
+pub fn manifest_missing(status: AppResult<u16>) -> AppResult<()> {
+    let detail = match status {
+        Ok(404) => return Ok(()),
+        Ok(status) => format!("HTTP {status}"),
+        Err(e) => e.message,
+    };
+    Err(DomainError::new(
+        "updates.network",
+        format!("No se pudo comprobar si hay actualizaciones. Inténtalo más tarde. ({detail})"),
+    ))
 }
 
 impl<R: Runtime> TauriUpdater<R> {
@@ -26,15 +52,30 @@ impl<R: Runtime> TauriUpdater<R> {
         Self {
             app,
             pending: Mutex::new(None),
+            staged: StdMutex::new(None),
         }
     }
 
     async fn check(&self) -> AppResult<Option<Update>> {
-        let updater = self.app.updater().map_err(error)?;
+        let app = self.app.clone();
+        let updater = self
+            .app
+            .updater_builder()
+            // Solo Windows: el instalador termina el proceso sin pasar por `RunEvent::Exit`.
+            .on_before_exit(move || {
+                if let Some(state) = app.try_state::<Arc<AppState>>() {
+                    state.close_all_terminals();
+                }
+                app.cleanup_before_exit();
+            })
+            .build()
+            .map_err(error)?;
         match updater.check().await {
             Ok(update) => Ok(update),
-            // Ninguna release publicada trae aún `latest.json`: no hay nada más nuevo que instalar.
-            Err(UpdaterError::ReleaseNotFound) => Ok(None),
+            Err(UpdaterError::ReleaseNotFound) => {
+                let endpoint = configured_endpoint(self.app.config().plugins.0.get("updater"));
+                manifest_missing(arka_infra::http::status_of(&endpoint).await).map(|()| None)
+            }
             Err(e) => Err(error(e)),
         }
     }
@@ -44,6 +85,15 @@ impl<R: Runtime> TauriUpdater<R> {
 pub fn configured_pubkey(updater: Option<&Value>) -> String {
     updater
         .and_then(|u| u.get("pubkey"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// Primer `plugins.updater.endpoints` de la configuración compilada (vacío si no existe).
+pub fn configured_endpoint(updater: Option<&Value>) -> String {
+    updater
+        .and_then(|u| u.pointer("/endpoints/0"))
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_string()
@@ -149,16 +199,33 @@ impl<R: Runtime> UpdaterGateway for TauriUpdater<R> {
                 ),
             ));
         };
-        update
-            .download_and_install(|chunk, total| on_chunk(chunk as u64, total), || {})
+        // `download` verifica la firma.
+        let bytes = update
+            .download(|chunk, total| on_chunk(chunk as u64, total), || {})
             .await
             .map_err(error)?;
+        if installs_on_restart(std::env::consts::OS) {
+            *self.staged.lock().unwrap_or_else(PoisonError::into_inner) =
+                Some((update.clone(), bytes));
+        } else {
+            update.install(&bytes).map_err(error)?;
+        }
         *pending = None;
         Ok(())
     }
 
+    fn operations_running(&self) -> usize {
+        crate::background::operations_running(&self.app)
+    }
+
     fn restart(&self) -> AppResult<()> {
+        let staged = self.staged.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((update, bytes)) = staged.as_ref() {
+            // Si funciona no vuelve: el instalador cierra Arka, la sustituye y la abre de nuevo.
+            return update.install(bytes).map_err(error);
+        }
         // Reinicio ordenado: deja que el bucle de eventos cierre terminales y ventanas.
+        crate::background::allow_exit(&self.app);
         self.app.request_restart();
         Ok(())
     }
@@ -180,6 +247,32 @@ mod tests {
             ""
         );
         assert_eq!(configured_pubkey(None), "");
+    }
+
+    #[test]
+    fn f_34_1_solo_un_404_significa_que_no_hay_manifiesto() {
+        assert!(manifest_missing(Ok(404)).is_ok());
+        for status in [403, 429, 500, 503] {
+            let e = manifest_missing(Ok(status)).unwrap_err();
+            assert_eq!(e.code, "updates.network");
+            assert!(e.message.contains(&status.to_string()), "{}", e.message);
+        }
+        let e = manifest_missing(Err(DomainError::new("http.request", "sin red"))).unwrap_err();
+        assert_eq!(e.code, "updates.network");
+    }
+
+    #[test]
+    fn f_34_1_el_endpoint_sale_de_la_configuracion_publicada() {
+        let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert!(configured_endpoint(conf.pointer("/plugins/updater")).ends_with("/latest.json"));
+        assert_eq!(configured_endpoint(None), "");
+    }
+
+    #[test]
+    fn f_34_2_en_windows_se_instala_al_reiniciar() {
+        assert!(installs_on_restart("windows"));
+        assert!(!installs_on_restart("macos"));
+        assert!(!installs_on_restart("linux"));
     }
 
     #[test]

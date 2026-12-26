@@ -176,3 +176,139 @@ fn f_18_2_redimensionar_y_matar_una_sesion_viva() {
         thread::sleep(Duration::from_millis(20));
     }
 }
+
+/// En macOS un proceso no termina mientras quede salida suya sin leer en el PTY: aunque nadie la
+/// estuviera leyendo, cerrar tiene que vaciarla.
+#[test]
+fn f_18_2_cerrar_termina_un_shell_con_salida_que_nadie_leyo() {
+    let session = PtySession::spawn(PtyOptions {
+        shell: "/bin/sh".into(),
+        args: Vec::new(),
+        cwd: std::env::temp_dir(),
+        cols: 80,
+        rows: 24,
+        env: Vec::new(),
+    })
+    .expect("el PTY debe abrirse");
+    session
+        .write(b"echo salida-sin-leer\n")
+        .expect("escritura encolada");
+    thread::sleep(Duration::from_millis(300));
+
+    session.close();
+    wait_until("el shell termina", Duration::from_secs(5), || {
+        session.try_wait().expect("try_wait").is_some()
+    });
+}
+
+/// Lanza un shell que deja `job &` en segundo plano (con su propio grupo de procesos) y devuelve la
+/// sesión y el PID de ese trabajo.
+fn session_with_background_job(shell: &str, args: &[&str], job: &str) -> (PtySession, u32) {
+    let session = PtySession::spawn(PtyOptions {
+        shell: shell.into(),
+        args: args.iter().map(|a| a.to_string()).collect(),
+        cwd: std::env::temp_dir(),
+        cols: 80,
+        rows: 24,
+        env: Vec::new(),
+    })
+    .expect("el PTY debe abrirse");
+    let output = Arc::new(Mutex::new(String::new()));
+    let sink = Arc::clone(&output);
+    session
+        .start_output(move |event| {
+            if let OutputEvent::Data(text) = event {
+                sink.lock().unwrap().push_str(&text);
+            }
+            true
+        })
+        .expect("el bombeo arranca");
+    session
+        .write(format!("{job} & echo trabajo:$!\n").as_bytes())
+        .expect("escritura encolada");
+    let pid_re = regex::Regex::new(r"trabajo:(\d+)").unwrap();
+    let mut pid = None;
+    wait_until("el trabajo arranca", Duration::from_secs(5), || {
+        pid = pid_re
+            .captures(&output.lock().unwrap())
+            .and_then(|c| c[1].parse::<u32>().ok());
+        pid.is_some()
+    });
+    (session, pid.unwrap())
+}
+
+#[test]
+fn f_18_2_cerrar_termina_los_trabajos_en_segundo_plano_sin_bloquear() {
+    let (session, job) =
+        session_with_background_job("/bin/bash", &["--norc", "--noprofile"], "sleep 60");
+    assert!(process_alive(job));
+
+    let started = Instant::now();
+    session.close();
+    assert!(
+        started.elapsed() < Duration::from_millis(100),
+        "cerrar no espera al margen: {:?}",
+        started.elapsed()
+    );
+
+    wait_until("los trabajos terminan", Duration::from_secs(5), || {
+        !process_alive(job)
+    });
+}
+
+#[test]
+fn f_18_6_al_salir_se_espera_a_que_terminen_todas_las_terminales() {
+    let (a, job_a) =
+        session_with_background_job("/bin/bash", &["--norc", "--noprofile"], "sleep 60");
+    let (b, job_b) =
+        session_with_background_job("/bin/bash", &["--norc", "--noprofile"], "sleep 60");
+    let shells = [a.pid().unwrap(), b.pid().unwrap()];
+
+    let started = Instant::now();
+    PtySession::close_all_and_wait(&[Arc::new(a), Arc::new(b)]);
+
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "el margen es común, no por terminal"
+    );
+    // Al volver, el proceso de Arka puede terminar: ningún shell depende ya de sus hilos.
+    assert!(shells.iter().all(|pid| !process_alive(*pid)));
+    wait_until("los trabajos terminan", Duration::from_secs(2), || {
+        !process_alive(job_a) && !process_alive(job_b)
+    });
+}
+
+/// `dash` (el `/bin/sh` de Debian y Ubuntu) no reenvía `SIGHUP` a sus trabajos.
+#[test]
+fn f_18_2_cerrar_termina_los_trabajos_aunque_el_shell_no_los_avise() {
+    let (session, job) = session_with_background_job("/bin/sh", &[], "sleep 60");
+    assert!(process_alive(job));
+
+    session.close();
+
+    wait_until("Arka avisa a los trabajos", Duration::from_secs(5), || {
+        !process_alive(job)
+    });
+}
+
+#[test]
+fn f_18_2_un_trabajo_lanzado_con_nohup_sobrevive_al_cierre() {
+    let (session, job) =
+        session_with_background_job("/bin/sh", &[], "nohup sleep 60 >/dev/null 2>&1");
+    let shell = session.pid().unwrap();
+
+    session.close();
+
+    wait_until("el shell termina", Duration::from_secs(5), || {
+        !process_alive(shell)
+    });
+    thread::sleep(Duration::from_millis(700));
+    let survived = process_alive(job);
+    let _ = std::process::Command::new("kill")
+        .arg(job.to_string())
+        .status();
+    assert!(
+        survived,
+        "`nohup` protege al trabajo, como en cualquier terminal"
+    );
+}

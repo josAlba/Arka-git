@@ -14,6 +14,7 @@ pub struct FakeUpdater {
     /// Trozos que «descarga» `download_and_install` (bytes, total).
     pub chunks: Vec<(u64, Option<u64>)>,
     pub install_error: Option<DomainError>,
+    pub operations_running: usize,
     pub checks: Mutex<u32>,
     pub installed: Mutex<Vec<String>>,
     pub restarts: Mutex<u32>,
@@ -30,6 +31,7 @@ impl FakeUpdater {
             latest: None,
             chunks: Vec::new(),
             install_error: None,
+            operations_running: 0,
             checks: Mutex::new(0),
             installed: Mutex::new(Vec::new()),
             restarts: Mutex::new(0),
@@ -66,6 +68,10 @@ impl UpdaterGateway for FakeUpdater {
         }
         self.installed.lock().unwrap().push(version.to_string());
         Ok(())
+    }
+
+    fn operations_running(&self) -> usize {
+        self.operations_running
     }
 
     fn restart(&self) -> AppResult<()> {
