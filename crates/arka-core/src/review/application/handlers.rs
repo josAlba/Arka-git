@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use arka_contract::{
-    ChatRole, DeleteReviewDraft, FixStatusDto, MarkReviewFile, PublishReview, ReviewCommentDto,
-    ReviewDto, ReviewFileDto, ReviewFileStateDto, ReviewOpen, ReviewPrComments, ReviewSideDto,
-    ReviewSuggestionDto, ReviewWithAi, SaveReviewDraft,
+    AiReviewReportDto, ChatRole, DeleteReviewDraft, FixStatusDto, MarkReviewFile, PublishReview,
+    ReviewCommentDto, ReviewDto, ReviewFileDto, ReviewFileStateDto, ReviewOpen, ReviewPrComments,
+    ReviewSideDto, ReviewWithAi, SaveReviewDraft,
 };
 use async_trait::async_trait;
 use chrono::SecondsFormat;
@@ -17,12 +17,11 @@ use super::ports::{
 };
 use crate::assistant::application::Completion;
 use crate::review::domain::{
-    DraftComment, DraftInput, MAX_AI_DIFF_CHARS, ReviewTarget, annotate_diff, fix_status,
-    parse_findings, parse_raw_blobs, review_system_prompt, review_user_prompt, same_commit,
-    truncate_diff,
+    DraftComment, DraftInput, MAX_AI_DIFF_CHARS, ReviewTarget, budget_diff, fix_status,
+    improvements_user_prompt, is_broken_json, parse_findings, parse_raw_blobs,
+    review_system_prompt, same_commit,
 };
-use crate::shared::ai::SecretsPolicy;
-use crate::shared::ai::{Prompt, PromptMessage};
+use crate::shared::ai::{Prompt, PromptMessage, ReasoningEffort, SecretsPolicy};
 use crate::shared::{
     AppResult, Clock, Ctx, DocumentStoreExt, DomainError, Handler, RepoRelativePath, fail,
 };
@@ -484,7 +483,7 @@ impl ReviewWithAiHandler {
 
 #[async_trait]
 impl Handler<ReviewWithAi> for ReviewWithAiHandler {
-    async fn handle(&self, p: ReviewWithAi, ctx: &Ctx) -> AppResult<Vec<ReviewSuggestionDto>> {
+    async fn handle(&self, p: ReviewWithAi, ctx: &Ctx) -> AppResult<AiReviewReportDto> {
         let target = ReviewTarget::parse(&p.target)?;
         let path = p
             .path
@@ -503,42 +502,42 @@ impl Handler<ReviewWithAi> for ReviewWithAiHandler {
         let compare = self.compare.as_ref();
         let range = resolve_range(compare, &p.repo, &target).await?;
         if range.identical() {
-            return Ok(Vec::new());
+            return Ok(AiReviewReportDto::default());
         }
         let from = range.from();
-        let (diff, known) = match path {
-            Some(path) => (
+        let raw = match path {
+            Some(path) => {
                 compare
                     .file_diff(&p.repo, from, &range.head_hash, &path)
-                    .await?,
-                vec![path],
-            ),
-            None => (
-                self.git.full_diff(&p.repo, from, &range.head_hash).await?,
-                compare
-                    .changed_files(&p.repo, from, &range.head_hash)
                     .await?
-                    .into_iter()
-                    .map(|f| f.path)
-                    .collect(),
-            ),
+            }
+            None => self.git.full_diff(&p.repo, from, &range.head_hash).await?,
         };
-        if diff.trim().is_empty() {
-            return Ok(Vec::new());
+        let diff = budget_diff(&raw, MAX_AI_DIFF_CHARS, &self.policy);
+        let mut report = AiReviewReportDto {
+            omitted: diff.omitted.clone(),
+            truncated: diff.truncated.clone(),
+            ..Default::default()
+        };
+        if diff.files.is_empty() {
+            return Ok(report);
         }
-        let diff = self.policy.scrub(&diff).text;
-        let (annotated, truncated) = truncate_diff(&annotate_diff(&diff), MAX_AI_DIFF_CHARS);
         let prompt = Prompt {
             system: review_system_prompt(self.completion.language().await?),
             messages: vec![PromptMessage {
                 role: ChatRole::User,
-                content: review_user_prompt(&annotated, truncated),
+                content: improvements_user_prompt("", &diff),
             }]
             .into(),
             max_tokens: AI_MAX_TOKENS,
         };
-        let raw = self.completion.run(prompt, ctx).await?;
-        Ok(parse_findings(&raw, &known))
+        let done = self
+            .completion
+            .run_with_effort(prompt, ReasoningEffort::Auto, ctx)
+            .await?;
+        report.suggestions = parse_findings(&done.text, &diff.files);
+        report.incomplete = done.truncated || is_broken_json(&done.text);
+        Ok(report)
     }
 }
 
@@ -546,7 +545,9 @@ impl Handler<ReviewWithAi> for ReviewWithAiHandler {
 mod tests {
     use std::collections::HashMap;
 
-    use arka_contract::{AiProviderKind, CommitFileDto, ReviewSeverityDto, ReviewTargetDto};
+    use arka_contract::{
+        AiProviderKind, CommitFileDto, ReviewSeverityDto, ReviewSuggestionDto, ReviewTargetDto,
+    };
 
     use super::*;
     use crate::assistant::application::AiProviderRegistry;
@@ -1044,8 +1045,11 @@ mod tests {
     }
 
     fn ai_setup(reply: AppResult<String>, configured: bool) -> AiSetup {
-        let s = setup();
-        let ai = Arc::new(FakeAi::new(reply));
+        ai_setup_with(setup(), FakeAi::new(reply), configured)
+    }
+
+    fn ai_setup_with(s: Setup, ai: FakeAi, configured: bool) -> AiSetup {
+        let ai = Arc::new(ai);
         let store = Arc::new(InMemoryDocumentStore::new(AiSettingsState {
             active_provider: configured.then_some(AiProviderKind::Openrouter),
             ..Default::default()
@@ -1063,6 +1067,10 @@ mod tests {
     }
 
     fn ask(a: &AiSetup, path: Option<&str>) -> AppResult<Vec<ReviewSuggestionDto>> {
+        report(a, path).map(|r| r.suggestions)
+    }
+
+    fn report(a: &AiSetup, path: Option<&str>) -> AppResult<AiReviewReportDto> {
         run(
             &a.handler,
             ReviewWithAi {
@@ -1107,6 +1115,58 @@ mod tests {
                 .contains(&format!("diff:{MB}..{}:src/a.rs", head()))
         );
         assert!(a.s.git.calls().is_empty());
+    }
+
+    #[test]
+    fn f_33_6_no_envia_archivos_de_secretos_lockfiles_ni_binarios_y_lo_dice() {
+        let mut s = setup();
+        s.git = Arc::new(FakeReviewGit {
+            full: "diff --git a/.env b/.env\n@@ -0,0 +1 @@\n+CLAVE_RARA=zzz\n\
+                   diff --git a/Cargo.lock b/Cargo.lock\n@@ -1 +1 @@\n+ruido\n\
+                   diff --git a/logo.png b/logo.png\nBinary files a/logo.png and b/logo.png differ\n\
+                   diff --git a/src/a.rs b/src/a.rs\n@@ -1 +1 @@\n-x\n+y\n"
+                .into(),
+            ..Default::default()
+        });
+        let a = ai_setup_with(s, FakeAi::new(Ok(r#"{"findings":[]}"#.into())), true);
+        let r = report(&a, None).unwrap();
+        assert_eq!(r.omitted, [".env", "Cargo.lock", "logo.png"]);
+        assert!(r.truncated.is_empty() && !r.incomplete);
+        let sent = &a.ai.requests()[0].0.messages[0].content;
+        assert!(!sent.contains("CLAVE_RARA") && !sent.contains("ruido"));
+        assert!(sent.contains("R1 + y"));
+
+        // Pedir la revisión del propio archivo tampoco lo envía (ni llama al modelo).
+        let secret = FakeCompare {
+            diff: "diff --git a/.env b/.env\n@@ -0,0 +1 @@\n+CLAVE_RARA=zzz\n".into(),
+            ..compare()
+        };
+        let s = setup_with(secret, FakeReviewGateway::default());
+        let a = ai_setup_with(s, FakeAi::new(Ok("{}".into())), true);
+        assert_eq!(report(&a, Some(".env")).unwrap().omitted, [".env"]);
+        assert!(a.ai.requests().is_empty());
+    }
+
+    #[test]
+    fn f_33_6_avisa_si_el_diff_o_la_respuesta_se_cortan() {
+        let mut s = setup();
+        let big = "+línea larga de relleno\n".repeat(5_000);
+        s.git = Arc::new(FakeReviewGit {
+            full: format!("diff --git a/src/a.rs b/src/a.rs\n@@ -0,0 +1,5000 @@\n{big}"),
+            ..Default::default()
+        });
+        let mut ai = FakeAi::new(Ok(
+            r#"{"findings":[{"path":"src/a.rs","line":1,"message":"uno"},{"path":"src/a.rs","line":2,"message":"dos"},{"pa"#.into(),
+        ));
+        ai.truncated = true;
+        let r = report(&ai_setup_with(s, ai, true), None).unwrap();
+        assert_eq!(r.truncated, ["src/a.rs"]);
+        assert_eq!(r.suggestions.len(), 2);
+        assert!(r.incomplete);
+
+        // Ilegible no es «sin hallazgos», aunque el proveedor no avise del corte.
+        let r = report(&ai_setup(Ok(r#"{"findings":["#.into()), true), None).unwrap();
+        assert!(r.suggestions.is_empty() && r.incomplete);
     }
 
     /// S7 (#414): la revisión con IA redacta el `$HOME` inyectado antes de enviar el diff.

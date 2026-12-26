@@ -126,6 +126,9 @@ pub struct ImprovementsReportDto {
     /// Commit head analizado (para convertir hallazgos en borradores de F-33).
     pub head_hash: String,
     pub ai_detection: bool,
+    /// La respuesta del modelo llegó cortada o ilegible: pueden faltar hallazgos.
+    #[serde(default)]
+    pub incomplete: bool,
 }
 
 /// F-41.2: estimación de archivos, líneas y tokens sin llamar al modelo.
