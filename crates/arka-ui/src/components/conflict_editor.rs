@@ -140,9 +140,9 @@ fn ConflictCard(
     let is_active = move || active.get() == index;
     let status = move || {
         if resolved.with(Option::is_some) {
-            "Resuelto"
+            t("conflict.block_resolved")
         } else {
-            "Pendiente"
+            t("conflict.block_pending")
         }
     };
     let base = block.base.clone();

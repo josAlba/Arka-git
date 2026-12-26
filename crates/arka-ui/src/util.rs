@@ -2,7 +2,7 @@
 
 use std::future::Future;
 
-use arka_contract::{ErrorDto, SyntaxTheme, Theme};
+use arka_contract::{ErrorDto, Language, SyntaxTheme, Theme};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
@@ -105,10 +105,14 @@ pub fn format_date(iso: &str) -> String {
     )
 }
 
-/// Fecha completa en el formato local del sistema (para `title`).
+/// Fecha completa en el formato del idioma de la app (para `title`).
 pub fn locale_string(iso: &str) -> String {
     let d = js_sys::Date::new(&iso.into());
-    String::from(d.to_locale_string("es", &wasm_bindgen::JsValue::UNDEFINED))
+    let locale = match crate::i18n::language().get_untracked() {
+        Language::En => "en",
+        Language::Es => "es",
+    };
+    String::from(d.to_locale_string(locale, &wasm_bindgen::JsValue::UNDEFINED))
 }
 
 fn root() -> Option<web_sys::Element> {

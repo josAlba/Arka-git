@@ -62,6 +62,7 @@ pub const DICT: &[Entry] = &[
     entry!("common.add", "Añadir", "Add"),
     entry!("common.description", "Descripción", "Description"),
     entry!("common.branch", "Rama", "Branch"),
+    entry!("common.remote_tag", "(remoto)", "(remote)"),
     entry!("common.commit", "Commit", "Commit"),
     entry!(
         "common.repositories_one",
@@ -9059,6 +9060,8 @@ pub const DICT: &[Entry] = &[
     entry!("conflict.whole_file", "archivo completo", "whole file"),
     entry!("conflict.block", "bloque {n}", "block {n}"),
     entry!("conflict.discard", "Descartar", "Discard"),
+    entry!("conflict.block_resolved", "Resuelto", "Resolved"),
+    entry!("conflict.block_pending", "Pendiente", "Pending"),
     entry!(
         "conflict.confidence_high",
         "Confianza alta",

@@ -1351,7 +1351,7 @@ fn DeleteWorktreeWizard(
                 <li>
                     {move || t("worktrees.step_branch")} ":"
                     <strong class="mono">
-                        {move || branch().unwrap_or_else(|| "HEAD desacoplado".into())}
+                        {move || branch().unwrap_or_else(|| t("repo.branch_detached"))}
                     </strong>
                 </li>
             </ul>

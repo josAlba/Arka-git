@@ -105,11 +105,11 @@ pub fn file_state_str(s: FileState) -> &'static str {
     }
 }
 
-fn confidence_text(c: ConflictConfidenceDto) -> &'static str {
+fn confidence_text(c: ConflictConfidenceDto) -> String {
     match c {
-        ConflictConfidenceDto::High => "Confianza alta",
-        ConflictConfidenceDto::Medium => "Confianza media",
-        ConflictConfidenceDto::Low => "Confianza baja",
+        ConflictConfidenceDto::High => t("conflict.confidence_high"),
+        ConflictConfidenceDto::Medium => t("conflict.confidence_medium"),
+        ConflictConfidenceDto::Low => t("conflict.confidence_low"),
     }
 }
 
@@ -1397,7 +1397,7 @@ pub fn ChangesView(
                                                 None => {
                                                     let c = confidence.unwrap_or(ConflictConfidenceDto::Low);
                                                     view! {
-                                                        <span class=confidence_css(c)>{confidence_text(c)}</span>
+                                                        <span class=confidence_css(c)>{move || confidence_text(c)}</span>
                                                     }
                                                         .into_any()
                                                 }
