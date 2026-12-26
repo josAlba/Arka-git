@@ -3365,9 +3365,11 @@ Decisión pura `decide_close(trigger, ajuste, bandeja, operaciones en curso)` (`
 | Botón cerrar | salir, o sin bandeja | Salir | Confirmar |
 | «Salir» (bandeja, Cmd/Ctrl+Q, menú de macOS) | cualquiera | Salir | Confirmar |
 
-- «Trabajo en curso» = streams con cancelación abiertos (push, clone, indexación, IA…).
+- «Trabajo en curso» = streams con cancelación abiertos (push, clone, indexación, IA…) y commands sin streaming
+  (commit, merge, rebase…). Las queries no cuentan. La línea de la bandeja (F-42.2) solo cuenta los streams.
 - Confirmar = la ventana se muestra con el diálogo «¿Salir de Arka?» («Seguir en Arka» / «Salir igualmente»).
-- Las ventanas del asistente (`assistant-*`) se cierran como siempre.
+- Las ventanas del asistente (`assistant-*`) se cierran como siempre. Salir desde la ventana principal termina la app
+  aunque haya alguna abierta.
 
 ### F-42.4 Lo que sigue en segundo plano
 - Ocultar no es cerrar: el WASM, los PTY de las terminales y las tareas siguen vivos; solo `RunEvent::Exit` cierra

@@ -149,8 +149,17 @@ pub fn status_text(language: Language, running: usize) -> String {
     }
 }
 
-/// Operaciones largas en curso: los streams (push, clone, indexación, IA…) con cancelación.
+/// Trabajo que se interrumpiría al salir: streams (push, clone, indexación, IA…) y commands
+/// (commit, merge, rebase…).
 pub fn operations_running<R: Runtime>(app: &AppHandle<R>) -> usize {
+    app.try_state::<Arc<AppState>>()
+        .map(|state| state.operations_running())
+        .unwrap_or(0)
+}
+
+/// Lo que cuenta la bandeja: solo los streams. Los commands suelen durar milisegundos y refrescar
+/// el menú con cada uno costaría una vuelta al hilo principal.
+fn tasks_running<R: Runtime>(app: &AppHandle<R>) -> usize {
     app.try_state::<Arc<AppState>>()
         .map(|state| state.streams.len())
         .unwrap_or(0)
@@ -229,10 +238,20 @@ pub fn request_quit<R: Runtime>(app: &AppHandle<R>) {
 }
 
 fn quit_now<R: Runtime>(app: &AppHandle<R>) {
+    exit_without_asking(app, 0);
+}
+
+/// Sale con `code` sin volver a preguntar.
+pub fn exit_without_asking<R: Runtime>(app: &AppHandle<R>, code: i32) {
+    allow_exit(app);
+    app.exit(code);
+}
+
+/// La salida (o el reinicio) ya está decidida: `ExitRequested` no vuelve a preguntar.
+pub fn allow_exit<R: Runtime>(app: &AppHandle<R>) {
     if let Some(bg) = background(app) {
         bg.allow_exit();
     }
-    app.exit(0);
 }
 
 /// `WindowEvent` de la ventana principal: cerrar oculta, sale o pide confirmación.
@@ -337,7 +356,7 @@ pub fn setup_tray(app: &AppHandle<Wry>) -> bool {
 /// Refresca la línea «N tareas en curso» del menú de la bandeja.
 pub fn refresh_status<R: Runtime>(app: &AppHandle<R>) {
     let Some(bg) = background(app) else { return };
-    let text = status_text(bg.language(), operations_running(app));
+    let text = status_text(bg.language(), tasks_running(app));
     if let Ok(items) = bg.tray_items.lock()
         && let Some(items) = items.as_ref()
     {
@@ -359,7 +378,7 @@ pub fn apply_language<R: Runtime>(app: &AppHandle<R>, language: Language) {
         let _ = items.quit.set_text(texts.quit);
         let _ = items
             .status
-            .set_text(status_text(language, operations_running(app)));
+            .set_text(status_text(language, tasks_running(app)));
     }
 }
 

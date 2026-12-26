@@ -1,9 +1,10 @@
 //! Router IPC (ADR-0003/0008): un único punto de entrada hacia los buses CQRS.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use arka_contract::{ErrorDto, MessageKind};
+use arka_contract::{ErrorDto, Message, MessageKind, RestartApp};
 use arka_core::shared::{Bus, Ctx};
 use serde_json::Value;
 use tauri::ipc::Channel;
@@ -73,9 +74,42 @@ impl Drop for StreamGuard {
     }
 }
 
+/// F-42.3: commands sin streaming en curso (commit, merge, rebase…). Cuentan como trabajo en curso
+/// al salir; las queries no, porque interrumpirlas no deja nada a medias.
+#[derive(Clone, Default)]
+pub struct RunningCommands {
+    running: Arc<AtomicUsize>,
+}
+
+impl RunningCommands {
+    /// Cuenta el mensaje hasta que se suelte el guard. `None` si no es trabajo que proteger: una
+    /// query o el propio reinicio, que se bloquearía a sí mismo.
+    pub fn begin(&self, kind: MessageKind, message_type: &str) -> Option<CommandGuard> {
+        if kind != MessageKind::Command || message_type == RestartApp::TYPE {
+            return None;
+        }
+        self.running.fetch_add(1, Ordering::SeqCst);
+        Some(CommandGuard(self.running.clone()))
+    }
+
+    pub fn len(&self) -> usize {
+        self.running.load(Ordering::SeqCst)
+    }
+}
+
+/// Descuenta el command al soltarse, también si el futuro se abandona.
+pub struct CommandGuard(Arc<AtomicUsize>);
+
+impl Drop for CommandGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 pub struct AppState {
     pub bus: Bus,
     pub streams: StreamRegistry,
+    pub commands: RunningCommands,
     /// F-18: sesiones PTY vivas de la ventana (transporte, no dominio).
     pub terminals: Arc<TerminalSessions>,
 }
@@ -85,8 +119,14 @@ impl AppState {
         Self {
             bus,
             streams: StreamRegistry::default(),
+            commands: RunningCommands::default(),
             terminals: Arc::new(TerminalSessions::new()),
         }
+    }
+
+    /// F-42.3: operaciones que se interrumpirían al salir o reiniciar.
+    pub fn operations_running(&self) -> usize {
+        self.streams.len() + self.commands.len()
     }
 
     /// F-18.5/F-18.6: cierra todas las terminales al salir de la app (espera, como mucho, el margen de cierre).
@@ -103,6 +143,7 @@ pub async fn dispatch(
     message_type: String,
     payload: Value,
 ) -> Result<Value, ErrorDto> {
+    let _guard = state.commands.begin(kind, &message_type);
     state
         .bus
         .dispatch_json(kind, &message_type, payload, &Ctx::default())
@@ -145,7 +186,52 @@ pub fn cancel_stream(state: State<'_, Arc<AppState>>, id: String) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use arka_contract::{GetSettings, UpdateSettings};
+    use std::sync::atomic::AtomicBool;
+
+    #[test]
+    fn f_42_3_los_commands_cuentan_como_trabajo_en_curso_y_las_queries_no() {
+        let state = AppState::new(Bus::new());
+        assert_eq!(state.operations_running(), 0);
+
+        let query = state.commands.begin(GetSettings::KIND, GetSettings::TYPE);
+        assert!(query.is_none());
+        let command = state
+            .commands
+            .begin(UpdateSettings::KIND, UpdateSettings::TYPE);
+        assert_eq!(state.operations_running(), 1);
+        let stream = state.streams.register("s1", Ctx::default()).unwrap();
+        assert_eq!(state.operations_running(), 2);
+
+        drop(command);
+        drop(stream);
+        assert_eq!(state.operations_running(), 0);
+    }
+
+    #[test]
+    fn f_34_3_el_reinicio_no_se_cuenta_a_si_mismo() {
+        let commands = RunningCommands::default();
+        let _restart = commands.begin(RestartApp::KIND, RestartApp::TYPE);
+        assert_eq!(commands.len(), 0);
+    }
+
+    #[tokio::test]
+    async fn f_42_3_un_command_abandonado_deja_de_contar() {
+        let commands = RunningCommands::default();
+        let inner = commands.clone();
+        let task = tokio::spawn(async move {
+            let _guard = inner.begin(UpdateSettings::KIND, UpdateSettings::TYPE);
+            std::future::pending::<()>().await;
+        });
+        while commands.len() == 0 {
+            tokio::task::yield_now().await;
+        }
+
+        task.abort();
+        let _ = task.await;
+
+        assert_eq!(commands.len(), 0);
+    }
 
     #[test]
     fn un_id_duplicado_se_rechaza_sin_tocar_el_stream_original() {
