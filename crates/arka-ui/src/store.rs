@@ -211,6 +211,8 @@ struct RepoArc {
     history_scroll: ArcRwSignal<f64>,
     /// F-42.7: texto sin enviar del asistente.
     assistant_draft: ArcRwSignal<String>,
+    /// F-12.10: conversación guardada con una respuesta que llegó sin el panel montado.
+    assistant_late_reply: ArcRwSignal<Option<String>>,
 }
 
 impl RepoArc {
@@ -259,6 +261,7 @@ impl RepoArc {
             restore_terminals: ArcRwSignal::new(Vec::new()),
             history_scroll: ArcRwSignal::new(0.0),
             assistant_draft: ArcRwSignal::new(String::new()),
+            assistant_late_reply: ArcRwSignal::new(None),
         }
     }
 
@@ -683,6 +686,28 @@ impl Store {
     /// F-42.7: borrador del asistente del repositorio.
     pub fn assistant_draft(&self, repo: &str) -> RwSignal<String> {
         RwSignal::from(self.arc(repo).assistant_draft)
+    }
+
+    /// F-12.10: aviso de que la conversación guardada tiene una respuesta que el panel no vio.
+    pub fn assistant_late_reply(&self, repo: &str) -> RwSignal<Option<String>> {
+        RwSignal::from(self.arc(repo).assistant_late_reply)
+    }
+
+    /// F-12.10: la respuesta llegó sin panel: se abrirá al volver. Nada si el repositorio se cerró.
+    pub fn deliver_late_reply(&self, repo: &str, conversation: String) {
+        if let Some(r) = self.repos.with_value(|m| m.get(repo).cloned()) {
+            r.assistant_conversation.set(Some(conversation.clone()));
+            r.assistant_late_reply.set(Some(conversation));
+        }
+    }
+
+    /// F-42.7: devuelve al borrador una pregunta que falló sin panel, si no hay otra escrita.
+    pub fn restore_question(&self, repo: &str, question: String) {
+        if let Some(r) = self.repos.with_value(|m| m.get(repo).cloned())
+            && r.assistant_draft.with_untracked(String::is_empty)
+        {
+            r.assistant_draft.set(question);
+        }
     }
 
     /// F-42.5: terminales de la sesión anterior pendientes de reabrir (se vacía al leerla).

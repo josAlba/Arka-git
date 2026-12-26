@@ -5565,6 +5565,11 @@ pub const DICT: &[Entry] = &[
         "Summarize my uncommitted changes"
     ),
     entry!(
+        "assistant.late_reply",
+        "El asistente ha respondido",
+        "The assistant has replied"
+    ),
+    entry!(
         "assistant.suggest_release",
         "¿Qué cambió desde la última release?",
         "What changed since the last release?"

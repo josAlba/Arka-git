@@ -751,6 +751,8 @@ Escenario: Generar título y descripción
   el modo y el último plan durante la sesión. Cerrar una pestaña conserva la conversación guardada. El backend
   expone `assistant.historyRename` y `assistant.historyArchive` (commands CQRS) y lista `archived` en las
   conversaciones guardadas.
+  Si la respuesta llega con el panel desmontado (otra pestaña a la vista) se guarda igual, se avisa y se abre al
+  volver; si falla, la pregunta vuelve al borrador.
 - **F-12.6** Responder en streaming (texto aparece progresivamente) y poder cancelar.
 ```gherkin
 Escenario: Generar commit sin proveedor configurado
