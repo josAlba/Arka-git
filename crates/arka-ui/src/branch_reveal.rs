@@ -84,6 +84,13 @@ pub fn reveal_step(found: bool, busy: bool, has_more: bool, pages: u32) -> Revea
     }
 }
 
+/// ¿Se puede pedir la página siguiente? Nunca durante una recarga: la petición nueva invalidaría la
+/// de la primera página y se añadirían filas del historial nuevo a las del viejo.
+#[must_use]
+pub fn can_load_more(has_more: bool, reloading: bool, loading_more: bool) -> bool {
+    has_more && !reloading && !loading_more
+}
+
 /// `true` si, aparte del de ramas, hay algún filtro activo que pueda dejar fuera el tip.
 #[must_use]
 pub fn other_filters_active(filter: &HistoryFilterDto) -> bool {
@@ -125,6 +132,14 @@ mod tests {
             branches: branches.iter().map(ToString::to_string).collect(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn f_02_llegar_al_final_durante_una_recarga_no_pide_otra_pagina() {
+        assert!(!can_load_more(true, true, false));
+        assert!(!can_load_more(true, false, true));
+        assert!(!can_load_more(false, false, false));
+        assert!(can_load_more(true, false, false));
     }
 
     #[test]
