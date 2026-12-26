@@ -1161,6 +1161,7 @@ todo lo externo es un puerto con implementación nula; sin secretos (deny-list a
 - Desactivar bloquea consultas nuevas **y cierra las existentes**; salir de Arka cierra el servicio.
 - Volver a abrir con MCP activado restablece el acceso sin comandos ni arranques manuales.
 - Revocación por cliente y por repositorio; el servidor es de solo lectura.
+- Atiende como máximo 32 conexiones a la vez; las que sobran se cierran.
 
 ### F-21.7 Reservada (no aplicable en esta épica)
 
