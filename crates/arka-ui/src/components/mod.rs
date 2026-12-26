@@ -7,6 +7,7 @@ pub mod command_palette;
 pub mod commit_form;
 pub mod commit_graph;
 pub mod commit_notes;
+pub mod commit_review_modal;
 pub mod conflict_editor;
 pub mod diff_selection;
 pub mod diff_view;

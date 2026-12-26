@@ -120,7 +120,7 @@ pub fn CloneWizard(
         let q = query.get();
         set_timeout(
             move || {
-                if query.get_untracked() == q {
+                if query.try_get_untracked().as_ref() == Some(&q) {
                     debounced.try_set(q);
                 }
             },

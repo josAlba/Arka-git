@@ -221,6 +221,7 @@ pub struct ManualIndexer {
     pub job: Mutex<Option<JobProgress>>,
     /// Veces que se ha esperado a que el trabajo se detenga.
     pub waited: std::sync::atomic::AtomicUsize,
+    pub watched: Mutex<Vec<String>>,
 }
 
 impl BackgroundIndexer for ManualIndexer {
@@ -262,6 +263,10 @@ impl BackgroundIndexer for ManualIndexer {
         self.waited
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Box::pin(std::future::ready(()))
+    }
+    fn watch(&self, repo: &str) -> AppResult<()> {
+        self.watched.lock().unwrap().push(repo.into());
+        Ok(())
     }
 }
 
@@ -484,6 +489,8 @@ pub struct FakeInsightModel {
     pub configured: bool,
     pub reply: String,
     pub prompts: Mutex<Vec<crate::shared::ai::Prompt>>,
+    /// Se ejecuta mientras el modelo «responde» (para simular cambios simultáneos).
+    pub on_complete: Mutex<Option<Box<dyn Fn() + Send>>>,
 }
 
 impl FakeInsightModel {
@@ -492,6 +499,7 @@ impl FakeInsightModel {
             configured,
             reply: reply.into(),
             prompts: Mutex::new(Vec::new()),
+            on_complete: Mutex::default(),
         }
     }
 }
@@ -511,6 +519,9 @@ impl InsightModel for FakeInsightModel {
         _ctx: &Ctx,
     ) -> AppResult<(String, String)> {
         self.prompts.lock().unwrap().push(prompt);
+        if let Some(during) = &*self.on_complete.lock().unwrap() {
+            during();
+        }
         Ok((self.reply.clone(), "fake-model".into()))
     }
 }

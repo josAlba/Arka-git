@@ -3298,6 +3298,13 @@ select {
   color: var(--fg-0);
 }
 .worktabs-heading .icon { color: var(--accent); }
+/* F-16.1: mismo buscador que la barra lateral, fijo sobre la lista. */
+.worktree-popover .worktabs-search {
+  flex: none;
+  position: relative;
+  margin: 0;
+}
+.worktabs-search-empty { overflow-wrap: anywhere; }
 .worktabs-list {
   display: flex;
   flex-direction: column;
@@ -4106,6 +4113,8 @@ kbd {
   color: var(--fg-2);
 }
 .file-stage-pos {
+  flex: none;
+  white-space: nowrap;
   font-size: var(--font-xs);
   font-variant-numeric: tabular-nums;
 }
@@ -4487,6 +4496,19 @@ aside.detail[aria-busy="true"] > .detail-head {
 .file-row:hover {
   background: var(--bg-hover);
 }
+/* NFR-5: el nombre es un botón (foco y teclado) con el aspecto del texto de la fila. */
+.file-open {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.file-list-more {
+  width: 100%;
+}
 .file-row.selected {
   background: rgba(122, 162, 247, 0.14);
 }
@@ -4536,6 +4558,13 @@ aside.detail[aria-busy="true"] > .detail-head {
   overflow: auto;
   flex: 1;
   background: var(--bg-0);
+}
+/* Una sola columna tan ancha como la línea más larga: el fondo de añadido/borrado no se
+   corta al desplazar en horizontal. La vista dividida y la de descarte ajustan su texto. */
+.diff:not(.diff-split):not(.discard-preview) {
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr);
+  align-content: start;
 }
 .diff .ln {
   display: flex;
@@ -16052,9 +16081,20 @@ button.sig-badge:focus-visible {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  margin: var(--space-1) var(--space-3) var(--space-2) 112px;
+  --thread-indent: 112px;
+  margin: var(--space-1) var(--space-3) var(--space-2) var(--thread-indent);
   font-family: inherit;
   white-space: normal;
+}
+/* Los hilos miden lo que el área visible, no lo que la línea más larga, y no se desplazan. */
+.review-diff-lines {
+  container-type: inline-size;
+}
+.review-diff-lines > .review-thread {
+  position: sticky;
+  left: 0;
+  box-sizing: border-box;
+  width: calc(100cqi - var(--thread-indent) - var(--space-3));
 }
 .review-comment,
 .review-suggestion {
@@ -16197,7 +16237,7 @@ button.sig-badge:focus-visible {
     grid-template-columns: 1fr;
   }
   .review-thread {
-    margin-left: var(--space-3);
+    --thread-indent: var(--space-3);
   }
 }
 
@@ -21894,8 +21934,14 @@ html[data-glass='true']
   ) {
   background-color: transparent;
 }
-html[data-glass='true'] .detail-panel > .detail:not(.multi-panel) {
-  background: color-mix(in srgb, var(--bg-1) 25%, transparent);
+/* Solo acoplado: como cajón o a ≤760 px se superpone al historial y debe ser opaco. */
+@media (min-width: 761px) {
+  html[data-glass='true']
+    .graph-layout:not(.detail-drawer)
+    > .detail-panel
+    > .detail:not(.multi-panel) {
+    background: color-mix(in srgb, var(--bg-1) 25%, transparent);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .detail-panel > .detail:not(.multi-panel) {
@@ -22723,4 +22769,151 @@ html[data-glass='true'] .detail-panel > .detail:not(.multi-panel) {
   .detached-assistant .assistant-sidebar:not(.collapsed) {
     margin-right: 8px;
   }
+}
+
+/* ───────── F-03 / F-04: revisión a pantalla completa ───────── */
+.changes-inline { display: contents; }
+.commit-review-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 48;
+  display: flex;
+  padding: 16px;
+  background: color-mix(in srgb, var(--bg-0) 70%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  animation: fade var(--dur-2) var(--ease-out);
+}
+.commit-review-modal {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-0);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+.commit-review-modal:focus { outline: none; }
+.commit-review-head,
+.commit-review-tools {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: var(--space-1) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-1);
+}
+.commit-review-head h2 {
+  margin: 0 var(--space-2) 0 0;
+  font-size: var(--font-base);
+  white-space: nowrap;
+}
+.commit-review-tabs .badge { margin-left: 6px; }
+.commit-review-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 26vw, 420px);
+}
+.commit-review-body[hidden] { display: none; }
+.commit-review-main {
+  container: commit-review / inline-size;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.commit-review-tools .segmented-option {
+  height: 24px;
+  padding: 0 10px;
+  font-size: var(--font-sm);
+}
+.commit-review-viewed[aria-pressed='true'] { color: var(--ok); }
+.commit-review-diff {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+.commit-review-side {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+  background: var(--bg-1);
+}
+.commit-review-summary {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+.commit-review-subject { overflow-wrap: anywhere; }
+.commit-review-summary pre {
+  margin: 0;
+  max-height: 22vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: inherit;
+  color: var(--fg-1);
+}
+.commit-review-progress {
+  flex: none;
+  padding: var(--space-1) var(--space-3);
+  border-block: 1px solid var(--border);
+  color: var(--fg-1);
+  font-size: var(--font-sm);
+  font-variant-numeric: tabular-nums;
+}
+.commit-review-side .file-tree {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
+.file-tree-row.viewed .file-tree-name { color: var(--fg-2); }
+.file-tree-viewed { display: inline-grid; color: var(--ok); }
+.file-tree-viewed .icon { width: 13px; height: 13px; }
+/* Cambios pendientes: la misma vista, con el diff a la izquierda y los archivos a la derecha. */
+.commit-review-modal .changes {
+  grid-template-columns: minmax(0, 1fr) clamp(320px, 28vw, 440px);
+}
+.commit-review-modal .changes .lists {
+  order: 1;
+  border-right: 0;
+  border-left: 1px solid var(--border);
+}
+@container commit-review (max-width: 820px) {
+  .commit-review-tools .external-tool-label { display: none; }
+}
+@media (max-width: 760px) {
+  .commit-review-overlay { padding: 0; }
+  .commit-review-body,
+  .commit-review-modal .changes {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 45%);
+  }
+  .commit-review-side,
+  .commit-review-modal .changes .lists {
+    border-left: 0;
+    border-top: 1px solid var(--border);
+    overflow: auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .commit-review-overlay { animation: none; }
+}
+.commit-review-modal .segmented { align-self: center; }
+/* La ruta del archivo tiene prioridad sobre las etiquetas de los botones. */
+.file-stage-pos { flex: none; white-space: nowrap; }
+@container (max-width: 980px) {
+  .file-stage-head :is(.external-tool-label, .file-stage-history-label) { display: none; }
 }

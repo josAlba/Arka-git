@@ -3,6 +3,7 @@
 //! Todo el razonamiento es puro: la UI valida con las mismas reglas que ejecuta el backend.
 
 use arka_contract::{MergeStrategyDto, RebaseActionDto, ResetKindDto};
+use serde::{Deserialize, Serialize};
 
 use crate::shared::{AppResult, fail};
 
@@ -63,7 +64,8 @@ impl MergeStrategy {
 }
 
 /// Tipo de reset (F-06).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum ResetKind {
     Soft,
     Mixed,

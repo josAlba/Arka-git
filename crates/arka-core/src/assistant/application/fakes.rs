@@ -76,6 +76,8 @@ pub struct FakeAi {
     pub script: Mutex<std::collections::VecDeque<String>>,
     /// Razonamiento que emite antes de responder (se detiene si se cancela).
     pub thinking: Vec<String>,
+    /// La respuesta llega cortada por el límite de tokens.
+    pub truncated: bool,
 }
 
 impl FakeAi {
@@ -92,6 +94,7 @@ impl FakeAi {
             reported_model: None,
             script: Mutex::default(),
             thinking: Vec::new(),
+            truncated: false,
         }
     }
     /// Contesta primero con `replies` (en orden) y después con `reply`.
@@ -159,6 +162,7 @@ impl AiCompletionPort for FakeAi {
         Ok(Completed {
             text,
             model: self.reported_model.clone(),
+            truncated: self.truncated,
         })
     }
     async fn list_models(&self, _api_key: &str) -> AppResult<Vec<AiModelDto>> {

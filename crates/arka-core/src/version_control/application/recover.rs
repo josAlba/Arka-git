@@ -115,6 +115,9 @@ impl Journaled for RecoverState {
     fn description(&self) -> String {
         self.target.clone()
     }
+    fn reset_kind(&self) -> Option<ResetKind> {
+        Some(ResetKind::from_dto(self.kind))
+    }
     fn completed(out: &OperationOutcomeDto) -> bool {
         !out.in_progress
     }

@@ -1,6 +1,8 @@
 //! F-16 (#281): textos del selector de worktrees y de la barra lateral (lógica pura, testeable en nativo).
 
+use crate::format::basename;
 use crate::i18n::{t, tp};
+use crate::sidebar_search;
 
 /// Nombre visible de un worktree: su rama o «HEAD desacoplado».
 pub fn branch_label(branch: Option<&str>) -> String {
@@ -8,6 +10,19 @@ pub fn branch_label(branch: Option<&str>) -> String {
         Some(name) if !name.is_empty() => name.to_string(),
         _ => t("repo.branch_detached"),
     }
+}
+
+/// Parte una ruta en carpeta padre (con su separador final) y nombre de la carpeta.
+pub fn split_folder(path: &str) -> (&str, &str) {
+    let folder = basename(path);
+    (&path[..path.len() - folder.len()], folder)
+}
+
+/// Si el worktree coincide con la búsqueda, por su rama visible o por el nombre de su carpeta.
+/// Las carpetas padre no cuentan: suelen ser comunes y harían coincidir todos los worktrees.
+pub fn worktree_matches(branch: Option<&str>, path: &str, query: &str) -> bool {
+    sidebar_search::matches(&branch_label(branch), query)
+        || sidebar_search::matches(split_folder(path).1, query)
 }
 
 /// Texto de la insignia de cambios sin commit: el número (con tope «99+»), o `None` si no hay cambios.
@@ -85,6 +100,36 @@ mod tests {
     fn el_boton_de_bloqueo_nombra_la_accion_contraria_al_estado() {
         assert_eq!(lock_action_label(false), "Bloquear worktree");
         assert_eq!(lock_action_label(true), "Desbloquear worktree");
+    }
+
+    #[test]
+    fn f16_1_el_buscador_encuentra_por_rama_o_por_carpeta() {
+        let path = "/Users/ana/Downloads/tienda-worktrees/predis-3-8-2";
+        let hit = |q: &str| worktree_matches(Some("codex/Actualización"), path, q);
+        assert!(hit(""));
+        assert!(hit("  "));
+        assert!(hit("actualizacion"));
+        assert!(hit("cod/act"));
+        assert!(hit("3-8-2"));
+        assert!(!hit("login"));
+    }
+
+    #[test]
+    fn f16_1_el_buscador_ignora_las_carpetas_padre_comunes() {
+        let path = "/Users/ana/Downloads/tienda-worktrees/predis-3-8-2";
+        assert!(!worktree_matches(Some("codex/predis"), path, "tienda"));
+    }
+
+    #[test]
+    fn f16_1_el_buscador_encuentra_un_head_desacoplado() {
+        assert!(worktree_matches(None, "/tmp/wt", "desacoplado"));
+    }
+
+    #[test]
+    fn f16_1_la_ruta_se_parte_en_padre_y_carpeta() {
+        assert_eq!(split_folder("/a/b/wt"), ("/a/b/", "wt"));
+        assert_eq!(split_folder("C:\\src\\wt"), ("C:\\src\\", "wt"));
+        assert_eq!(split_folder("wt"), ("", "wt"));
     }
 
     #[test]

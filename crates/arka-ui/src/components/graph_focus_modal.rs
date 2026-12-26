@@ -147,6 +147,7 @@ pub fn GraphFocusModal(
     let title_id = a11y::unique_id("gf-title");
     let desc_id = a11y::unique_id("gf-desc");
     let previous = a11y::active_element();
+    let modal = a11y::open_modal();
     let reduce = reduced_motion();
 
     // ── Ajustes persistentes ──
@@ -432,6 +433,7 @@ pub fn GraphFocusModal(
                 ro.disconnect();
             }
         });
+        a11y::close_modal(modal);
         a11y::restore_focus(previous.clone());
     });
 
