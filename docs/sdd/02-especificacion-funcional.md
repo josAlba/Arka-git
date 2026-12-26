@@ -357,6 +357,8 @@ Escenario: Calcular niveles de intensidad
 
 ## F-04 · Working tree, staging y commit — P0
 - **F-04.1** Lista de archivos *Unstaged* / *Staged* con estado (nuevo, modificado, borrado, renombrado, conflicto).
+  El nombre de cada archivo es un botón: `Tab` llega a él, `Intro`/`Espacio` lo elige y `↑`/`↓`, `Inicio` y `Fin`
+  recorren la lista. Con más de 500 archivos se pintan por tramos («Mostrar más»); las acciones «todo» afectan a todos.
 - **F-04.2** Stage/unstage por archivo, por todos, y **por hunk o líneas** (patch parcial con `git apply --cached`).
 - **F-04.3** Descartar cambios (archivo/hunk) → confirmación con previsualización del diff que se perderá.
 - **F-04.4** Formulario de commit: resumen (contador 50/72), descripción, *amend*, firma (`-S` si configurada),

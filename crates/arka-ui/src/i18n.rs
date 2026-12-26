@@ -1761,6 +1761,19 @@ pub const DICT: &[Entry] = &[
     entry!("changes.open_all", "Abrir todo", "Open all"),
     entry!("changes.stage_all", "Preparar todo", "Stage all"),
     entry!("changes.unstage_all", "Quitar todo", "Unstage all"),
+    entry!("changes.stage_file", "Preparar {file}", "Stage {file}"),
+    entry!("changes.unstage_file", "Quitar {file}", "Unstage {file}"),
+    entry!("changes.open_file", "Abrir {file}", "Open {file}"),
+    entry!(
+        "changes.discard_file_aria",
+        "Descartar cambios de {file}",
+        "Discard changes in {file}"
+    ),
+    entry!(
+        "changes.show_more",
+        "Mostrar más ({n} archivos ocultos)",
+        "Show more ({n} hidden files)"
+    ),
     entry!("changes.discard_all", "Descartar todo", "Discard all"),
     entry!(
         "changes.discard_file",
@@ -15992,6 +16005,8 @@ mod tests {
             "group_key: \"",
             "success_key: \"",
             "failure_key: \"",
+            // F-04.1: acción por archivo de las listas de Cambios.
+            "row_action=\"",
         ] {
             let mut offset = 0;
             while let Some(found) = source[offset..].find(marker) {
