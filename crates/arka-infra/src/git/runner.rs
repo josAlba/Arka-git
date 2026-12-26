@@ -341,6 +341,16 @@ impl GitRunner {
         args: &[String],
         opts: &GitOptions,
     ) -> ProcessOutput {
+        self.run_utf8(cwd, args, opts).await.0
+    }
+
+    /// Como [`Self::run_raw`], e indica si stdout era UTF-8 válido.
+    async fn run_utf8(
+        &self,
+        cwd: Option<&str>,
+        args: &[String],
+        opts: &GitOptions,
+    ) -> (ProcessOutput, bool) {
         let started = Instant::now();
         let mut full = git_args!["-c", "core.quotepath=false", "-c", "color.ui=false"];
         full.extend(args.iter().cloned());
@@ -355,7 +365,7 @@ impl GitRunner {
             GitLimit::Total(t) => (Some(t), None),
             GitLimit::Idle(t) => (None, Some(t)),
         };
-        let out = process::run(
+        let (out, utf8) = process::run_utf8(
             &crate::binary::resolve_program(&self.git_path()),
             &full,
             RunOptions {
@@ -381,7 +391,7 @@ impl GitRunner {
                 stderr: crate::audit::audit_excerpt(&out.stderr),
             });
         }
-        out
+        (out, utf8)
     }
 
     /// Ejecuta git; si el código no está en `ok_codes`, traduce el error.
@@ -419,6 +429,21 @@ impl GitRunner {
     pub async fn exec(&self, cwd: &str, args: &[String]) -> AppResult<String> {
         self.exec_with(Some(cwd), args, &GitOptions::default())
             .await
+    }
+
+    /// Como `exec`, pero falla con `git.not-utf8` si la salida no es UTF-8 válido: para lo que se
+    /// vuelve a escribir en disco, donde un `U+FFFD` sería una corrupción silenciosa.
+    pub async fn exec_utf8(&self, cwd: &str, args: &[String]) -> AppResult<String> {
+        let (out, utf8) = self.run_utf8(Some(cwd), args, &GitOptions::default()).await;
+        let stdout = check(out, &[0])?;
+        if utf8 {
+            Ok(stdout)
+        } else {
+            Err(DomainError::new(
+                "git.not-utf8",
+                "El contenido no está en UTF-8 y se corrompería al escribirlo.",
+            ))
+        }
     }
 
     /// Como `exec`, pero `None` si el comando falla (consultas opcionales).

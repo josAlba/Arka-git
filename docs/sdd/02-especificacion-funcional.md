@@ -358,6 +358,7 @@ Escenario: Calcular niveles de intensidad
 ## F-04 · Working tree, staging y commit — P0
 - **F-04.1** Lista de archivos *Unstaged* / *Staged* con estado (nuevo, modificado, borrado, renombrado, conflicto).
 - **F-04.2** Stage/unstage por archivo, por todos, y **por hunk o líneas** (patch parcial con `git apply --cached`).
+  Las líneas que no están en UTF-8 no admiten selección parcial (`vc.diff-not-utf8`): se prepara el archivo completo.
 - **F-04.3** Descartar cambios (archivo/hunk) → confirmación con previsualización del diff que se perderá.
 - **F-04.4** Formulario de commit: resumen (contador 50/72), descripción, *amend*, firma (`-S` si configurada),
   co-autores, plantilla Conventional Commits (tipo/scope selector). Botón **"✨ Generar con IA"**.
@@ -2803,7 +2804,8 @@ aplicar parches de forma masiva sin revisión, listas de correo y `git send-emai
     primer commit como hace git) o **serie numerada** (`git format-patch -o <carpeta>`: `0001-….patch`,
     `0002-….patch`). La carpeta se elige con el diálogo nativo (`shell.pickDirectory`); sin carpeta no se puede seguir.
   - Confirmar: resumen (commits, formato y carpeta) y comando equivalente. Exportar no cambia el repositorio.
-- El `.patch` único **nunca sobrescribe** un archivo existente (`patch.file-exists`).
+- El `.patch` único **nunca sobrescribe** un archivo existente (`patch.file-exists`) y se rechaza si algún cambio no está
+  en UTF-8 (`git.not-utf8`): la serie numerada, que escribe git, sí conserva los bytes.
 - Validación (`arka-core`): refs no vacías, sin espacios ni aspecto de opción o rango (`patch.invalid-ref`); carpeta
   absoluta (`patch.invalid-dir`); nombre sin `/`, `\`, `..` ni `.`/`-` inicial (`patch.invalid-name`), con extensión
   `.patch` añadida si falta; rango vacío → `patch.empty-range`.
@@ -2818,7 +2820,8 @@ aplicar parches de forma masiva sin revisión, listas de correo y `git send-emai
   `git apply --check` (el parche va por stdin): «se aplica sin conflictos» o «puede haber conflictos en: …» con los
   archivos señalados y la salida de git desplegable.
 - **El texto pegado se valida antes de habilitar «Aplicar»**: sin ningún diff → `patch.not-a-patch`; más de 20 MiB →
-  `patch.too-large`; archivos con otra extensión o rutas relativas → `patch.invalid-file`.
+  `patch.too-large`; archivos con otra extensión o rutas relativas → `patch.invalid-file`; archivo que no está en UTF-8 →
+  `patch.not-utf8`.
 
 ### F-36.3 Aplicar
 - Modos:
