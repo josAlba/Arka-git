@@ -632,6 +632,20 @@ pub fn CommandPalette() -> impl IntoView {
         }
     };
 
+    // El foco llega a la búsqueda un instante después de pintarla: un `Escape` en ese hueco no pasa
+    // por la paleta y se perdería. Los que sí pasan no llegan aquí (`stop_propagation`).
+    let outside_escape = window_event_listener(leptos::ev::keydown, move |event| {
+        if event.key() == "Escape"
+            && !event.default_prevented()
+            && open.try_get_untracked() == Some(true)
+        {
+            event.prevent_default();
+            restore_focus.set_value(true);
+            store.palette_open.set(false);
+        }
+    });
+    on_cleanup(move || outside_escape.remove());
+
     let run = move |spec: CommandSpec| {
         restore_focus.set_value(false);
         store.palette_open.set(false);
