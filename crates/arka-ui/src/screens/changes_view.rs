@@ -13,9 +13,12 @@ use leptos::prelude::*;
 use super::submodules::change_label;
 use super::wizards::ignore::{IgnoreChoice, IgnoreWizard};
 use super::wizards::rules_editor::RulesEditor;
+use crate::a11y;
 use crate::binary_diff::working_sides;
+use crate::commit_review::{ReviewKey, ReviewTab, pending_selection};
 use crate::components::blob_viewer::BlobSides;
 use crate::components::commit_form::CommitForm;
+use crate::components::commit_review_modal::{ReviewButton, ReviewHead, use_review_keys};
 use crate::components::conflict_editor::ConflictEditor;
 use crate::components::diff_selection::{SelectableDiff, line_class, line_prefix};
 use crate::components::external_tool::ExternalToolButton;
@@ -553,10 +556,48 @@ pub fn ChangesView(
     request_repo: String,
     #[prop(into)] status: Signal<Option<StatusDto>>,
     #[prop(into)] on_changed: Callback<()>,
+    /// Dentro del modal de revisión: lo cierra al saltar a otra vista.
+    #[prop(optional, into)]
+    on_leave: Option<Callback<()>>,
 ) -> impl IntoView {
     let store = Store::get();
     let path = StoredValue::new(repo.clone());
     let sel = RwSignal::new(None::<(String, bool)>);
+    // F-04: revisión a pantalla completa. Se amplía este mismo DOM: no se pierde el mensaje a
+    // medio escribir ni la selección de líneas.
+    let expanded = RwSignal::new(false);
+    let leave = move || {
+        expanded.set(false);
+        if let Some(on_leave) = on_leave {
+            on_leave.run(());
+        }
+    };
+    let review_ref = NodeRef::<leptos::html::Div>::new();
+    let review_title = a11y::unique_id("changes-review-title");
+    use_review_keys(
+        review_ref,
+        expanded.into(),
+        Signal::derive(|| ReviewTab::Pending),
+        Callback::new(move |key| {
+            if key == ReviewKey::Close {
+                expanded.set(false);
+            }
+        }),
+    );
+    // En la revisión siempre hay un archivo abierto mientras quede alguno pendiente.
+    Effect::new(move |_| {
+        if on_leave.is_none() && !expanded.get() {
+            return;
+        }
+        let current = sel.get();
+        let next = status.with(|s| match s {
+            Some(s) => pending_selection(s, current.as_ref()),
+            None => current.clone(),
+        });
+        if next != current {
+            sel.set(next);
+        }
+    });
     // #94: la fila WIP del Historial puede pedir abrir un archivo concreto aquí.
     let changes_focus = store.changes_focus(&repo);
     Effect::new(move |_| {
@@ -943,6 +984,7 @@ pub fn ChangesView(
     // F-11: abre el commit existente del grafo con su detalle ya montado.
     let open_commit = Callback::new(move |hash: String| {
         let repo = path.get_value();
+        leave();
         store.select_commit(&repo, Some(hash));
         store.set_view(&base_tab.get_value(), RepoView::Graph);
     });
@@ -951,6 +993,7 @@ pub fn ChangesView(
         let Some((file, _)) = sel.get_untracked() else {
             return;
         };
+        leave();
         store.open_file_history(
             &base_tab.get_value(),
             FileHistoryTarget {
@@ -963,6 +1006,30 @@ pub fn ChangesView(
 
     view! {
         <Show when=has_status fallback=|| view! { <Empty title=move || t("changes.loading") /> }>
+            <div class=move || if expanded.get() { "commit-review-overlay" } else { "changes-inline" }>
+            <div
+                class=move || if expanded.get() { "commit-review-modal" } else { "changes-inline" }
+                role=move || expanded.get().then_some("dialog")
+                aria-modal=move || expanded.get().then_some("true")
+                aria-labelledby={
+                    let id = review_title.clone();
+                    move || expanded.get().then(|| id.clone())
+                }
+                tabindex="-1"
+                node_ref=review_ref
+            >
+            {
+                let id = review_title.clone();
+                move || {
+                    expanded.get().then(|| view! {
+                        <ReviewHead
+                            title=Signal::derive(|| t("commit_review.title_pending"))
+                            id=id.clone()
+                            on_close=move |()| expanded.set(false)
+                        />
+                    })
+                }
+            }
             <div class="changes">
                 <div class="lists">
                     {move || {
@@ -1064,6 +1131,10 @@ pub fn ChangesView(
                                     <div class="list-header">
                                         <span class="mono ellipsis">{p}</span>
                                         <span class="row" style="gap: 4px">
+                                            {move || {
+                                                (on_leave.is_none() && !expanded.get())
+                                                    .then(|| view! { <ReviewButton on_open=move |()| expanded.set(true) /> })
+                                            }}
                                             <ExternalToolButton
                                                 repo=path.get_value()
                                                 path=tool_path
@@ -1537,6 +1608,8 @@ pub fn ChangesView(
                         on_changed=move |()| on_changed.run(())
                     />
                 </Show>
+            </div>
+            </div>
             </div>
         </Show>
     }

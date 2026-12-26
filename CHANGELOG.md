@@ -4,6 +4,12 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+### Añadido
+
+- **Revisión a pantalla completa** (F-03, F-04): un botón junto a «Abrir en herramienta externa» abre el diff en un
+  modal grande con todos los archivos modificados a la derecha. Permite marcar archivos como vistos y, en «Cambios
+  pendientes», preparar, descartar y hacer commit sin salir. También está en la vista Cambios.
+
 ## [0.23.1] - 2026-12-20
 
 ### Corregido

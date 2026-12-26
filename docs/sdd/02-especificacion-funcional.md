@@ -239,6 +239,32 @@ Escenario: Abrir un archivo de un commit
   Entonces vuelve el grafo con la misma selección y scroll
 ```
 
+**Revisión a pantalla completa**: a la izquierda de «Abrir en herramienta externa», el visor del Historial y el diff
+de Cambios tienen un botón de pantalla completa que abre un modal de revisión: diff en grande a la izquierda y una
+columna derecha con todos los archivos modificados.
+- Desde un commit, el modal tiene dos vistas. **Commit** muestra el mensaje, el autor y los archivos del commit, con
+  **Unificado / Dividido** (`S`), archivo anterior/siguiente (`[` / `]`) y **Marcar como visto** (`V`), que pasa al
+  siguiente archivo sin ver. El progreso «n / total vistos» se recuerda por commit mientras el Historial siga abierto.
+  **Cambios pendientes** es la vista Cambios completa (F-04): preparar por archivo o por líneas, descartar con
+  confirmación, conflictos y formulario de commit.
+- Desde Cambios se amplía la propia vista, sin perder el mensaje a medio escribir ni las líneas seleccionadas.
+- En los cambios pendientes siempre hay un archivo abierto mientras quede alguno: al preparar, descartar o commitear
+  el que se ve, se abre el siguiente (conflictos, sin preparar y preparados, en ese orden).
+- `Esc` cierra el modal. Con el foco en un campo solo sale del campo, y con un diálogo encima cierra ese diálogo.
+```gherkin
+Escenario: Revisar un commit a pantalla completa
+  Dado un archivo de un commit abierto en el visor del Historial
+  Cuando pulso "Revisar a pantalla completa"
+  Entonces se abre un modal con su diff y, a la derecha, todos los archivos del commit
+  Cuando marco el archivo como visto
+  Entonces el progreso aumenta y se abre el siguiente archivo sin ver
+
+Escenario: Hacer commit desde la revisión
+  Dado el modal de revisión abierto y un archivo preparado
+  Cuando elijo "Cambios pendientes", escribo un resumen y pulso Commit
+  Entonces se crea el commit y el modal sigue abierto
+```
+
 ### F-02.6 Arrastrar ramas en el grafo
 Como en los clientes de escritorio, la etiqueta de una rama de la columna «Rama / Tag» se puede arrastrar y soltar
 sobre otra fila del Historial.

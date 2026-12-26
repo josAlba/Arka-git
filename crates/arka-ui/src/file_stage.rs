@@ -10,6 +10,15 @@ pub enum DiffMode {
     Split,
 }
 
+impl DiffMode {
+    pub fn toggled(self) -> Self {
+        match self {
+            Self::Unified => Self::Split,
+            Self::Split => Self::Unified,
+        }
+    }
+}
+
 /// Archivo vecino de `current` en `files` (`step` = -1 anterior, +1 siguiente). Sin vuelta:
 /// en los extremos no hay vecino.
 pub fn adjacent_file(files: &[String], current: &str, step: isize) -> Option<String> {
@@ -75,5 +84,7 @@ mod tests {
     #[test]
     fn i365_unified_is_the_default() {
         assert_eq!(DiffMode::default(), DiffMode::Unified);
+        assert_eq!(DiffMode::Unified.toggled(), DiffMode::Split);
+        assert_eq!(DiffMode::Split.toggled(), DiffMode::Unified);
     }
 }

@@ -3906,6 +3906,36 @@ pub const DICT: &[Entry] = &[
     entry!("file_stage.previous", "Archivo anterior", "Previous file"),
     entry!("file_stage.next", "Archivo siguiente", "Next file"),
     entry!(
+        "commit_review.open",
+        "Revisar a pantalla completa",
+        "Review in full screen"
+    ),
+    entry!("commit_review.title", "Revisar commit", "Review commit"),
+    entry!(
+        "commit_review.title_pending",
+        "Revisar cambios",
+        "Review changes"
+    ),
+    entry!("commit_review.tabs", "Qué revisar", "What to review"),
+    entry!("commit_review.tab_commit", "Commit {hash}", "Commit {hash}"),
+    entry!(
+        "commit_review.tab_pending",
+        "Cambios pendientes",
+        "Pending changes"
+    ),
+    entry!(
+        "commit_review.mark_viewed",
+        "Marcar como visto",
+        "Mark as viewed"
+    ),
+    entry!("commit_review.viewed", "Visto", "Viewed"),
+    entry!(
+        "commit_review.progress",
+        "{n} / {total} vistos",
+        "{n} / {total} viewed"
+    ),
+    entry!("commit_review.side", "Archivos del commit", "Commit files"),
+    entry!(
         "diff_view.select_file",
         "Selecciona un archivo para ver sus cambios",
         "Select a file to see its changes"
