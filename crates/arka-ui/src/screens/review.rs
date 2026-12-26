@@ -31,7 +31,7 @@ use crate::store::Store;
 use crate::syntax::{
     Language, MAX_HIGHLIGHT_LINES, Token, detect_language, highlight_allowed, highlight_diff,
 };
-use crate::util::{relative_time, spawn, use_async};
+use crate::util::{relative_time, spawn, use_async, use_async_keyed};
 
 /// Comentario que se está escribiendo o editando en una línea del diff.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -440,10 +440,10 @@ pub fn ReviewView(
                 .map(|d| (d.base_hash.clone(), d.head_hash.clone()))
         })
     });
-    let diff = use_async(move || {
-        let file = selected.get();
-        let current = hashes.get();
-        async move {
+    // Un comentario se ancla al archivo elegido: nunca sobre el diff del anterior.
+    let diff = use_async_keyed(
+        move || (selected.get(), hashes.get()),
+        move |(file, current)| async move {
             match (file, current) {
                 (Some(file), Some((base, head))) => call(VcCompareFileDiff {
                     repo: path.get_value(),
@@ -455,8 +455,8 @@ pub fn ReviewView(
                 .map(Some),
                 _ => Ok(None),
             }
-        }
-    });
+        },
+    );
 
     let drafts = Memo::new(move |_| {
         review.with(|r| r.as_ref().map(|r| r.drafts.clone()).unwrap_or_default())

@@ -75,7 +75,7 @@ use crate::sidebar_search;
 use crate::store::{RepoCommand, RepoView, Store, ToastKind, ViewContext, fallback_view};
 use crate::sync_rules::{SyncDecision, SyncRequest, SyncState, decide_sync};
 use crate::tab_status::tab_dot;
-use crate::util::{spawn, use_async};
+use crate::util::{spawn, use_async, use_async_keyed};
 use crate::worktree_labels::{branch_label, dirty_badge, dirty_title};
 
 #[component]
@@ -2167,10 +2167,12 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             store.refresh(&worktree);
         }
     });
-    let status = use_async(move || {
+    // F-16: ligado a la ruta. Al cambiar de worktree no se puede seguir enseñando (ni usar para
+    // descartar o preparar) la lista de archivos del anterior.
+    let status = use_async_keyed(current, move |repo| {
         state.tick.track();
         state.status_tick.track();
-        call(VcStatus { repo: current() })
+        call(VcStatus { repo })
     });
     // F-07.6: al aparecer conflictos (merge, rebase, cherry-pick, pull o stash pop fallidos)
     // se abre el Conflict Wizard; abrir un repo que ya estaba en conflicto no lo abre.
@@ -2180,7 +2182,8 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
         let Some(st) = status.data.get() else {
             return;
         };
-        let here = current();
+        // Sin seguir la ruta: el estado ya llega ligado a ella (y vacío al cambiarla).
+        let here = active_repo.get_untracked();
         let count = st.conflicted.len();
         let previous = last_conflicts.get_value();
         if crate::conflict_wizard::should_auto_open(
