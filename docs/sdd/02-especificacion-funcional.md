@@ -587,6 +587,8 @@ Escenario: Rebase con varios commits en conflicto (F-07.6)
 
 ## F-08 · Remotos y sincronización — P0
 - Fetch (todos / uno, prune), pull (merge o rebase), push (con upstream, tags), **force push con lease** solo vía wizard.
+  Si el lease falla porque el remoto cambió, el wizard vuelve a la revisión con la lista de commits actualizada y
+  borra la confirmación escrita: nunca se reintenta sobre commits que nadie ha visto.
 - Gestionar remotos: añadir, renombrar, cambiar URL, borrar.
 - Añadir un remoto desde GitHub (#159): si `gh` está instalado y autenticado, el paso **Datos** ofrece
   **Manual** o **Elegir de GitHub**. El picker reutiliza **Mis repos** (búsqueda, propietario usuario/organización,

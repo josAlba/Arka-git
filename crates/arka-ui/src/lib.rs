@@ -39,6 +39,7 @@ pub mod fetch_changes;
 pub mod file_history_timeline;
 pub mod file_stage;
 pub mod file_tree;
+pub mod force_push_view;
 pub mod forges;
 pub mod format;
 pub mod git_config;
