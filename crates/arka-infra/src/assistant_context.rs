@@ -23,16 +23,6 @@ impl ChatRepoTextSource {
     pub fn new(git: GitRepoTextSource, github: Arc<dyn GitHubReader>) -> Self {
         Self { git, github }
     }
-
-    /// PR abierta de la rama actual (si existe).
-    async fn current_pull_request(&self, repo: &str) -> AppResult<Option<u32>> {
-        let branch = self.git.current_branch(repo).await?;
-        let prs = self.github.list_pull_requests(repo).await?;
-        Ok(prs
-            .into_iter()
-            .find(|pr| pr.head_ref == branch)
-            .map(|pr| pr.number))
-    }
 }
 
 /// Texto legible y compacto de una PR para el contexto del chat.
@@ -103,12 +93,16 @@ impl RepoTextSource for ChatRepoTextSource {
     async fn pull_request_text(&self, repo: &str, number: Option<u32>) -> AppResult<String> {
         let number = match number {
             Some(n) => n,
-            None => self.current_pull_request(repo).await?.ok_or_else(|| {
-                DomainError::new(
-                    "gh.pr-not-found",
-                    "No hay ninguna PR abierta para la rama actual",
-                )
-            })?,
+            None => self
+                .github
+                .current_pull_request(repo)
+                .await?
+                .ok_or_else(|| {
+                    DomainError::new(
+                        "gh.pr-not-found",
+                        "No hay ninguna PR abierta para la rama actual",
+                    )
+                })?,
         };
         let detail = self.github.pull_request(repo, number).await?;
         Ok(format_pull_request(&detail))
