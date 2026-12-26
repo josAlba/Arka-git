@@ -56,6 +56,11 @@ pub struct CommitState<'a> {
     pub summary: &'a str,
 }
 
+/// Tras un commit se vacía el mensaje, salvo que mientras tanto (hooks lentos) se haya escrito otro.
+pub fn clears_message(current: (&str, &str), committed: (&str, &str)) -> bool {
+    current == committed
+}
+
 /// F-04.5: sin conflictos, con algo preparado (o *amend*) y con resumen. `None` = se puede.
 pub fn commit_block(state: CommitState<'_>) -> Option<CommitBlock> {
     if state.conflicts > 0 {
@@ -108,6 +113,13 @@ pub fn is_submit_shortcut(key: &str, meta: bool, ctrl: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn f_04_4_tras_el_commit_no_se_borra_un_mensaje_nuevo() {
+        assert!(clears_message(("fix", "a"), ("fix", "a")));
+        assert!(!clears_message(("otra cosa", ""), ("fix", "a")));
+        assert!(!clears_message(("fix", "a y b"), ("fix", "a")));
+    }
 
     #[test]
     fn i362_push_after_commit_only_when_checked() {

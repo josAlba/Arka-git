@@ -7,6 +7,16 @@
 
 use crate::i18n::t;
 
+/// #362: cada cuánto se mira si terminó la operación de red que bloquea el push tras commit.
+pub const NETWORK_POLL_MS: u32 = 300;
+/// #362: pasado este tiempo se avisa de que el push no se ha hecho.
+pub const NETWORK_WAIT_MS: u32 = 120_000;
+
+/// ¿Se sigue esperando a que quede libre la red?
+pub fn keeps_waiting(waited_ms: u32) -> bool {
+    waited_ms < NETWORK_WAIT_MS
+}
+
 /// Lo que pide el usuario.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncRequest {
@@ -93,6 +103,13 @@ mod tests {
         on_branch: true,
         has_upstream: true,
     };
+
+    #[test]
+    fn i362_el_push_tras_commit_espera_a_la_red_pero_no_para_siempre() {
+        assert!(keeps_waiting(0));
+        assert!(keeps_waiting(NETWORK_WAIT_MS - NETWORK_POLL_MS));
+        assert!(!keeps_waiting(NETWORK_WAIT_MS));
+    }
 
     #[test]
     fn issue_280_con_rama_remota_publicar_es_push_y_actualizar_es_pull() {

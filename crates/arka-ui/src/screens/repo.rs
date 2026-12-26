@@ -2263,7 +2263,12 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
     let remote_op = move |op: RemoteOp| {
         let tab = base.get_value();
         if !store.begin_network(&tab) {
-            // Un fetch automático acaba de empezar: los botones ya se ven deshabilitados.
+            // Los botones ya se ven deshabilitados; atajos y paleta necesitan una explicación.
+            store.toast(
+                ToastKind::Info,
+                t("repo.network_busy"),
+                Some(t("repo.network_busy_hint")),
+            );
             return;
         }
         busy.set(Some(op));
@@ -2503,6 +2508,10 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             }
             RepoCommand::Optimize => optimize_open.set(true),
             RepoCommand::Undo => undo_open.set(true),
+            RepoCommand::ForcePush => {
+                force_push_remote.set(None);
+                force_push_open.set(true);
+            }
             RepoCommand::IgnoreRules => rules_open.set(true),
         }
     });
@@ -2560,7 +2569,9 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             .with(|s| s.as_ref().is_none_or(|v| v.is_empty()))
     };
     // F-08.1: un fetch automático en curso bloquea también fetch/pull/push manuales.
-    let net_busy = move || busy.get().is_some() || fetch_state.with(|s| s.running);
+    let network_busy = store.network_busy_signal(&base.get_value());
+    let net_busy =
+        move || network_busy.get() || busy.get().is_some() || fetch_state.with(|s| s.running);
     let spinner_or = move |ops: &'static [RemoteOp], icon: &'static str, tone: Tone| {
         move || {
             let auto = ops.contains(&RemoteOp::Fetch) && fetch_state.with(|s| s.running);

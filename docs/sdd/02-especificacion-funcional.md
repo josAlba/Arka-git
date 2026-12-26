@@ -361,6 +361,8 @@ Escenario: Calcular niveles de intensidad
 - **F-04.3** Descartar cambios (archivo/hunk) → confirmación con previsualización del diff que se perderá.
 - **F-04.4** Formulario de commit: resumen (contador 50/72), descripción, *amend*, firma (`-S` si configurada),
   co-autores, plantilla Conventional Commits (tipo/scope selector). Botón **"✨ Generar con IA"**.
+  El mensaje a medio escribir y *amend* se conservan por ruta (repositorio o worktree) durante la sesión al cambiar de
+  vista o de pestaña; se vacían al hacer el commit.
 - **F-04.5** Validación: no se puede commitear sin staged (salvo amend) ni con resumen vacío.
   El botón Commit deshabilitado muestra debajo el motivo (conflictos, nada preparado o resumen vacío).
 - **F-04.6** Un único formulario (`CommitForm`, #277) en la vista Cambios y al pie del panel WIP del Historial.
@@ -372,6 +374,8 @@ Escenario: Calcular niveles de intensidad
   defecto `false`) y se desmarca tras cada commit. **Publicar tras el commit** se recuerda por pestaña durante la sesión
   y publica con las mismas reglas que el botón «Publicar» de la barra. Tras un *amend* no publica solo, porque
   subirlo exigiría forzar el push, que tiene su propio wizard.
+  **Push tras commit** publica el worktree del commit aunque al terminar haya otro a la vista. Si hay una operación de
+  red en curso espera a que acabe (2 minutos como mucho) y, si no puede, avisa de que no se ha publicado.
 - **F-04.8** (#362) Panel WIP limpio: cabecera de una línea («Cambios pendientes · n cambios» y la rama), secciones
   con el título en versalitas, una línea fina y acciones de texto a la derecha (**Preparar todo** en verde,
   **Descartar todo** en rojo, **Quitar todo**), y los botones +/− de cada fila atenuados hasta pasar el ratón.

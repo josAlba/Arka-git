@@ -915,6 +915,21 @@ pub const DICT: &[Entry] = &[
     entry!("repo.publish", "Publicar", "Publish"),
     entry!("repo.op_done", "{op}: completado", "{op}: done"),
     entry!(
+        "repo.network_busy",
+        "Ya hay una operación de red en curso",
+        "A network operation is already running"
+    ),
+    entry!(
+        "repo.network_busy_hint",
+        "Espera a que termine y vuelve a intentarlo.",
+        "Wait for it to finish and try again."
+    ),
+    entry!(
+        "repo.push_after_skipped",
+        "El commit está hecho, pero no se ha publicado",
+        "The commit was created but not pushed"
+    ),
+    entry!(
         "repo.autofetch_running",
         "Comprobando remotos…",
         "Checking remotes…"

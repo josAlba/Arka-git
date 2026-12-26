@@ -69,6 +69,8 @@ pub enum RepoCommand {
     Optimize,
     /// F-25.2: abre el wizard de «Deshacer la última acción».
     Undo,
+    /// F-08: ofrece el wizard de force push cuando se rechaza un push lanzado fuera de la barra.
+    ForcePush,
     /// #375: abre el editor de reglas de ignorado (F-27.3) desde cualquier vista.
     IgnoreRules,
 }
@@ -166,6 +168,10 @@ struct RepoArc {
     assistant_open: ArcRwSignal<bool>,
     /// F-12.9: propuestas pendientes de aplicar desde el chat.
     commit_draft: ArcRwSignal<Option<CommitDraft>>,
+    /// F-04.4: mensaje a medio escribir y *amend* (sobreviven a cambiar de vista o de pestaña).
+    commit_summary: ArcRwSignal<String>,
+    commit_body: ArcRwSignal<String>,
+    commit_amend: ArcRwSignal<bool>,
     pr_draft: ArcRwSignal<Option<PrDraft>>,
     /// F-53: orden enviada desde la paleta y consumida por `RepoScreen`.
     command: ArcRwSignal<Option<RepoCommand>>,
@@ -229,6 +235,9 @@ impl RepoArc {
             terminal_request: ArcRwSignal::new(None),
             assistant_open: ArcRwSignal::new(false),
             commit_draft: ArcRwSignal::new(None),
+            commit_summary: ArcRwSignal::new(String::new()),
+            commit_body: ArcRwSignal::new(String::new()),
+            commit_amend: ArcRwSignal::new(false),
             pr_draft: ArcRwSignal::new(None),
             command: ArcRwSignal::new(None),
             create_tag_tick: ArcRwSignal::new(0),
@@ -710,6 +719,20 @@ impl Store {
         self.arc(path).network_busy.try_set(false);
     }
 
+    /// F-08.1: ocupación de red como señal, para deshabilitar los botones de la barra.
+    pub fn network_busy_signal(&self, path: &str) -> RwSignal<bool> {
+        RwSignal::from(self.arc(path).network_busy)
+    }
+
+    /// ¿Está a la vista `path` (el repositorio o uno de sus worktrees) en la pestaña `tab`?
+    pub fn is_showing(&self, tab: &str, path: &str) -> bool {
+        self.active.get_untracked() == Active::Repo(tab.to_string())
+            && crate::active_worktree::active_repo(
+                tab,
+                self.arc(tab).worktree.get_untracked().as_deref(),
+            ) == path
+    }
+
     pub fn network_busy(&self, path: &str) -> bool {
         self.arc(path).network_busy.get_untracked()
     }
@@ -1182,6 +1205,33 @@ impl Store {
 
     pub fn set_assistant_open(&self, repo: &str, open: bool) {
         self.arc(repo).assistant_open.set(open);
+    }
+
+    /// F-04.4: resumen, descripción y *amend* del formulario de commit de una ruta.
+    pub fn commit_fields(
+        &self,
+        repo: &str,
+    ) -> (RwSignal<String>, RwSignal<String>, RwSignal<bool>) {
+        let r = self.arc(repo);
+        (
+            RwSignal::from(r.commit_summary),
+            RwSignal::from(r.commit_body),
+            RwSignal::from(r.commit_amend),
+        )
+    }
+
+    /// F-04.4: vacía el mensaje ya usado en un commit, exista o no el formulario.
+    pub fn clear_commit_fields(&self, repo: &str, summary: &str, body: &str) {
+        let r = self.arc(repo);
+        let current = (
+            r.commit_summary.get_untracked(),
+            r.commit_body.get_untracked(),
+        );
+        if crate::commit_form::clears_message((&current.0, &current.1), (summary, body)) {
+            r.commit_summary.set(String::new());
+            r.commit_body.set(String::new());
+            r.commit_amend.set(false);
+        }
     }
 
     pub fn commit_draft(&self, repo: &str) -> RwSignal<Option<CommitDraft>> {
