@@ -318,6 +318,14 @@ fn normalize_key(part: &str) -> String {
 }
 
 impl Chord {
+    /// En muchos teclados los símbolos se escriben con Shift (`/` es Shift+7 en español y alemán):
+    /// si el atajo es un símbolo sin Shift, llevarlo pulsado solo dice cómo se escribió la tecla.
+    fn shift_is_layout(&self) -> bool {
+        let mut chars = self.key.chars();
+        !self.shift
+            && matches!((chars.next(), chars.next()), (Some(c), None) if !c.is_alphanumeric() && c != ' ')
+    }
+
     pub fn matches(&self, event: &KeyEventInfo) -> bool {
         let modifier = if self.mod_key {
             event.ctrl || event.meta
@@ -326,7 +334,7 @@ impl Chord {
         };
         modifier
             && event.alt == self.alt
-            && event.shift == self.shift
+            && (event.shift == self.shift || (event.shift && self.shift_is_layout()))
             && event.key.eq_ignore_ascii_case(&self.key)
     }
 }
@@ -549,6 +557,31 @@ mod tests {
     fn f_53_rechaza_mod_mezclado_con_ctrl() {
         assert!(parse_chord("Mod+Ctrl+K").is_err());
         assert!(parse_chord("Mod+").is_err());
+    }
+
+    #[test]
+    fn f_53_la_ayuda_se_abre_en_teclados_donde_la_barra_lleva_shift() {
+        // Español y alemán: Ctrl+Shift+7 llega como `/` con Shift.
+        let shifted = KeyEventInfo {
+            shift: true,
+            ..event("/", true, false)
+        };
+        assert_eq!(resolve(&shifted, false), Some(ShortcutAction::Help));
+        assert_eq!(
+            resolve(&event("/", true, false), false),
+            Some(ShortcutAction::Help)
+        );
+    }
+
+    #[test]
+    fn f_53_shift_sigue_distinguiendo_letras_y_numeros() {
+        for key in ["k", "j", "1", "Enter"] {
+            let shifted = KeyEventInfo {
+                shift: true,
+                ..event(key, true, false)
+            };
+            assert_eq!(resolve(&shifted, false), None, "{key}");
+        }
     }
 
     #[test]

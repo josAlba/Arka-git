@@ -36,11 +36,12 @@ pub fn Dialog(
     // La × solo si no hay pie: con pie ya existe «Cerrar»/«Cancelar» y serían dos controles iguales.
     let corner_close = footer.is_none();
     let previous = a11y::active_element();
+    let modal = a11y::open_modal();
     let handle = window_event_listener(ev::keydown, move |e| {
         let container = dialog_ref
             .get_untracked()
             .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok());
-        a11y::dialog_keydown(&e, container, &|| on_close.run(()));
+        a11y::dialog_keydown(modal, &e, container, &|| on_close.run(()));
     });
     Effect::new(move |_| {
         if let Some(el) = dialog_ref
@@ -62,6 +63,7 @@ pub fn Dialog(
     });
     on_cleanup(move || {
         handle.remove();
+        a11y::close_modal(modal);
         a11y::restore_focus(previous.clone());
     });
     let style = width.map(|w| format!("width: min({w}px, 92vw)"));
@@ -257,11 +259,12 @@ where
     let dialog_ref = NodeRef::<leptos::html::Div>::new();
     let title_id = a11y::unique_id("wizard-title");
     let previous = a11y::active_element();
+    let modal = a11y::open_modal();
     let handle = window_event_listener(ev::keydown, move |e| {
         let container = dialog_ref
             .get_untracked()
             .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok());
-        a11y::dialog_keydown(&e, container, &|| on_close.run(()));
+        a11y::dialog_keydown(modal, &e, container, &|| on_close.run(()));
     });
     Effect::new(move |_| {
         if let Some(el) = dialog_ref
@@ -273,6 +276,7 @@ where
     });
     on_cleanup(move || {
         handle.remove();
+        a11y::close_modal(modal);
         a11y::restore_focus(previous.clone());
     });
     view! {

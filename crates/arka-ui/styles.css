@@ -4487,6 +4487,19 @@ aside.detail[aria-busy="true"] > .detail-head {
 .file-row:hover {
   background: var(--bg-hover);
 }
+/* NFR-5: el nombre es un botón (foco y teclado) con el aspecto del texto de la fila. */
+.file-open {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.file-list-more {
+  width: 100%;
+}
 .file-row.selected {
   background: rgba(122, 162, 247, 0.14);
 }
