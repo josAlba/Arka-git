@@ -4,7 +4,7 @@ labels: ['type: feature', 'status: needs-spec']
 body:
   - type: textarea
     id: problem
-    attributes: { label: Problema, description: ¿Qué necesitas hacer y hoy no puedes? }
+    attributes: { label: Problema, description: "¿Qué necesitas hacer y hoy no puedes?" }
     validations: { required: true }
   - type: textarea
     id: proposal

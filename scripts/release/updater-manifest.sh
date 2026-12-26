@@ -8,7 +8,8 @@
 # plugin) y `{os}-{arch}` (respaldo). Linux solo anuncia la AppImage: los .deb/.rpm los actualiza
 # el gestor de paquetes y la app lo detecta (no consulta este manifiesto).
 #
-# Sale con código 3 si no hay ninguna firma (release sin secretos del updater): no hay manifiesto.
+# Sale con código 3 si no hay ninguna firma (release sin secretos del updater): no hay manifiesto. Si
+# falta alguna, con 1: esa plataforma se quedaría sin actualizaciones.
 set -euo pipefail
 
 version="${1:?versión (p. ej. 0.13.0)}"
@@ -32,9 +33,13 @@ declare -A platforms=(
 
 entries='{}'
 found=0
+missing=()
 for file in "${!platforms[@]}"; do
   sig="$sigs/$file.sig"
-  [[ -f "$sig" ]] || continue
+  if [[ ! -s "$sig" ]]; then
+    missing+=("$file.sig")
+    continue
+  fi
   found=$((found + 1))
   signature="$(tr -d '\r\n' < "$sig")"
   for key in ${platforms[$file]}; do
@@ -46,6 +51,10 @@ done
 if [[ "$found" -eq 0 ]]; then
   echo "No hay firmas del updater en $sigs: no se genera latest.json." >&2
   exit 3
+fi
+if [[ ${#missing[@]} -gt 0 ]]; then
+  echo "::error title=Updater::Faltan firmas: ${missing[*]}" >&2
+  exit 1
 fi
 
 notes=""

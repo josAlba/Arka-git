@@ -20,8 +20,8 @@
 
 ## Reglas
 - Dominio y aplicación: sin mocks de librerías; se usan **fakes** que implementan los puertos.
-- Ningún test unitario lanza procesos ni toca red. Los de integración usan `mkdtemp` y se limpian.
-- Nombres: `describe('F-16.2 Crear worktree')` → `it('falla si la rama ya está en otro worktree')`.
+- Ningún test unitario lanza procesos ni toca red. Los de integración usan carpetas temporales y se limpian.
+- Nombres: `fn f_16_2_falla_si_la_rama_ya_esta_en_otro_worktree`.
 - Cobertura objetivo: dominio + aplicación ≥ 90 % (medible con `cargo llvm-cov`).
 - Tests deterministas: reloj inyectado (`Clock`), nunca la hora del sistema en el dominio.
 
@@ -41,4 +41,5 @@ cd e2e && npm ci && npx playwright test      # E2E + axe (WCAG 2.1 AA) en Chromi
   fixtures del contrato: nada de git, disco ni red.
 - Los tests de `a11y.spec.ts` exigen **cero violaciones `critical`/`serious`** para WCAG 2.1 AA en Proyectos,
   grafo, wizard y paleta. Sin reglas desactivadas: un hallazgo nuevo se corrige en la UI.
-- El workflow `.github/workflows/e2e.yml` instala Rust+wasm, Trunk, Node y Chromium y publica el informe si falla.
+- El workflow `.github/workflows/e2e.yml` instala Rust+wasm, Trunk, Node y Chromium, reparte los tests en tres jobs
+  (`--shard`) y publica el informe si alguno falla.
