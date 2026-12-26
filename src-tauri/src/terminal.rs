@@ -28,6 +28,9 @@ use tauri::State;
 const EXIT_POLL: Duration = Duration::from_millis(200);
 use tauri::ipc::Channel;
 
+use tauri::webview::PageLoadEvent;
+
+use crate::background::MAIN_WINDOW;
 use crate::ipc::AppState;
 
 /// Sesiones PTY vivas, compartidas por todos los comandos de terminal.
@@ -165,6 +168,12 @@ impl TerminalSessions {
 
         Ok(())
     }
+}
+
+/// ¿Esta carga deja sin dueño las terminales abiertas? Solo la ventana principal las tiene; en la
+/// primera carga aún no hay ninguna.
+pub fn page_load_orphans_terminals(window: &str, event: PageLoadEvent) -> bool {
+    window == MAIN_WINDOW && event == PageLoadEvent::Started
 }
 
 /// Auditoría A5 (#413): el shell local sale de Ajustes, leídos en el lado Rust por el bus. La
@@ -345,6 +354,19 @@ mod tests {
                 ..AppSettingsDto::default()
             })
         }
+    }
+
+    #[test]
+    fn f_18_recargar_la_ventana_principal_deja_huerfanas_sus_terminales() {
+        assert!(page_load_orphans_terminals("main", PageLoadEvent::Started));
+        assert!(!page_load_orphans_terminals(
+            "main",
+            PageLoadEvent::Finished
+        ));
+        assert!(
+            !page_load_orphans_terminals("assistant-0", PageLoadEvent::Started),
+            "abrir el asistente en su ventana no cierra terminales"
+        );
     }
 
     #[tokio::test]

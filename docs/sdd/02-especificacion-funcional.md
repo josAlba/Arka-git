@@ -900,6 +900,8 @@ servidores o comandos en cada rama en paralelo.
 - **F-18.5** Shell configurable (por defecto `$SHELL` / PowerShell). Cerrar el worktree avisa si hay terminales con
   procesos vivos.
 - **F-18.6** Eliminar un worktree (F-16.3) cierra antes sus terminales, previa confirmación.
+- **F-18.7** Cerrar una terminal (pestaña, app o recarga de la ventana) termina también sus trabajos en segundo plano
+  (`cmd &`); lo lanzado con `nohup`, `disown` o `setsid` sobrevive (ADR-0007).
 ```gherkin
 Escenario: Abrir terminal en un worktree
   Dado un worktree "feature/login" en "/repos/app.worktrees/feature-login"

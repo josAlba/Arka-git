@@ -79,6 +79,15 @@ fn main() {
             Ok(())
         })
         .on_window_event(background::on_window_event)
+        // F-18: al recargar la ventana (F5 en Windows) nadie podría cerrar ya las terminales de la
+        // página anterior; la interfaz reabre las suyas (F-42.5).
+        .on_page_load(|webview, payload| {
+            if terminal::page_load_orphans_terminals(webview.label(), payload.event())
+                && let Some(state) = webview.try_state::<Arc<ipc::AppState>>()
+            {
+                state.terminals.close_all();
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             background::app_background_info,
             background::app_quit,
