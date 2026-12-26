@@ -2634,18 +2634,23 @@ Releases, con progreso y sin reinstalar a mano (#56, ADR-0011).
 - Botón «Buscar actualizaciones» (`updates.check`, Query): consulta
   `https://github.com/josAlba/Arka-git/releases/latest/download/latest.json` y compara versiones SemVer (una
   pre-release es anterior a su estable; nunca se ofrece una versión igual o anterior).
+- Sin `latest.json` en la última release (404) → `upToDate`. Cualquier otro error HTTP o de red → `updates.network`,
+  nunca «al día».
 - Resultados: `available` (versión, notas y fecha), `upToDate`, `notConfigured` y `unsupported`.
 
 ### F-34.2 Wizard de instalación
 - Pasos: **Versión** (instalada → nueva y notas) → **Confirmar** (resumen, verificación de firma y aviso de reinicio)
   → **Descargar** (barra de progreso; `updates.install` emite `{downloaded, total, percent}` por streaming, una vez
   por punto porcentual) → **Reiniciar**. Nada se descarga sin confirmar ni se reinicia sin pulsar «Reiniciar».
+- En Windows el instalador cierra la app, así que se lanza al pulsar «Reiniciar»; en macOS y AppImage la versión nueva
+  queda instalada al terminar la descarga. Si en Windows se sale sin reiniciar, hay que volver a descargarla.
 - La firma minisign se verifica con la clave pública compilada (`requireSignedVersion`). Errores con código estable:
   `updates.signature`, `updates.network`, `updates.platform`, `updates.manifest`, `updates.stale`,
-  `updates.not-newer`, `updates.install`. Ante cualquier error la app sigue en la versión actual.
+  `updates.not-newer`, `updates.install`, `updates.busy`. Ante cualquier error la app sigue en la versión actual.
 
 ### F-34.3 Reiniciar
 - `updates.restart` (Command) pide a Tauri un reinicio ordenado (se cierran las terminales).
+- Con trabajo en curso (F-42.3) no reinicia: responde `updates.busy`, la UI lo explica y «Reiniciar» sigue disponible.
 
 ### F-34.4 Cuándo no hay actualizaciones automáticas
 - **Sin clave pública** (vacía o de ejemplo en `plugins.updater.pubkey`): `notConfigured` sin tocar la red; la UI

@@ -61,6 +61,17 @@ pub fn build_client(
         })
 }
 
+/// Código HTTP con el que responde `url`, sin credenciales ni leer el cuerpo.
+pub async fn status_of(url: &str) -> AppResult<u16> {
+    let timeout = Duration::from_secs(15);
+    build_client(|b| b.timeout(timeout), timeout)?
+        .get(url)
+        .send()
+        .await
+        .map(|response| response.status().as_u16())
+        .map_err(|e| DomainError::new("http.request", e.without_url().to_string()))
+}
+
 /// El cliente construido, o el error que impidió construirlo (se devuelve al usarlo).
 pub fn require(client: &AppResult<reqwest::Client>) -> AppResult<&reqwest::Client> {
     client.as_ref().map_err(Clone::clone)
@@ -112,6 +123,23 @@ mod tests {
             Duration::from_secs(5),
         )
         .unwrap()
+    }
+
+    #[tokio::test]
+    async fn status_of_distingue_un_404_de_otros_errores_y_de_la_falta_de_red() {
+        let (base, _) = server(|path| {
+            let status = if path == "/falta" {
+                "404 Not Found"
+            } else {
+                "503 Service Unavailable"
+            };
+            format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        })
+        .await;
+        assert_eq!(status_of(&format!("{base}/falta")).await.unwrap(), 404);
+        assert_eq!(status_of(&format!("{base}/caido")).await.unwrap(), 503);
+        // Puerto reservado y cerrado: no hay respuesta HTTP.
+        assert!(status_of("http://127.0.0.1:1/").await.is_err());
     }
 
     #[tokio::test]
