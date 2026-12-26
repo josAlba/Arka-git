@@ -1020,7 +1020,8 @@ impl TagWriter for GitTags {
         if let Some(m) = message.filter(|m| !m.trim().is_empty()) {
             args.extend(git_args!["-a", name.value(), "-m", m, target.value()]);
         } else {
-            args.extend(git_args![name.value(), target.value()]);
+            // Con `tag.gpgSign` git lo convertiría en un tag firmado y abriría un editor.
+            args.extend(git_args!["--no-sign", name.value(), target.value()]);
         }
         self.git.exec(repo, &args).await.map(drop)
     }
