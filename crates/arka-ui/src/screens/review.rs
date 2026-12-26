@@ -311,12 +311,12 @@ pub fn ReviewView(
     let error = RwSignal::new(None::<String>);
     let loading = RwSignal::new(false);
     let published = RwSignal::new(Vec::<ReviewCommentDto>::new());
-    let published_error = RwSignal::new(None::<String>);
-    let suggestions = RwSignal::new(Vec::<ReviewSuggestionDto>::new());
-    let ai_busy = RwSignal::new(false);
     // La respuesta de la IA solo vale para la revisión que la pidió: aceptar una sugerencia guarda
     // el borrador en la que está abierta.
     let ai_run = StoredValue::new(0u64);
+    let published_error = RwSignal::new(None::<String>);
+    let suggestions = RwSignal::new(Vec::<ReviewSuggestionDto>::new());
+    let ai_busy = RwSignal::new(false);
     let ai_note = RwSignal::new(None::<String>);
     let filter = RwSignal::new(ReviewFilter::All);
     let selected = RwSignal::new(None::<String>);
@@ -392,11 +392,11 @@ pub fn ReviewView(
         published.set(Vec::new());
         published_error.set(None);
         filter.set(ReviewFilter::All);
+        ai_run.update_value(|n| *n += 1);
+        ai_busy.set(false);
         base_input.set(tgt.base.clone());
         head_input.set(tgt.head.clone());
         suggestions.set(Vec::new());
-        ai_run.update_value(|n| *n += 1);
-        ai_busy.set(false);
         ai_note.set(None);
         composer.set(None);
         selected.set(None);
