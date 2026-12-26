@@ -400,17 +400,45 @@ impl PromptBuilder {
     }
 }
 
-/// Quita las vallas de código (```` ```lang ````).
-fn strip_fences(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    let mut rest = raw;
-    while let Some(i) = rest.find("```") {
-        out.push_str(&rest[..i]);
-        rest = rest[i + 3..].trim_start_matches(|c: char| c.is_ascii_alphabetic());
-        rest = rest.strip_prefix('\n').unwrap_or(rest);
+/// Longitud de la valla de código con la que empieza la línea y si lleva lenguaje.
+fn fence(line: &str) -> Option<(usize, bool)> {
+    let line = line.trim();
+    let ticks = line.chars().take_while(|c| *c == '`').count();
+    let info = &line[ticks..];
+    (ticks >= 3 && !info.contains('`')).then_some((ticks, !info.trim().is_empty()))
+}
+
+/// Quita la valla (```` ```lang ````) que envuelve **toda** la respuesta. Las que forman parte del
+/// contenido se conservan: el texto puede acabar escrito en un archivo.
+fn unwrap_fence(text: &str) -> &str {
+    let inner = text.trim_matches(['\n', '\r']).trim_end();
+    let (first, rest) = inner.split_once('\n').unwrap_or((inner, ""));
+    let Some((outer, _)) = fence(first) else {
+        return text;
+    };
+    let mut fences = rest
+        .lines()
+        .enumerate()
+        .filter_map(|(i, l)| fence(l).filter(|(n, _)| *n >= outer).map(|f| (i, f.1)))
+        .peekable();
+    if fences.peek().is_none() {
+        return rest;
     }
-    out.push_str(rest);
-    out
+    let last = rest.lines().count() - 1;
+    // Bloques abiertos dentro del envoltorio: la primera valla de cierre sin pareja es la suya.
+    let mut open = 0usize;
+    for (line, has_language) in fences {
+        if has_language {
+            open += 1;
+        } else if open > 0 {
+            open -= 1;
+        } else if line == last {
+            return rest.rsplit_once('\n').map_or("", |(body, _)| body);
+        } else {
+            return text;
+        }
+    }
+    text
 }
 
 fn strip_quotes(s: &str) -> &str {
@@ -447,13 +475,18 @@ fn strip_label(s: &str) -> &str {
 
 /// Convierte la salida del modelo en `(título, cuerpo)`.
 fn parse_title_body(raw: &str) -> (String, String) {
-    let text = strip_fences(raw);
+    let text = unwrap_fence(raw);
     let mut lines = text.trim().split('\n').skip_while(|l| l.trim().is_empty());
     let title = strip_quotes(strip_label(lines.next().unwrap_or_default().trim()))
         .trim()
         .to_string();
     let rest = lines.collect::<Vec<_>>().join("\n");
-    let body = strip_quotes(rest.trim()).trim().to_string();
+    // Las comillas de los extremos sobran, salvo que sean la valla de un bloque de código.
+    let body = match rest.trim() {
+        body if body.contains("```") => body,
+        body => strip_quotes(body).trim(),
+    };
+    let body = body.to_string();
     (title, body)
 }
 
@@ -469,18 +502,14 @@ pub fn parse_pull_request(raw: &str) -> (String, String) {
 
 /// Separa una propuesta de conflicto en `(código, explicación)` (F-07.3).
 pub fn parse_conflict_suggestion(raw: &str) -> (String, String) {
-    let text = strip_fences(raw);
-    match text.split_once("---EXPLANATION---") {
-        Some((proposal, explanation)) => (
-            proposal
-                .trim_end_matches(['\n', ' ', '\t', '\r'])
-                .to_string(),
-            explanation.trim().to_string(),
-        ),
-        None => (
-            text.trim_end_matches(['\n', ' ', '\t', '\r']).to_string(),
-            String::new(),
-        ),
+    const SEPARATOR: &str = "---EXPLANATION---";
+    let trim = |s: &str| s.trim_end_matches(['\n', ' ', '\t', '\r']).to_string();
+    let text = unwrap_fence(raw);
+    match text.split_once(SEPARATOR) {
+        Some((proposal, explanation)) => {
+            (trim(unwrap_fence(proposal)), explanation.trim().to_string())
+        }
+        None => (trim(text), String::new()),
     }
 }
 
@@ -949,6 +978,42 @@ mod tests {
         assert!(p.system.contains("```commit"));
         assert!(p.system.contains("```pr"));
         assert!(p.system.contains("guided wizard"));
+    }
+
+    /// La propuesta se escribe en el archivo: las vallas que son contenido no se tocan.
+    #[test]
+    fn f_07_3_conserva_las_vallas_que_forman_parte_del_archivo() {
+        let doc = "# Uso\n\n```bash\nnpm i\n```\n\nFin";
+        let own_fences = "```bash\nnpm i\n```\ntexto\n```rust\nfn a() {}\n```";
+        for (reply, expected) in [
+            (doc.to_string(), doc),
+            (format!("```markdown\n{doc}\n```"), doc),
+            (format!("````md\n{own_fences}\n````"), own_fences),
+            // El archivo empieza y acaba con bloques propios: no hay valla exterior.
+            (own_fences.to_string(), own_fences),
+            ("    let s = \"```\";".to_string(), "    let s = \"```\";"),
+            // Bloque sin cerrar: solo sobra la apertura.
+            ("```rust\nlet x = 1;".to_string(), "let x = 1;"),
+        ] {
+            let raw = format!("{reply}\n---EXPLANATION---\nMotivo.");
+            assert_eq!(
+                parse_conflict_suggestion(&raw),
+                (expected.to_string(), "Motivo.".to_string()),
+                "{raw}"
+            );
+        }
+        // Todo dentro de una sola valla, explicación incluida.
+        assert_eq!(
+            parse_conflict_suggestion("```\na\n---EXPLANATION---\nPorque sí.\n```"),
+            ("a".into(), "Porque sí.".into())
+        );
+    }
+
+    #[test]
+    fn f_12_4_la_descripcion_conserva_sus_bloques_de_codigo() {
+        let (title, body) = parse_pull_request("feat: x\n\nPrueba:\n```bash\ncargo test\n```");
+        assert_eq!(title, "feat: x");
+        assert_eq!(body, "Prueba:\n```bash\ncargo test\n```");
     }
 
     #[test]
