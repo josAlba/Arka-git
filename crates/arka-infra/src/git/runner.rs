@@ -196,6 +196,59 @@ pub fn credential_env(creds: &[HostCredential]) -> Vec<(String, String)> {
     env
 }
 
+/// Configuración que Arka fija en cada invocación: la del usuario (`~/.gitconfig`) no puede cambiar
+/// el formato de lo que se parsea ni de los parches que se vuelven a aplicar.
+const PINNED_CONFIG: [&str; 13] = [
+    "core.quotepath=false",
+    "color.ui=false",
+    "color.diff=false",
+    "color.status=false",
+    "color.branch=false",
+    "column.ui=never",
+    "column.branch=never",
+    "log.showSignature=false",
+    // Sin `a/` y `b/`, `git apply` quitaría una carpeta de la ruta y tocaría otro archivo.
+    "diff.noprefix=false",
+    "diff.mnemonicPrefix=false",
+    "diff.srcPrefix=a/",
+    "diff.dstPrefix=b/",
+    "diff.suppressBlankEmpty=false",
+];
+
+/// Opciones de los subcomandos que producen diffs: el diff externo no se anula con `-c`.
+const PINNED_DIFF_FLAGS: [&str; 2] = ["--no-ext-diff", "--no-textconv"];
+
+/// `format.noprefix` tampoco (git ignora el valor). No sirve para `git stash show`, que corrompe
+/// los prefijos recibidos por opción.
+const PINNED_PREFIX_FLAGS: [&str; 2] = ["--src-prefix=a/", "--dst-prefix=b/"];
+
+/// Argumentos completos de una invocación, con la configuración y las opciones de diff fijadas.
+fn pinned_args(args: &[String]) -> Vec<String> {
+    let mut full: Vec<String> = PINNED_CONFIG
+        .iter()
+        .flat_map(|c| git_args!["-c", *c])
+        .collect();
+    let sub = subcommand(args);
+    let verb_len = match (
+        sub.first().map(String::as_str),
+        sub.get(1).map(String::as_str),
+    ) {
+        (Some("diff" | "show" | "log" | "format-patch" | "diff-tree"), _) => 1,
+        (Some("stash"), Some("show")) => 2,
+        _ => 0,
+    };
+    let at = args.len() - sub.len() + verb_len;
+    full.extend_from_slice(&args[..at]);
+    if verb_len > 0 {
+        full.extend(PINNED_DIFF_FLAGS.map(String::from));
+    }
+    if verb_len == 1 {
+        full.extend(PINNED_PREFIX_FLAGS.map(String::from));
+    }
+    full.extend_from_slice(&args[at..]);
+    full
+}
+
 /// Ejecutor de git. Clonable y barato de compartir: la ruta del binario se puede cambiar en caliente (Ajustes).
 #[derive(Clone)]
 pub struct GitRunner {
@@ -352,8 +405,7 @@ impl GitRunner {
         opts: &GitOptions,
     ) -> (ProcessOutput, bool) {
         let started = Instant::now();
-        let mut full = git_args!["-c", "core.quotepath=false", "-c", "color.ui=false"];
-        full.extend(args.iter().cloned());
+        let full = pinned_args(args);
         let mut env = git_args_env();
         env.extend(self.env.iter().cloned());
         env.extend(self.network_credential_env(cwd, args).await);
@@ -825,6 +877,30 @@ mod tests {
             GitLimit::Total(t.long)
         );
         assert!(t.network <= Duration::from_secs(120));
+    }
+
+    #[test]
+    fn los_diffs_no_usan_programas_externos_y_el_resto_no_cambia() {
+        let tail = |v: &[&str]| {
+            pinned_args(&v.iter().map(|s| (*s).to_string()).collect::<Vec<_>>())
+                .split_off(PINNED_CONFIG.len() * 2)
+                .join(" ")
+        };
+        assert_eq!(
+            tail(&["diff", "--cached", "--", "a"]),
+            "diff --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ --cached -- a"
+        );
+        assert_eq!(
+            tail(&["stash", "show", "stash@{0}"]),
+            "stash show --no-ext-diff --no-textconv stash@{0}"
+        );
+        assert_eq!(tail(&["stash", "pop"]), "stash pop");
+        assert_eq!(
+            tail(&["--literal-pathspecs", "add", "--", "diff"]),
+            "--literal-pathspecs add -- diff"
+        );
+        assert_eq!(tail(&["--version"]), "--version");
+        assert_eq!(tail(&["-c"]), "-c");
     }
 
     #[test]
