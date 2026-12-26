@@ -856,7 +856,7 @@ impl SqliteMemoryStore {
     }
 
     fn sync_nodes(conn: &Connection, wt: &str, rev: &str, nodes: &[Node]) -> AppResult<usize> {
-        let mut current: HashMap<String, NodeRow> = {
+        let current: HashMap<String, NodeRow> = {
             let mut stmt = conn
                 .prepare("SELECT id,kind,label,path,start_line,end_line,module,confidence,token_estimate,attrs_json FROM nodes WHERE worktree_id=?1")
                 .map_err(|e| db_err("preparar nodos", e))?;
@@ -885,9 +885,9 @@ impl SqliteMemoryStore {
         let mut delete = conn
             .prepare("DELETE FROM nodes WHERE worktree_id=?1 AND id=?2")
             .map_err(|e| db_err("preparar borrado de nodos", e))?;
-        let mut delete_fts = conn
-            .prepare("DELETE FROM nodes_fts WHERE worktree_id=?1 AND id=?2")
-            .map_err(|e| db_err("preparar borrado fts", e))?;
+        // `id` no está indexado en FTS5: borrar por él recorre toda la tabla. Se leen una vez las
+        // filas del worktree y se borra por `rowid`.
+        let mut stale_fts: HashSet<&str> = HashSet::new();
         for id in current
             .keys()
             .filter(|id| !wanted.contains_key(id.as_str()))
@@ -895,9 +895,7 @@ impl SqliteMemoryStore {
             changed += delete
                 .execute(params![wt, id])
                 .map_err(|e| db_err("borrar nodo", e))?;
-            changed += delete_fts
-                .execute(params![wt, id])
-                .map_err(|e| db_err("borrar fts", e))?;
+            stale_fts.insert(id);
         }
         let mut upsert = conn
             .prepare("INSERT OR REPLACE INTO nodes(id,kind,label,path,start_line,end_line,rev,worktree_id,module,confidence,token_estimate,attrs_json) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)")
@@ -907,13 +905,13 @@ impl SqliteMemoryStore {
                 "INSERT INTO nodes_fts(id,worktree_id,label,path,module) VALUES(?1,?2,?3,?4,?5)",
             )
             .map_err(|e| db_err("preparar fts", e))?;
+        let mut new_fts = Vec::new();
         for (id, node) in wanted {
             let row = NodeRow::from(node);
-            let existed = match current.remove(id) {
-                Some(old) if old == row => continue,
-                Some(_) => true,
-                None => false,
-            };
+            let old = current.get(id);
+            if old == Some(&row) {
+                continue;
+            }
             changed += upsert
                 .execute(params![
                     id,
@@ -930,16 +928,50 @@ impl SqliteMemoryStore {
                     row.attrs
                 ])
                 .map_err(|e| db_err("insertar nodo", e))?;
-            if existed {
-                changed += delete_fts
-                    .execute(params![wt, id])
-                    .map_err(|e| db_err("borrar fts", e))?;
+            // El texto de búsqueda solo cambia con la etiqueta, la ruta o el módulo.
+            let searchable = |r: &NodeRow| (r.label.clone(), r.path.clone(), r.module.clone());
+            if old.map(searchable) != Some(searchable(&row)) {
+                if old.is_some() {
+                    stale_fts.insert(id);
+                }
+                new_fts.push((id, row));
             }
+        }
+        changed += Self::delete_fts(conn, wt, &stale_fts)?;
+        for (id, row) in new_fts {
             changed += fts
                 .execute(params![id, wt, row.label, row.path, row.module])
                 .map_err(|e| db_err("insertar fts", e))?;
         }
         Ok(changed)
+    }
+
+    /// Borra del índice de texto las filas de esos nodos.
+    fn delete_fts(conn: &Connection, wt: &str, ids: &HashSet<&str>) -> AppResult<usize> {
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        let mut rows = conn
+            .prepare("SELECT rowid, id FROM nodes_fts WHERE worktree_id=?1")
+            .map_err(|e| db_err("preparar filas fts", e))?;
+        let rows: Vec<(i64, String)> = rows
+            .query_map(params![wt], |r| Ok((r.get(0)?, r.get(1)?)))
+            .and_then(Iterator::collect)
+            .map_err(|e| db_err("leer filas fts", e))?;
+        let stale: Vec<i64> = rows
+            .into_iter()
+            .filter(|(_, id)| ids.contains(id.as_str()))
+            .map(|(rowid, _)| rowid)
+            .collect();
+        let mut delete = conn
+            .prepare("DELETE FROM nodes_fts WHERE rowid=?1")
+            .map_err(|e| db_err("preparar borrado fts", e))?;
+        for rowid in &stale {
+            delete
+                .execute(params![rowid])
+                .map_err(|e| db_err("borrar fts", e))?;
+        }
+        Ok(stale.len())
     }
 
     fn sync_edges(conn: &Connection, wt: &str, edges: &[Edge]) -> AppResult<usize> {
@@ -2307,6 +2339,48 @@ mod tests {
             .filter(|e| e.path().is_dir())
             .count();
         assert_eq!(folders, 0);
+    }
+
+    /// Desplazar un archivo cambia el id de sus nodos: borrarlos del índice de texto no puede
+    /// costar un recorrido completo por nodo (antes, minutos con el candado de escritura tomado).
+    #[tokio::test]
+    async fn f_21_3_reindexar_un_repo_grande_no_recorre_el_indice_por_nodo() {
+        const NODES: usize = 50_000;
+        let (_dir, store) = store();
+        let repo = repo();
+        let path = repo.path().to_string_lossy().to_string();
+        let big = |shift: usize| {
+            let mut snap = snapshot("r1");
+            let base = snap.nodes[0].clone();
+            snap.nodes = (0..NODES)
+                .map(|i| {
+                    let line = if i < NODES / 10 { i + shift } else { i };
+                    Node {
+                        id: format!("function:src/a.rs:{line}:f{i}"),
+                        label: format!("f{i}"),
+                        start_line: line as u32,
+                        ..base.clone()
+                    }
+                })
+                .collect();
+            snap
+        };
+        store.save_snapshot(&path, &big(0)).await.unwrap();
+        let started = std::time::Instant::now();
+        store.save_snapshot(&path, &big(1)).await.unwrap();
+        let elapsed = started.elapsed();
+        assert!(elapsed < Duration::from_secs(20), "{elapsed:?}");
+        for (query, total) in [("f0", 1), ("f49999", 1)] {
+            assert_eq!(
+                store.search(&path, query, 5, None).await.unwrap().total,
+                total
+            );
+        }
+        let conn = store.open_index(&path).unwrap().2;
+        let rows: i64 = conn
+            .query_row("SELECT COUNT(*) FROM nodes_fts", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, NODES as i64);
     }
 
     #[tokio::test]
