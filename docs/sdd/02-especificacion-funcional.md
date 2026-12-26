@@ -532,6 +532,8 @@ Escenario: Ver qué se pierde antes de un reset --hard
 - **F-07.1** Banner "Merge/rebase en curso: N archivos en conflicto" con acciones Continuar / Abortar / Saltar (rebase).
 - **F-07.2** Editor de 3 paneles (ours · resultado · theirs) por bloque de conflicto: "Aceptar nuestro", "Aceptar suyo",
   "Ambos (nuestro primero / suyo primero)", edición manual del resultado. Navegación siguiente/anterior conflicto.
+  Las resoluciones sin guardar se conservan aunque se refresque el estado (stage de otro archivo, fetch, foco); solo
+  se vacían al elegir otro archivo o si cambia el contenido del que se edita.
 - **F-07.3** **Resolver con IA** (si hay proveedor configurado): por bloque o archivo completo. La IA recibe base,
   ours, theirs y el mensaje de los commits implicados; devuelve propuesta + explicación. La propuesta se muestra como
   diff sobre el resultado y el usuario la **acepta, edita o descarta** — nunca se aplica sola.

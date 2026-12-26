@@ -38,6 +38,8 @@ pub fn ConflictWizard(
     let last_step = StoredValue::new(None::<OperationStepDto>);
     let selected = RwSignal::new(None::<String>);
     let conflict_file = RwSignal::new(None::<ConflictFileDto>);
+    // `Memo`: recargar el mismo archivo no recrea el editor (guarda dentro lo que no se ha guardado).
+    let conflict_loaded = Memo::new(move |_| conflict_file.with(Option::is_some));
     let conflict_error = RwSignal::new(None::<String>);
     let reload_file = RwSignal::new(0u32);
     let busy = RwSignal::new(false);
@@ -86,7 +88,10 @@ pub fn ConflictWizard(
             conflict_file.set(None);
             return;
         };
-        conflict_error.set(None);
+        // Sin notificar en balde: el aviso recrearía el editor.
+        if conflict_error.with_untracked(Option::is_some) {
+            conflict_error.set(None);
+        }
         let repo = path.get_value();
         spawn(async move {
             match call(VcConflictFile { repo, path: p }).await {
@@ -301,7 +306,7 @@ pub fn ConflictWizard(
                         if let Some(e) = conflict_error.get() {
                             return view! { <Callout kind="danger">{e}</Callout> }.into_any();
                         }
-                        if conflict_file.with(Option::is_none) {
+                        if !conflict_loaded.get() {
                             return view! { <div class="row muted"><span class="spinner"></span>{move || t("changes.loading_conflict")}</div> }.into_any();
                         }
                         view! {
