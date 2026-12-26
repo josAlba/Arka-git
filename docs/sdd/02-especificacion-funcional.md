@@ -2517,7 +2517,10 @@ F-30 (Comparar), F-13 (GitHub) y F-12 (Asistente IA). Issue #191. Esta primera e
 - Envía **una única revisión** con `gh api -X POST repos/{owner}/{repo}/pulls/<n>/reviews --input -`
   (`event: COMMENT`, `commit_id` = head revisado y `comments[]` con `path`, `line`, `side` `LEFT`/`RIGHT` y `body`),
   con argumentos en array y el JSON por stdin. Al publicarse se borran los borradores enviados.
-- Errores: `review.not-a-pr` (revisión de rama), `review.no-drafts`, y los de `gh` (sin sesión, red, 422).
+- GitHub ancla cada comentario al número de línea en `commit_id`. Si el head avanzó desde que se escribió un borrador y
+  su línea ya no es la misma (cambió, se desplazó o el commit no está en local), **no se publica nada** y se dice qué
+  borradores hay que revisar (`review.stale-drafts`); nunca se recolocan solos.
+- Errores: `review.not-a-pr` (revisión de rama), `review.no-drafts`, `review.stale-drafts` y los de `gh` (sin sesión, red, 422).
 
 ### F-33.5 Comentarios publicados en la PR
 - Los comentarios de revisión existentes se leen con `gh api repos/{owner}/{repo}/pulls/<n>/comments --paginate` y se

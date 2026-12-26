@@ -21,4 +21,4 @@ pub use improvements::{
 };
 pub use raw_diff::parse_raw_blobs;
 pub use target::ReviewTarget;
-pub use tracking::{commented_lines_changed, fix_status, same_commit};
+pub use tracking::{commented_lines_changed, fix_status, line_moved, same_commit};
