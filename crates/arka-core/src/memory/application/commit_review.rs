@@ -1,7 +1,7 @@
 //! F-21.33: casos de uso de la revisión de commits con IA (ADR-0012).
 
-use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use arka_contract::{
     CommitInsightDto, CommitReviewPlanDto, CommitReviewStatusDto, CommitTimelineDto,
@@ -15,13 +15,24 @@ use super::ports::{
     ReviewProgress,
 };
 use crate::memory::domain::commit_review::{
-    AUTO_WINDOW, DIFF_BUDGET_BYTES, InsightMeta, MAX_BACKFILL, ReviewMode, build_prompt,
-    empty_insight, estimate, insight_dto, parse_insight, prepare_diff, review_mode, select_auto,
-    select_backfill,
+    AUTO_WINDOW, DIFF_BUDGET_BYTES, InsightMeta, MAX_BACKFILL, ReviewMode, ReviewSettings,
+    build_prompt, empty_insight, estimate, insight_dto, parse_insight, prepare_diff, review_mode,
+    select_auto, select_backfill,
 };
 use crate::memory::domain::module_map::modules_for_paths;
 use crate::shared::ai::SecretsPolicy;
 use crate::shared::{AppResult, Clock, Ctx, DomainError, Handler};
+
+/// Veces que la revisión automática insiste en un commit cuya respuesta no se entiende (por sesión).
+const MAX_AUTO_ATTEMPTS: u32 = 2;
+
+/// ¿El modelo llegó a responder (y a cobrar) aunque su respuesta no sirva?
+fn answered(error: &DomainError) -> bool {
+    matches!(
+        error.code.as_str(),
+        "ai.truncated" | "ai.refused" | "ai.reasoning-only" | "ai.empty-response"
+    )
+}
 
 fn not_configured() -> DomainError {
     DomainError::new(
@@ -39,6 +50,10 @@ pub struct CommitReviewService {
     home: String,
     /// F-21.34: publicación opcional en Engram.
     publisher: Option<Arc<NotePublisher>>,
+    /// Serializa leer-modificar-guardar los ajustes: los tocan el usuario y la cola.
+    settings_lock: futures::lock::Mutex<()>,
+    /// Respuestas inservibles por (repositorio, commit) en automático.
+    failed: Mutex<HashMap<(String, String), u32>>,
 }
 
 impl CommitReviewService {
@@ -56,7 +71,24 @@ impl CommitReviewService {
             clock,
             home,
             publisher: None,
+            settings_lock: futures::lock::Mutex::new(()),
+            failed: Mutex::default(),
         }
+    }
+
+    async fn update_settings(
+        &self,
+        repo: &str,
+        change: impl FnOnce(&mut ReviewSettings) + Send,
+    ) -> AppResult<()> {
+        let _guard = self.settings_lock.lock().await;
+        let mut settings = self.store.review_settings(repo).await?;
+        change(&mut settings);
+        self.store.save_review_settings(repo, &settings).await
+    }
+
+    fn failed(&self) -> MutexGuard<'_, HashMap<(String, String), u32>> {
+        self.failed.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// F-21.34: encola cada nota guardada para publicarla fuera (si está activado).
@@ -131,12 +163,14 @@ impl CommitReviewService {
         if auto && self.model.describe().await.is_none() {
             return Err(not_configured());
         }
-        let mut settings = self.store.review_settings(repo).await?;
-        settings.set_auto(auto, self.clock.now().timestamp());
-        if let Some(limit) = daily_limit {
-            settings.set_daily_limit(limit);
-        }
-        self.store.save_review_settings(repo, &settings).await
+        let now = self.clock.now().timestamp();
+        self.update_settings(repo, |settings| {
+            settings.set_auto(auto, now);
+            if let Some(limit) = daily_limit {
+                settings.set_daily_limit(limit);
+            }
+        })
+        .await
     }
 
     pub async fn ensure_ready(&self) -> AppResult<()> {
@@ -185,7 +219,13 @@ impl CommitReviewService {
                 if !settings.auto {
                     return Ok(Vec::new());
                 }
-                let reviewed = self.store.reviewed_shas(repo).await?;
+                let mut reviewed = self.store.reviewed_shas(repo).await?;
+                reviewed.extend(
+                    self.failed()
+                        .iter()
+                        .filter(|((r, _), n)| r == repo && **n >= MAX_AUTO_ATTEMPTS)
+                        .map(|((_, sha), _)| sha.clone()),
+                );
                 let head = self.log.first_parent(repo, "HEAD", AUTO_WINDOW).await?;
                 Ok(select_auto(&head, &reviewed, &settings, &self.today()))
             }
@@ -198,7 +238,8 @@ impl CommitReviewService {
         }
     }
 
-    /// Revisa un commit y guarda su nota. En automático consume la cuota del día.
+    /// Revisa un commit y guarda su nota. En automático consume la cuota del día en cuanto el modelo
+    /// responde, se entienda o no: es lo que se paga.
     pub async fn review_one(
         &self,
         repo: &str,
@@ -215,7 +256,7 @@ impl CommitReviewService {
             self.saved(repo, &note).await;
             return Ok(note);
         }
-        let mut settings = self.store.review_settings(repo).await?;
+        let settings = self.store.review_settings(repo).await?;
         let day = self.today();
         if auto && settings.remaining(&day) == 0 {
             return Err(DomainError::new(
@@ -241,8 +282,25 @@ impl CommitReviewService {
         if ctx.is_cancelled() {
             return Err(DomainError::new("memory.cancelled", "Revisión cancelada"));
         }
-        let (text, model) = self.model.complete(prompt, ctx).await?;
-        let parsed = parse_insight(&text)?;
+        let reply = self.model.complete(prompt, ctx).await;
+        if auto && reply.as_ref().err().is_none_or(answered) {
+            self.update_settings(repo, |s| s.consume(&day, 1)).await?;
+        }
+        let parsed = match &reply {
+            Ok((text, _)) => parse_insight(text),
+            Err(e) => Err(e.clone()),
+        };
+        if auto {
+            let key = (repo.to_string(), commit.sha.clone());
+            match &parsed {
+                Ok(_) => drop(self.failed().remove(&key)),
+                Err(e) if reply.is_ok() || answered(e) => {
+                    *self.failed().entry(key).or_default() += 1;
+                }
+                Err(_) => {}
+            }
+        }
+        let (parsed, (_, model)) = (parsed?, reply?);
         let note = insight_dto(
             commit,
             parsed,
@@ -255,10 +313,6 @@ impl CommitReviewService {
         );
         self.store.save_insight(repo, &note).await?;
         self.saved(repo, &note).await;
-        if auto {
-            settings.consume(&day, 1);
-            self.store.save_review_settings(repo, &settings).await?;
-        }
         Ok(note)
     }
 
@@ -624,6 +678,62 @@ mod tests {
                 .unwrap_err();
             assert_eq!(err.code, "memory.commit-review.unparseable");
             assert!(f.store.reviewed_shas(REPO).await.unwrap().is_empty());
+        });
+    }
+
+    /// La respuesta se paga aunque no se entienda: sin contarla, cada indexado la repetiría sin fin.
+    #[test]
+    fn f_21_33_una_respuesta_invalida_gasta_cuota_y_deja_de_reintentarse() {
+        futures::executor::block_on(async {
+            let f = fixture(true, "lo siento");
+            f.service.set_auto(REPO, true, Some(10)).await.unwrap();
+            let mut settings = f.store.review_settings(REPO).await.unwrap();
+            settings.enabled_at = Some(1_765_350_000);
+            f.store.save_review_settings(REPO, &settings).await.unwrap();
+            for attempt in 1..=MAX_AUTO_ATTEMPTS {
+                let pending = f.service.pending(REPO, &ReviewJob::Auto).await.unwrap();
+                assert_eq!(pending.len(), 1);
+                let err = f.service.review_one(REPO, &pending[0], true, &ctx()).await;
+                assert_eq!(err.unwrap_err().code, "memory.commit-review.unparseable");
+                let status = f.service.status(REPO, None).await.unwrap();
+                assert_eq!(status.used_today, attempt);
+            }
+            assert!(
+                f.service
+                    .pending(REPO, &ReviewJob::Auto)
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
+            // Pedirlo a mano sigue siendo posible.
+            let by_hand = ReviewJob::Shas(vec!["c3".into()]);
+            assert_eq!(f.service.pending(REPO, &by_hand).await.unwrap().len(), 1);
+        });
+    }
+
+    /// Los ajustes que el usuario cambia mientras la IA responde no se pierden al anotar la cuota.
+    #[test]
+    fn f_21_33_anotar_la_cuota_no_pisa_los_ajustes_cambiados_mientras_tanto() {
+        futures::executor::block_on(async {
+            let f = fixture(true, OK_JSON);
+            f.service.set_auto(REPO, true, Some(5)).await.unwrap();
+            let mut changed = f.store.review_settings(REPO).await.unwrap();
+            changed.set_daily_limit(9);
+            changed.set_auto(false, 0);
+            let (store, during) = (f.store.clone(), changed.clone());
+            *f.model.on_complete.lock().unwrap() = Some(Box::new(move || {
+                // Otro hilo, como la petición de la UI.
+                let (store, during) = (store.clone(), during.clone());
+                std::thread::spawn(move || {
+                    futures::executor::block_on(store.save_review_settings(REPO, &during)).unwrap();
+                })
+                .join()
+                .unwrap();
+            }));
+            let c = f.log.commits[0].clone();
+            f.service.review_one(REPO, &c, true, &ctx()).await.unwrap();
+            let after = f.store.review_settings(REPO).await.unwrap();
+            assert_eq!((after.daily_limit, after.auto, after.used), (9, false, 1));
         });
     }
 

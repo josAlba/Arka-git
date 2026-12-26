@@ -1332,6 +1332,8 @@ aunque el mensaje del commit no lo diga. Decisión técnica en
   - Un commit enorme se revisa en modo resumen: mensaje, estadística y lista de archivos, sin diff.
   - Un commit sin cambios no llama a la IA.
   - La revisión automática tiene un tope diario (30 commits por defecto) y al llegar a él se para y lo dice.
+    Cuenta cada respuesta del modelo, también las que no se pueden interpretar; tras dos respuestas inservibles, ese
+    commit deja de intentarse solo hasta reiniciar la app (a mano se puede siempre).
   - La revisión manual solo gasta lo que se confirmó.
 - **Privacidad**: los archivos de la deny-list (F-21.30) se quitan del diff, y el resto se redacta con la misma
   política antes de salir del equipo. Nunca se guardan ni se registran en logs el diff ni la respuesta en bruto.
