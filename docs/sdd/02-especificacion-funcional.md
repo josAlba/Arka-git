@@ -537,6 +537,8 @@ Escenario: Ver qué se pierde antes de un reset --hard
 - **F-07.1** Banner "Merge/rebase en curso: N archivos en conflicto" con acciones Continuar / Abortar / Saltar (rebase).
 - **F-07.2** Editor de 3 paneles (ours · resultado · theirs) por bloque de conflicto: "Aceptar nuestro", "Aceptar suyo",
   "Ambos (nuestro primero / suyo primero)", edición manual del resultado. Navegación siguiente/anterior conflicto.
+  Las resoluciones sin guardar se conservan aunque se refresque el estado (stage de otro archivo, fetch, foco); solo
+  se vacían al elegir otro archivo o si cambia el contenido del que se edita.
 - **F-07.3** **Resolver con IA** (si hay proveedor configurado): por bloque o archivo completo. La IA recibe base,
   ours, theirs y el mensaje de los commits implicados; devuelve propuesta + explicación. La propuesta se muestra como
   diff sobre el resultado y el usuario la **acepta, edita o descarta** — nunca se aplica sola.
@@ -594,6 +596,8 @@ Escenario: Rebase con varios commits en conflicto (F-07.6)
 
 ## F-08 · Remotos y sincronización — P0
 - Fetch (todos / uno, prune), pull (merge o rebase), push (con upstream, tags), **force push con lease** solo vía wizard.
+  Si el lease falla porque el remoto cambió, el wizard vuelve a la revisión con la lista de commits actualizada y
+  borra la confirmación escrita: nunca se reintenta sobre commits que nadie ha visto.
 - Gestionar remotos: añadir, renombrar, cambiar URL, borrar.
 - Añadir un remoto desde GitHub (#159): si `gh` está instalado y autenticado, el paso **Datos** ofrece
   **Manual** o **Elegir de GitHub**. El picker reutiliza **Mis repos** (búsqueda, propietario usuario/organización,
@@ -803,6 +807,8 @@ como si fueran pestañas, sin recordar comandos.
   más «+ Nuevo worktree» y «Limpiar huérfanos». Clic = cambiar el contexto de toda la vista a ese worktree.
   El nombre accesible del botón empieza por la rama visible. `Escape`, elegir un worktree o abrir un diálogo desde
   el panel lo cierran y devuelven el foco al botón; al cerrar ese diálogo, el foco vuelve también al botón.
+  Al cambiar de worktree no se muestra el estado del anterior mientras llega el del nuevo (ni si falla): las acciones
+  de Cambios solo operan sobre archivos del worktree activo.
 - **F-16.2** Crear worktree (wizard 3 pasos): **rama** (existente o nueva desde X) → **carpeta** (sugerida:
   `../<repo>.worktrees/<rama>`) → **resumen** → `git worktree add [-b <nueva>] <ruta> <ref>`. Se abre en una sub-pestaña.
   (#370) También desde el diálogo **Crear rama** (F-05) con «Crear en un worktree nuevo»: `git worktree add -b` en una

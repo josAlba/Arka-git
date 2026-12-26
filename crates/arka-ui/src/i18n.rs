@@ -8516,6 +8516,16 @@ pub const DICT: &[Entry] = &[
     ),
     entry!("wizard.force_push_lease", "Solo con lease.", "Lease only."),
     entry!(
+        "wizard.force_push_moved",
+        "El remoto cambió desde tu revisión.",
+        "The remote changed since your review."
+    ),
+    entry!(
+        "wizard.force_push_moved_hint",
+        " No se ha sobrescrito nada. Revisa los commits que se perderían ahora y vuelve a confirmar.",
+        " Nothing was overwritten. Review the commits that would be lost now and confirm again."
+    ),
+    entry!(
         "wizard.force_push_lease_hint",
         " Arka usará --force-with-lease con el hash remoto actual. Si alguien sube algo entre la previsualización y la confirmación, git abortará sin sobrescribir nada.",
         " Arka uses --force-with-lease with the current remote hash. If someone pushes between preview and confirmation, git aborts without overwriting anything."

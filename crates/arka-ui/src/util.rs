@@ -7,6 +7,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::format;
+use crate::load_gate::LoadGate;
 
 /// Resultado reactivo de una query (equivalente al hook `useAsync`).
 pub struct Async<T: Send + Sync + 'static> {
@@ -38,22 +39,41 @@ where
     F: Fn() -> Fut + 'static,
     Fut: Future<Output = Result<T, ErrorDto>> + 'static,
 {
+    use_async_keyed(|| (), move |()| fetch())
+}
+
+/// Como [`use_async`], pero el dato pertenece a la clave que devuelve `key` (repositorio, archivo…).
+/// Si la clave cambia, el dato anterior se vacía en vez de seguir a la vista mientras llega (o si no
+/// llega) el nuevo: una acción sobre él iría al sitio equivocado. Con la misma clave se conserva.
+pub fn use_async_keyed<K, T, F, Fut>(key: impl Fn() -> K + 'static, fetch: F) -> Async<T>
+where
+    K: Clone + PartialEq + Send + Sync + 'static,
+    T: Send + Sync + 'static,
+    F: Fn(K) -> Fut + 'static,
+    Fut: Future<Output = Result<T, ErrorDto>> + 'static,
+{
     let a = Async {
         data: RwSignal::new(None),
         error: RwSignal::new(None),
         loading: RwSignal::new(true),
         trigger: RwSignal::new(0),
     };
-    let seq = StoredValue::new(0u64);
+    let gate = StoredValue::new(LoadGate::<K>::default());
     Effect::new(move |_| {
         a.trigger.track();
-        let fut = fetch();
-        let id = seq.with_value(|n| n + 1);
-        seq.set_value(id);
+        let current = key();
+        let Some(ticket) = gate.try_update_value(|g| g.begin(current.clone())) else {
+            return;
+        };
+        if ticket.clear {
+            a.data.set(None);
+            a.error.set(None);
+        }
+        let fut = fetch(current);
         a.loading.set(true);
         spawn_local(async move {
             let result = fut.await;
-            if seq.try_with_value(|n| *n) != Some(id) {
+            if gate.try_with_value(|g| g.accepts(ticket.id)) != Some(true) {
                 return;
             }
             match result {

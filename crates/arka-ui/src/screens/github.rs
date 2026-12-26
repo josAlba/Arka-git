@@ -28,7 +28,9 @@ use crate::markdown::{Align, Block, Inline, parse_blocks, parse_inline};
 use crate::review::pr_target;
 use crate::store::Store;
 use crate::syntax::Language;
-use crate::util::{copy_to_clipboard, format_date, relative_time, spawn, use_async};
+use crate::util::{
+    copy_to_clipboard, format_date, relative_time, spawn, use_async, use_async_keyed,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum GhTab {
@@ -1520,9 +1522,9 @@ pub fn GitHubView(
             repo: path.get_value(),
         })
     });
-    let detail = use_async(move || {
-        let number = selected.get();
-        async move {
+    let detail = use_async_keyed(
+        move || selected.get(),
+        move |number| async move {
             match number {
                 Some(number) => call(GhPullRequest {
                     repo: path.get_value(),
@@ -1542,11 +1544,11 @@ pub fn GitHubView(
                 }),
                 None => Ok(None),
             }
-        }
-    });
-    let issue_detail = use_async(move || {
-        let number = selected_issue.get();
-        async move {
+        },
+    );
+    let issue_detail = use_async_keyed(
+        move || selected_issue.get(),
+        move |number| async move {
             match number {
                 Some(number) => call(GhIssue {
                     repo: path.get_value(),
@@ -1556,8 +1558,8 @@ pub fn GitHubView(
                 .map(Some),
                 None => Ok(None),
             }
-        }
-    });
+        },
+    );
 
     let refresh = move || {
         tick.update(|t| *t += 1);
