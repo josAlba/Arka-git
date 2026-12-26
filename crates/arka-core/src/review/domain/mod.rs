@@ -8,8 +8,7 @@ pub mod target;
 pub mod tracking;
 
 pub use ai::{
-    MAX_AI_DIFF_CHARS, annotate_diff, parse_findings, review_system_prompt, review_user_prompt,
-    truncate_diff,
+    MAX_AI_DIFF_CHARS, annotate_diff, is_broken_json, parse_findings, review_system_prompt,
 };
 pub use book::{DraftComment, DraftInput, MAX_COMMENT_LEN, ReviewBook, ReviewRecord};
 pub use improvements::{

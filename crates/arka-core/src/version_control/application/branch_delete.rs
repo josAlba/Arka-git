@@ -34,6 +34,8 @@ async fn load_states(
 ) -> AppResult<(Vec<BranchDeleteState>, Vec<Option<DomainError>>)> {
     let list = branches.list(repo).await?;
     let worktree_list = worktrees.list(repo).await.unwrap_or_default();
+    // Si no se puede saber, ninguna consta como mergeada: borrar pedirá confirmación.
+    let merged_branches = worktrees.merged_branches(repo).await.unwrap_or_default();
     let mut states = Vec::with_capacity(names.len());
     let mut invalid = Vec::with_capacity(names.len());
     for raw in names {
@@ -47,13 +49,7 @@ async fn load_states(
             .filter(|w| w.branch.as_deref() == Some(raw.as_str()))
             .map(|w| w.path.clone())
             .collect::<Vec<_>>();
-        let merged = match (valid.as_ref(), found) {
-            (Ok(name), Some(_)) => worktrees
-                .is_branch_merged(repo, name.value())
-                .await
-                .unwrap_or(false),
-            _ => false,
-        };
+        let merged = found.is_some_and(|b| merged_branches.contains(&b.short_name));
         invalid.push(valid.err());
         states.push(BranchDeleteState {
             name: raw.clone(),
@@ -401,5 +397,21 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(e.code, "branch.none");
+    }
+
+    #[test]
+    fn f_05_la_vista_previa_del_lote_consulta_las_ramas_mergeadas_una_sola_vez() {
+        let worktrees = fake_worktrees();
+        let preview = run(
+            &BranchDeletePreviewHandler::new(fake_branches(), worktrees.clone()),
+            VcBranchDeletePreview {
+                repo: "/r".into(),
+                names: vec!["feature/a".into(), "feature/b".into(), "feature/wt".into()],
+            },
+        )
+        .unwrap();
+        let merged: Vec<bool> = preview.entries.iter().map(|e| e.merged).collect();
+        assert_eq!(merged, [true, false, false]);
+        assert_eq!(*worktrees.merged_queries.lock().unwrap(), 1);
     }
 }

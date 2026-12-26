@@ -1,8 +1,10 @@
 name: Installer smoke test
 
-# Descarga los instaladores de una release publicada, los instala como lo haría un usuario,
-# arranca la app en modo smoke (comprobaciones del DOM) y guarda capturas de cada pantalla.
+# Instala los instaladores como lo haría un usuario, arranca la app en modo smoke (comprobaciones
+# del DOM) y guarda capturas de cada pantalla. release.yml lo llama con los artefactos recién
+# compilados, antes de subir nada; al publicar (o a mano) usa los de la release.
 on:
+  workflow_call:
   workflow_dispatch:
     inputs:
       tag:
@@ -24,15 +26,17 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest, ubuntu-latest]
     env:
+      # Vacío cuando lo llama release.yml: los instaladores son artefactos de esa ejecución.
       TAG: ${{ inputs.tag || github.event.release.tag_name }}
       GH_TOKEN: ${{ github.token }}
     defaults:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: scripts
+          persist-credentials: false
       - name: Repo de demostración y datos de usuario
         run: |
           set -e
@@ -55,8 +59,28 @@ jobs:
           printf '[{"path":"%s","name":"demo","lastOpenedAt":"2026-01-01T00:00:00.000Z","favorite":true}]' "$DEMO" > "$W/data/recents.json"
           echo "W=$W" >> "$GITHUB_ENV"
 
+      - name: Instaladores de esta ejecución
+        if: env.TAG == ''
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/release
+      - name: Elegir el instalador de este sistema
+        if: env.TAG == ''
+        run: |
+          set -euo pipefail
+          case "$RUNNER_OS" in
+            Windows) pattern='*-win-setup-x64.exe' ;;
+            macOS) pattern='*-mac-arm64.dmg' ;;
+            Linux) pattern='*-linux-amd64.deb' ;;
+          esac
+          mkdir -p "$W/dl"
+          cd "$RUNNER_TEMP/release"
+          cp $pattern "$W/dl/"
+
       - name: Descargar (Windows)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && env.TAG != ''
         timeout-minutes: 5
         run: |
           # Desde v0.2.0 (Rust): *-win-setup-x64.exe; en 0.1.x el instalador combinado era *-win.exe
@@ -90,7 +114,9 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           set -e
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*-mac-arm64.dmg' --dir "$W/dl"
+          if [ -n "$TAG" ]; then
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*-mac-arm64.dmg' --dir "$W/dl"
+          fi
           hdiutil attach "$W"/dl/*.dmg -nobrowse -mountpoint "$W/mnt"
           cp -R "$W/mnt/Arka Git.app" /Applications/
           hdiutil detach "$W/mnt"
@@ -105,7 +131,9 @@ jobs:
         run: |
           set -e
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb imagemagick
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*-linux-amd64.deb' --dir "$W/dl"
+          if [ -n "$TAG" ]; then
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*-linux-amd64.deb' --dir "$W/dl"
+          fi
           sudo apt-get install -y -qq "$W"/dl/*.deb
           APP=$(dpkg -L arka-git | grep -E '^/usr/bin/arka-git$|^/opt/.*/arka-git$' | head -1)
           echo "Instalado en: $APP"
@@ -124,7 +152,7 @@ jobs:
             scripts/smoke.sh "$APP" "$W/shots" "$W/data"
           fi
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: capturas-${{ matrix.os }}

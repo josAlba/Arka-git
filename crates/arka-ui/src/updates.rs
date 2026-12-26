@@ -22,9 +22,9 @@ pub enum UpdatePhase {
         release: Release,
         progress: Option<UpdateProgressDto>,
     },
-    /// Paso 4: instalada; falta reiniciar.
+    /// Paso 4: lista; falta reiniciar.
     Ready(Release),
-    Restarting,
+    Restarting(Release),
     Failed {
         message: String,
         /// Release que se intentaba instalar (para «Reintentar»), si la hay.
@@ -57,6 +57,8 @@ pub enum UpdateEvent {
     Installed,
     InstallFailed(String),
     Restart,
+    /// No se pudo reiniciar (p. ej. hay operaciones en curso).
+    RestartFailed,
 }
 
 impl UpdatePhase {
@@ -64,7 +66,7 @@ impl UpdatePhase {
     pub fn is_busy(&self) -> bool {
         matches!(
             self,
-            Self::Checking | Self::Downloading { .. } | Self::Restarting
+            Self::Checking | Self::Downloading { .. } | Self::Restarting(_)
         )
     }
 
@@ -74,7 +76,7 @@ impl UpdatePhase {
             Self::Available(_) => Some(0),
             Self::Confirming(_) => Some(1),
             Self::Downloading { .. } => Some(2),
-            Self::Ready(_) | Self::Restarting => Some(3),
+            Self::Ready(_) | Self::Restarting(_) => Some(3),
             Self::Failed {
                 release: Some(_), ..
             } => Some(2),
@@ -84,7 +86,9 @@ impl UpdatePhase {
 
     pub fn release(&self) -> Option<&Release> {
         match self {
-            Self::Available(r) | Self::Confirming(r) | Self::Ready(r) => Some(r),
+            Self::Available(r) | Self::Confirming(r) | Self::Ready(r) | Self::Restarting(r) => {
+                Some(r)
+            }
             Self::Downloading { release, .. } => Some(release),
             Self::Failed { release, .. } => release.as_ref(),
             _ => None,
@@ -124,12 +128,9 @@ impl UpdatePhase {
                 message,
                 release: Some(release),
             },
-            (Self::Ready(_), E::Restart) => Self::Restarting,
-            // Si el reinicio falla, la versión ya está instalada: se aplicará al volver a abrir.
-            (Self::Restarting, E::InstallFailed(message)) => Self::Failed {
-                message,
-                release: None,
-            },
+            (Self::Ready(r), E::Restart) => Self::Restarting(r),
+            // Si el reinicio falla, la actualización sigue preparada: se puede volver a intentar.
+            (Self::Restarting(r), E::RestartFailed) => Self::Ready(r),
             // Cerrar el wizard antes de instalar vuelve a reposo (se puede volver a buscar). Una
             // actualización ya instalada no se olvida: sigue ofreciendo «Reiniciar».
             (Self::Available(_) | Self::Confirming(_) | Self::Failed { .. }, E::Dismiss) => {
@@ -331,14 +332,13 @@ mod tests {
         assert_eq!(ready, UpdatePhase::Ready(release()));
         assert_eq!(ready.wizard_step(), Some(3));
         let restarting = ready.next(UpdateEvent::Restart);
-        assert_eq!(restarting, UpdatePhase::Restarting);
+        assert_eq!(restarting, UpdatePhase::Restarting(release()));
+        assert!(restarting.is_busy());
+        assert_eq!(restarting.wizard_step(), Some(3));
         assert_eq!(
-            restarting.next(UpdateEvent::InstallFailed("sin permisos".into())),
-            UpdatePhase::Failed {
-                message: "sin permisos".into(),
-                release: None
-            },
-            "un reinicio fallido no deja el botón bloqueado"
+            restarting.next(UpdateEvent::RestartFailed),
+            UpdatePhase::Ready(release()),
+            "con operaciones en curso no se reinicia, pero se puede volver a intentar"
         );
     }
 

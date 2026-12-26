@@ -281,12 +281,24 @@ pub fn parse_range_log(stdout: &str) -> Vec<SubmoduleCommitDto> {
         .collect()
 }
 
-/// Argumentos de git para un paso de la retirada (F-26.5).
+/// Argumentos de git para un paso de la retirada (F-26.5). La ruta es literal: `lib[1]` no puede
+/// llevarse por delante a `lib1`.
 pub fn removal_args(step: SubmoduleRemovalStep, path: &str, name: &str) -> Vec<String> {
     match step {
-        SubmoduleRemovalStep::Deinit => git_args!["submodule", "deinit", "-f", "--", path],
-        SubmoduleRemovalStep::Remove => git_args!["rm", "-f", "-q", "--", path],
-        SubmoduleRemovalStep::RemoveCached => git_args!["rm", "--cached", "-q", "--", path],
+        SubmoduleRemovalStep::Deinit => git_args![
+            "--literal-pathspecs",
+            "submodule",
+            "deinit",
+            "-f",
+            "--",
+            path
+        ],
+        SubmoduleRemovalStep::Remove => {
+            git_args!["--literal-pathspecs", "rm", "-f", "-q", "--", path]
+        }
+        SubmoduleRemovalStep::RemoveCached => {
+            git_args!["--literal-pathspecs", "rm", "--cached", "-q", "--", path]
+        }
         SubmoduleRemovalStep::DropGitmodulesEntry => git_args![
             "config",
             "-f",
@@ -878,7 +890,14 @@ mod tests {
         assert_eq!(cfg[0].branch.as_deref(), Some("dev"));
         assert_eq!(
             removal_args(SubmoduleRemovalStep::RemoveCached, "vendor/lib", "lib"),
-            git_args!["rm", "--cached", "-q", "--", "vendor/lib"]
+            git_args![
+                "--literal-pathspecs",
+                "rm",
+                "--cached",
+                "-q",
+                "--",
+                "vendor/lib"
+            ]
         );
         assert_eq!(
             removal_args(
