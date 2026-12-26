@@ -2533,6 +2533,7 @@ F-30 (Comparar), F-13 (GitHub) y F-12 (Asistente IA). Issue #191. Esta primera e
   hallazgos válidos se dice «La IA no encontró nada que comentar».
 - Las sugerencias aparecen como **comentarios sugeridos**: **Aceptar** (pasa a borrador), **Editar** (abre el
   borrador con el texto) o **Descartar**. Nada de la IA se publica sin pasar por el wizard de F-33.4.
+- La respuesta pertenece a la revisión que la pidió: si mientras tanto se abre otra, se descarta.
 
 ### F-33.7 Seguimiento de correcciones
 - Cada comentario (borrador o publicado) guarda el commit head sobre el que se hizo (en GitHub, `original_commit_id`

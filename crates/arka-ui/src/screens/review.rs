@@ -314,6 +314,9 @@ pub fn ReviewView(
     let published_error = RwSignal::new(None::<String>);
     let suggestions = RwSignal::new(Vec::<ReviewSuggestionDto>::new());
     let ai_busy = RwSignal::new(false);
+    // La respuesta de la IA solo vale para la revisión que la pidió: aceptar una sugerencia guarda
+    // el borrador en la que está abierta.
+    let ai_run = StoredValue::new(0u64);
     let ai_note = RwSignal::new(None::<String>);
     let filter = RwSignal::new(ReviewFilter::All);
     let selected = RwSignal::new(None::<String>);
@@ -392,6 +395,8 @@ pub fn ReviewView(
         base_input.set(tgt.base.clone());
         head_input.set(tgt.head.clone());
         suggestions.set(Vec::new());
+        ai_run.update_value(|n| *n += 1);
+        ai_busy.set(false);
         ai_note.set(None);
         composer.set(None);
         selected.set(None);
@@ -579,6 +584,12 @@ pub fn ReviewView(
         let Some(tgt) = target.get_untracked() else {
             return;
         };
+        let Some(run) = ai_run.try_update_value(|n| {
+            *n += 1;
+            *n
+        }) else {
+            return;
+        };
         ai_busy.set(true);
         ai_note.set(None);
         spawn(async move {
@@ -588,6 +599,9 @@ pub fn ReviewView(
                 path: file,
             })
             .await;
+            if ai_run.try_get_value() != Some(run) {
+                return;
+            }
             ai_busy.try_set(false);
             match r {
                 Ok(list) if list.is_empty() => {
