@@ -245,21 +245,13 @@ pub fn on_window_event<R: Runtime>(window: &tauri::Window<R>, event: &WindowEven
     }
     let app = window.app_handle();
     let ctx = context(app, CloseTrigger::CloseButton);
+    // Nunca se deja que se cierre sola: Tauri solo termina al cerrarse la última ventana, y con una
+    // del asistente abierta Arka seguiría viva sin ventana principal ni forma de recuperarla.
+    api.prevent_close();
     match decide_close(ctx) {
-        CloseDecision::Hide => {
-            api.prevent_close();
-            hide_main(app);
-        }
-        CloseDecision::ConfirmQuit => {
-            api.prevent_close();
-            confirm_quit(app, ctx.operations_running);
-        }
-        // Como hoy: la ventana se cierra y, con ella, la app.
-        CloseDecision::Quit => {
-            if let Some(bg) = background(app) {
-                bg.allow_exit();
-            }
-        }
+        CloseDecision::Hide => hide_main(app),
+        CloseDecision::ConfirmQuit => confirm_quit(app, ctx.operations_running),
+        CloseDecision::Quit => quit_now(app),
     }
 }
 
