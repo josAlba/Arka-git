@@ -53,6 +53,12 @@ pub struct RunOptions {
 
 /// Ejecuta `program args…` y espera a que termine. Nunca usa shell.
 pub async fn run(program: &str, args: &[String], opts: RunOptions) -> ProcessOutput {
+    run_utf8(program, args, opts).await.0
+}
+
+/// Como [`run`], e indica además si stdout era UTF-8 válido (`false`: `stdout` lleva `U+FFFD` en
+/// lugar de los bytes originales y no se puede volver a escribir sin corromperlos).
+pub async fn run_utf8(program: &str, args: &[String], opts: RunOptions) -> (ProcessOutput, bool) {
     let mut cmd = Command::new(program);
     cmd.args(args)
         .stdin(Stdio::piped())
@@ -79,7 +85,7 @@ pub async fn run(program: &str, args: &[String], opts: RunOptions) -> ProcessOut
         .as_ref()
         .is_some_and(|c| c.load(Ordering::SeqCst))
     {
-        return interrupted_output(Interrupted::Cancelled);
+        return (interrupted_output(Interrupted::Cancelled), true);
     }
 
     let mut child = match cmd.spawn() {
@@ -91,12 +97,13 @@ pub async fn run(program: &str, args: &[String], opts: RunOptions) -> ProcessOut
             } else {
                 format!("spawn {program}: {e}")
             };
-            return ProcessOutput {
+            let failed = ProcessOutput {
                 code: -1,
                 stdout: String::new(),
                 stderr,
                 interrupted: None,
             };
+            return (failed, true);
         }
     };
 
@@ -235,12 +242,14 @@ pub async fn run(program: &str, args: &[String], opts: RunOptions) -> ProcessOut
     }
     let (stdout, stderr) = (out_buf.take(), err_buf.take());
 
-    ProcessOutput {
+    let valid = std::str::from_utf8(&stdout).is_ok();
+    let out = ProcessOutput {
         code: status.and_then(|s| s.code()).unwrap_or(-1),
         stdout: String::from_utf8_lossy(&stdout).into_owned(),
         stderr: String::from_utf8_lossy(&stderr).into_owned(),
         interrupted,
-    }
+    };
+    (out, valid)
 }
 
 /// Bytes leídos de una tubería, compartidos con la tarea lectora.

@@ -6,7 +6,12 @@
 use std::path::{Path, PathBuf};
 
 use arka_contract::{MergeStrategyDto, RebaseActionDto, RepoOperation, ResetKindDto};
-use arka_core::version_control::application::ports::{IntegrationGateway, WorkingTreeGateway};
+use arka_core::shared::AppResult;
+#[cfg(unix)]
+use arka_core::shared::DomainError;
+use arka_core::version_control::application::ports::{
+    IntegrationGateway, OperationOutcome, WorkingTreeGateway,
+};
 use arka_core::version_control::domain::{
     MergeStrategy, RebaseAction, RebasePlan, RebaseStep, ResetKind,
 };
@@ -759,4 +764,397 @@ async fn audit_413_reword_respeta_los_hooks_y_fixup_no_los_ejecuta() {
         .await
         .expect_err("el hook debe bloquear el reword");
     assert_eq!(err.code, "git.hook-failed", "{err:?}");
+}
+
+// ─────────────── Matriz del rebase interactivo ───────────────
+//
+// {pick, reword, squash, fixup} × {conflicto, vacío, merge, hook que falla} × {continuar, saltar,
+// abortar}. `feature` = A (a.txt), B (choca con main) y C (c.txt): el paso con la acción es B.
+
+const ACTIONS: [RebaseAction; 4] = [
+    RebaseAction::Pick,
+    RebaseAction::Reword,
+    RebaseAction::Squash,
+    RebaseAction::Fixup,
+];
+
+struct Matrix {
+    sb: Sandbox,
+    tip: String,
+    hashes: Vec<String>,
+}
+
+impl Matrix {
+    /// `main_x` es el contenido de `x.txt` en `main`; B lo cambia de «base» a «feature».
+    async fn new(main_x: &str) -> Self {
+        let sb = Sandbox::new().await;
+        sb.commit_file("x.txt", "base\n", "base").await;
+        sb.sh(&["switch", "-q", "-c", "feature"]).await;
+        sb.commit_file("a.txt", "a\n", "A").await;
+        sb.commit_file("x.txt", "feature\n", "B").await;
+        sb.commit_file("c.txt", "c\n", "C").await;
+        sb.sh(&["switch", "-q", "main"]).await;
+        sb.commit_file("x.txt", main_x, "main").await;
+        sb.sh(&["switch", "-q", "feature"]).await;
+        let hashes: Vec<String> = sb
+            .sh(&["rev-list", "--reverse", "main..feature"])
+            .await
+            .lines()
+            .map(str::to_string)
+            .collect();
+        let tip = hashes[2].clone();
+        Self { sb, tip, hashes }
+    }
+
+    fn plan(&self, action: RebaseAction) -> RebasePlan {
+        let b = match action {
+            RebaseAction::Reword => RebaseStep::reword(self.hashes[1].as_str(), "B nuevo"),
+            other => RebaseStep::new(self.hashes[1].as_str(), other),
+        };
+        RebasePlan::new(vec![
+            RebaseStep::new(self.hashes[0].as_str(), RebaseAction::Pick),
+            b,
+            RebaseStep::new(self.hashes[2].as_str(), RebaseAction::Pick),
+        ])
+        .expect("plan")
+    }
+
+    async fn rebase(&self, action: RebaseAction) -> AppResult<OperationOutcome> {
+        self.sb
+            .integration()
+            .rebase(self.sb.root(), "main", &self.plan(action), None, None)
+            .await
+    }
+
+    async fn resolve(&self, content: &str) {
+        write(self.sb.root(), "x.txt", content);
+        self.sb.sh(&["add", "--", "x.txt"]).await;
+    }
+
+    /// El rebase terminó: rama activa, árbol limpio, sin operación, y C sigue estando.
+    async fn assert_finished(&self, subjects: &[&str], context: &str) {
+        let sb = &self.sb;
+        assert_eq!(sb.branch().await, "feature", "{context}");
+        assert_eq!(sb.subjects("main..HEAD").await, subjects, "{context}");
+        assert_eq!(sb.sh(&["status", "--porcelain"]).await, "", "{context}");
+        assert_eq!(sb.sh(&["show", "HEAD:a.txt"]).await, "a\n", "{context}");
+        assert_eq!(sb.sh(&["show", "HEAD:c.txt"]).await, "c\n", "{context}");
+        let status = sb.working_tree().status(sb.root()).await.expect("status");
+        assert_eq!(status.operation, None, "{context}");
+    }
+
+    async fn assert_aborted(&self, context: &str) {
+        let sb = &self.sb;
+        sb.integration()
+            .abort_operation(sb.root())
+            .await
+            .unwrap_or_else(|e| panic!("{context}: abortar: {e}"));
+        let head = sb.sh(&["rev-parse", "HEAD"]).await;
+        assert_eq!(head.trim(), self.tip, "{context}");
+        self.assert_finished(&["C", "B", "A"], context).await;
+    }
+}
+
+#[tokio::test]
+async fn f_06_matriz_rebase_conflicto_continuar() {
+    for action in ACTIONS {
+        let context = format!("{action:?}");
+        let m = Matrix::new("main\n").await;
+        let out = m.rebase(action).await.expect("rebase");
+        assert_eq!(out.conflicted_files, ["x.txt"], "{context}");
+
+        // Continuar sin resolver no avanza ni pierde nada.
+        let again = m.sb.integration().continue_operation(m.sb.root()).await;
+        assert_eq!(
+            again.expect("sigue").conflicted_files,
+            ["x.txt"],
+            "{context}"
+        );
+
+        m.resolve("resuelto\n").await;
+        let out =
+            m.sb.integration()
+                .continue_operation(m.sb.root())
+                .await
+                .unwrap_or_else(|e| panic!("{context}: {e}"));
+        assert!(!out.in_progress, "{context}: {}", out.message);
+        let subjects: &[&str] = match action {
+            RebaseAction::Pick => &["C", "B", "A"],
+            RebaseAction::Reword => &["C", "B nuevo", "A"],
+            _ => &["C", "A"],
+        };
+        m.assert_finished(subjects, &context).await;
+        assert_eq!(m.sb.file("x.txt").await, "resuelto\n", "{context}");
+    }
+}
+
+#[tokio::test]
+async fn f_06_matriz_rebase_conflicto_saltar_solo_omite_ese_commit() {
+    for action in ACTIONS {
+        let context = format!("{action:?}");
+        let m = Matrix::new("main\n").await;
+        assert!(m.rebase(action).await.expect("rebase").in_progress);
+        let out =
+            m.sb.integration()
+                .skip_operation(m.sb.root())
+                .await
+                .unwrap_or_else(|e| panic!("{context}: {e}"));
+        assert!(!out.in_progress, "{context}: {}", out.message);
+        m.assert_finished(&["C", "A"], &context).await;
+        assert_eq!(m.sb.file("x.txt").await, "main\n", "{context}");
+    }
+}
+
+#[tokio::test]
+async fn f_06_matriz_rebase_conflicto_abortar_restaura_la_rama() {
+    for action in ACTIONS {
+        for resolved in [false, true] {
+            let context = format!("{action:?}, resuelto: {resolved}");
+            let m = Matrix::new("main\n").await;
+            assert!(m.rebase(action).await.expect("rebase").in_progress);
+            if resolved {
+                m.resolve("resuelto\n").await;
+            }
+            m.assert_aborted(&context).await;
+        }
+    }
+}
+
+/// `main` ya trae el cambio de B: queda vacío y se omite, sin parar ni renombrar a A.
+#[tokio::test]
+async fn f_06_matriz_rebase_omite_los_commits_que_ya_estan_en_la_base() {
+    for action in ACTIONS {
+        let context = format!("{action:?}");
+        let m = Matrix::new("feature\n").await;
+        let out = m
+            .rebase(action)
+            .await
+            .unwrap_or_else(|e| panic!("{context}: {e}"));
+        assert!(!out.in_progress, "{context}: {}", out.message);
+        m.assert_finished(&["C", "A"], &context).await;
+    }
+}
+
+/// Resolver el conflicto dejándolo como la base también vacía el commit.
+#[tokio::test]
+async fn f_06_matriz_rebase_resolver_sin_cambios_omite_el_commit() {
+    for action in ACTIONS {
+        let context = format!("{action:?}");
+        let m = Matrix::new("main\n").await;
+        assert!(m.rebase(action).await.expect("rebase").in_progress);
+        m.resolve("main\n").await;
+        let out =
+            m.sb.integration()
+                .continue_operation(m.sb.root())
+                .await
+                .unwrap_or_else(|e| panic!("{context}: {e}"));
+        assert!(!out.in_progress, "{context}: {}", out.message);
+        m.assert_finished(&["C", "A"], &context).await;
+    }
+}
+
+/// Un commit vacío a propósito se conserva, también si se le cambia el mensaje.
+#[tokio::test]
+async fn f_06_rebase_conserva_los_commits_vacios_a_proposito() {
+    let sb = Sandbox::new().await;
+    sb.commit_file("x.txt", "base\n", "base").await;
+    sb.sh(&["switch", "-q", "-c", "feature"]).await;
+    sb.sh(&["commit", "-q", "--allow-empty", "-m", "vacio"])
+        .await;
+    let hash = sb.sh(&["rev-parse", "HEAD"]).await.trim().to_string();
+    let plan = RebasePlan::new(vec![RebaseStep::reword(hash, "vacio nuevo")]).expect("plan");
+    sb.integration()
+        .rebase(sb.root(), "main", &plan, None, None)
+        .await
+        .expect("rebase");
+    assert_eq!(sb.subjects("main..HEAD").await, ["vacio nuevo"]);
+}
+
+/// Si el primer commit del grupo se omite, el fixup no puede fundirse en un commit de la base.
+#[tokio::test]
+async fn f_06_rebase_un_fixup_sin_su_commit_anterior_no_reescribe_la_base() {
+    for action in [RebaseAction::Squash, RebaseAction::Fixup] {
+        let context = format!("{action:?}");
+        let m = Matrix::new("feature\n").await;
+        let main = m.sb.sh(&["rev-parse", "main"]).await;
+        let plan = plan(&[
+            (m.hashes[1].as_str(), RebaseAction::Pick),
+            (m.hashes[0].as_str(), action),
+            (m.hashes[2].as_str(), action),
+        ]);
+        let out =
+            m.sb.integration()
+                .rebase(m.sb.root(), "main", &plan, None, None)
+                .await
+                .unwrap_or_else(|e| panic!("{context}: {e}"));
+        assert!(!out.in_progress, "{context}");
+        m.assert_finished(&["A"], &context).await;
+        assert_eq!(m.sb.sh(&["rev-parse", "HEAD^"]).await, main, "{context}");
+    }
+}
+
+#[tokio::test]
+async fn f_06_matriz_rebase_rechaza_los_merges_antes_de_empezar() {
+    for action in ACTIONS {
+        let context = format!("{action:?}");
+        let sb = Sandbox::new().await;
+        sb.commit_file("x.txt", "base\n", "base").await;
+        sb.sh(&["branch", "otra"]).await;
+        sb.sh(&["switch", "-q", "-c", "feature"]).await;
+        sb.commit_file("a.txt", "a\n", "A").await;
+        sb.sh(&["switch", "-q", "otra"]).await;
+        sb.commit_file("o.txt", "o\n", "O").await;
+        sb.sh(&["switch", "-q", "feature"]).await;
+        sb.sh(&["merge", "-q", "--no-ff", "-m", "M", "otra"]).await;
+        let merge = sb.sh(&["rev-parse", "HEAD"]).await.trim().to_string();
+        let a = sb.sh(&["rev-parse", "HEAD^1"]).await.trim().to_string();
+
+        // La previsualización aplana la historia como `git rebase`: sin merges.
+        let preview = sb
+            .integration()
+            .rebase_preview(sb.root(), "main")
+            .await
+            .expect("preview");
+        let mut summaries: Vec<_> = preview.iter().map(|c| c.summary.as_str()).collect();
+        summaries.sort_unstable();
+        assert_eq!(summaries, ["A", "O"], "{context}");
+
+        let step = match action {
+            RebaseAction::Reword => RebaseStep::reword(merge.as_str(), "M nuevo"),
+            other => RebaseStep::new(merge.as_str(), other),
+        };
+        let plan =
+            RebasePlan::new(vec![RebaseStep::new(a, RebaseAction::Pick), step]).expect("plan");
+        let err = sb
+            .integration()
+            .rebase(sb.root(), "main", &plan, None, None)
+            .await
+            .expect_err("merge");
+        assert_eq!(err.code, "rebase.merge-commit", "{context}");
+        assert_eq!(sb.branch().await, "feature", "{context}");
+        assert_eq!(
+            sb.sh(&["rev-parse", "HEAD"]).await.trim(),
+            merge,
+            "{context}"
+        );
+        let status = sb.working_tree().status(sb.root()).await.expect("status");
+        assert_eq!(status.operation, None, "{context}");
+    }
+}
+
+/// `git commit` identifica el hook; `cherry-pick --continue` solo da su salida.
+#[cfg(unix)]
+fn is_hook_error(err: &DomainError) -> bool {
+    err.code == "git.hook-failed" || err.message.contains("mensaje rechazado")
+}
+
+/// Un hook que rechaza el mensaje: se ve su error, y corregido el hook se puede continuar.
+#[cfg(unix)]
+#[tokio::test]
+async fn f_06_matriz_rebase_hook_que_falla() {
+    for action in ACTIONS {
+        for next in ["continuar", "saltar", "abortar"] {
+            let context = format!("{action:?}, {next}");
+            // Pick y fixup solo pasan por los hooks al continuar tras un conflicto.
+            let m = Matrix::new("base\n\n").await;
+            reject_commit_messages(&m.sb);
+            let hook = m.sb.dir.join(".git/hooks/commit-msg");
+            let result = m.rebase(action).await;
+            let in_progress = match &result {
+                Ok(out) => out.in_progress,
+                Err(_) => true,
+            };
+            assert!(in_progress, "{context}");
+            if result.is_ok() {
+                m.resolve("feature\n").await;
+                let retry = m.sb.integration().continue_operation(m.sb.root()).await;
+                if action == RebaseAction::Fixup {
+                    // El fixup conserva un mensaje ya validado: no ejecuta hooks.
+                    retry.expect("fixup");
+                    m.assert_finished(&["C", "A"], &context).await;
+                    continue;
+                }
+                let err = retry.expect_err("el hook bloquea el commit");
+                assert!(is_hook_error(&err), "{context}: {err:?}");
+            }
+            match next {
+                "abortar" => {
+                    std::fs::remove_file(&hook).expect("hook");
+                    m.assert_aborted(&context).await;
+                }
+                "saltar" => {
+                    std::fs::remove_file(&hook).expect("hook");
+                    m.sb.integration()
+                        .skip_operation(m.sb.root())
+                        .await
+                        .unwrap_or_else(|e| panic!("{context}: {e}"));
+                    // Como `git rebase --skip`: si el commit ya estaba hecho, conserva su mensaje.
+                    let subjects = m.sb.subjects("main..HEAD").await;
+                    if action == RebaseAction::Reword && subjects.len() == 3 {
+                        m.assert_finished(&["C", "B", "A"], &context).await;
+                    } else {
+                        m.assert_finished(&["C", "A"], &context).await;
+                    }
+                }
+                _ => {
+                    // Reintentar con el hook puesto vuelve a mostrar su error, no «en curso».
+                    let err =
+                        m.sb.integration()
+                            .continue_operation(m.sb.root())
+                            .await
+                            .expect_err("sigue bloqueado");
+                    assert!(is_hook_error(&err), "{context}: {err:?}");
+                    std::fs::remove_file(&hook).expect("hook");
+                    m.sb.integration()
+                        .continue_operation(m.sb.root())
+                        .await
+                        .unwrap_or_else(|e| panic!("{context}: {e}"));
+                    let subjects: &[&str] = match action {
+                        RebaseAction::Pick => &["C", "B", "A"],
+                        RebaseAction::Reword => &["C", "B nuevo", "A"],
+                        _ => &["C", "A"],
+                    };
+                    m.assert_finished(subjects, &context).await;
+                }
+            }
+        }
+    }
+}
+
+/// Un reword sin conflicto cuyo hook falla: el commit ya está aplicado y solo falta el mensaje.
+#[cfg(unix)]
+#[tokio::test]
+async fn f_06_rebase_reword_con_hook_que_falla_se_puede_reintentar() {
+    let sb = Sandbox::new().await;
+    sb.commit_file("base.txt", "base", "base").await;
+    sb.sh(&["switch", "-q", "-c", "feature"]).await;
+    sb.commit_file("a.txt", "A", "A").await;
+    let a = sb.sh(&["rev-parse", "HEAD"]).await.trim().to_string();
+    sb.commit_file("b.txt", "B", "B").await;
+    let b = sb.sh(&["rev-parse", "HEAD"]).await.trim().to_string();
+    reject_commit_messages(&sb);
+    let plan = RebasePlan::new(vec![
+        RebaseStep::reword(a, "A nuevo"),
+        RebaseStep::new(b, RebaseAction::Pick),
+    ])
+    .expect("plan");
+    let integration = sb.integration();
+    let err = integration
+        .rebase(sb.root(), "main", &plan, None, None)
+        .await
+        .expect_err("hook");
+    assert_eq!(err.code, "git.hook-failed");
+    let err = integration
+        .continue_operation(sb.root())
+        .await
+        .expect_err("sigue bloqueado");
+    assert_eq!(err.code, "git.hook-failed");
+
+    std::fs::remove_file(sb.dir.join(".git/hooks/commit-msg")).expect("hook");
+    let out = integration
+        .continue_operation(sb.root())
+        .await
+        .expect("continuar");
+    assert!(!out.in_progress, "{}", out.message);
+    assert_eq!(sb.subjects("main..HEAD").await, ["B", "A nuevo"]);
 }

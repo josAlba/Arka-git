@@ -141,18 +141,30 @@ fn line_without_eol(raw: &str) -> &str {
     raw.trim_end_matches(['\n', '\r'])
 }
 
-/// Si la línea es un marcador de `ch` (7 o más repetidos), devuelve su etiqueta.
-fn marker_label(line: &str, ch: char) -> Option<&str> {
+/// Si la línea es un marcador de `ch`, devuelve su tamaño y su etiqueta.
+///
+/// git escribe 7 caracteres (más con `conflict-marker-size` o en la base de un merge recursivo)
+/// seguidos de fin de línea o de un espacio y la etiqueta; otra cosa es contenido.
+fn marker(line: &str, ch: char) -> Option<(usize, &str)> {
     let text = line_without_eol(line);
-    let count = text.chars().take_while(|c| *c == ch).count();
-    if count < MARKER_LEN {
+    let rest = text.trim_start_matches(ch);
+    let size = (text.len() - rest.len()) / ch.len_utf8();
+    if size < MARKER_LEN || !(rest.is_empty() || rest.starts_with(' ')) {
         return None;
     }
-    let rest = text
-        .char_indices()
-        .nth(count)
-        .map_or("", |(i, _)| &text[i..]);
-    Some(rest.trim_start())
+    Some((size, rest.trim_start()))
+}
+
+/// Etiqueta del marcador de `ch` si tiene exactamente el tamaño del bloque.
+fn marker_of_size(line: &str, ch: char, size: usize) -> Option<&str> {
+    marker(line, ch)
+        .filter(|(found, _)| *found == size)
+        .map(|(_, label)| label)
+}
+
+/// El separador nunca lleva etiqueta.
+fn is_separator(line: &str, size: usize) -> bool {
+    marker_of_size(line, '=', size).is_some_and(str::is_empty)
 }
 
 fn label_or(raw: &str, fallback: &str) -> String {
@@ -164,13 +176,13 @@ fn label_or(raw: &str, fallback: &str) -> String {
 }
 
 fn marker_kind(line: &str) -> Option<ConflictMarkerKind> {
-    if marker_label(line, '<').is_some() {
+    if marker(line, '<').is_some() {
         Some(ConflictMarkerKind::Ours)
-    } else if marker_label(line, '|').is_some() {
+    } else if marker(line, '|').is_some() {
         Some(ConflictMarkerKind::Base)
-    } else if marker_label(line, '=').is_some() {
+    } else if marker(line, '=').is_some_and(|(_, label)| label.is_empty()) {
         Some(ConflictMarkerKind::Separator)
-    } else if marker_label(line, '>').is_some() {
+    } else if marker(line, '>').is_some() {
         Some(ConflictMarkerKind::Theirs)
     } else {
         None
@@ -190,7 +202,7 @@ impl ConflictFile {
         let mut i = 0usize;
         let mut block_index = 0usize;
         while i < lines.len() {
-            if marker_label(lines[i], '<').is_none() {
+            if marker(lines[i], '<').is_none() {
                 i += 1;
                 continue;
             }
@@ -243,7 +255,17 @@ impl ConflictFile {
     }
 
     /// Marcadores que siguen presentes (bloques sin resolver o texto con marcadores sueltos).
+    ///
+    /// Una línea de `=` sin ningún otro marcador suelto es el subrayado de un título (Markdown,
+    /// reStructuredText), no un separador olvidado.
     pub fn remaining_markers(&self) -> Vec<ConflictMarkerKind> {
+        let only_underlines = !self.segments.iter().any(|segment| match segment {
+            ConflictSegment::Block(_) => false,
+            ConflictSegment::Text(text) => text
+                .split_inclusive('\n')
+                .filter_map(marker_kind)
+                .any(|kind| kind != ConflictMarkerKind::Separator),
+        });
         let mut found = Vec::new();
         for segment in &self.segments {
             match segment {
@@ -257,7 +279,9 @@ impl ConflictFile {
                 }
                 ConflictSegment::Text(text) => {
                     for line in text.split_inclusive('\n') {
-                        if let Some(kind) = marker_kind(line) {
+                        if let Some(kind) = marker_kind(line)
+                            && !(only_underlines && kind == ConflictMarkerKind::Separator)
+                        {
                             found.push(kind);
                         }
                     }
@@ -291,35 +315,41 @@ impl ConflictFile {
 }
 
 /// Devuelve el bloque que empieza en `start` y el índice de la línea siguiente.
+///
+/// `None` si está incompleto o si hay más de un separador posible (un título subrayado con tantos
+/// `=` como el marcador): adivinar cuál es borraría parte de un lado, así que se deja como texto
+/// para editarlo a mano.
 fn parse_block(lines: &[&str], start: usize, index: usize) -> Option<(ConflictBlock, usize)> {
-    let ours_label = marker_label(lines[start], '<')?;
+    let (size, ours_label) = marker(lines[start], '<')?;
     let mut base_start = None;
     let mut separator = None;
-    let mut j = start + 1;
-    while j < lines.len() {
-        if marker_label(lines[j], '=').is_some() {
-            separator = Some(j);
-            break;
+    let mut end = start + 1;
+    let theirs_label = loop {
+        let line = lines.get(end)?;
+        if let Some(label) = marker_of_size(line, '>', size) {
+            break label;
         }
-        if base_start.is_none() && marker_label(lines[j], '|').is_some() {
-            base_start = Some(j);
+        if marker_of_size(line, '<', size).is_some() {
+            return None;
         }
-        j += 1;
-    }
-    let separator = separator?;
-    let mut end = separator + 1;
-    while end < lines.len() && marker_label(lines[end], '>').is_none() {
+        if is_separator(line, size) {
+            if separator.replace(end).is_some() {
+                return None;
+            }
+        } else if separator.is_none()
+            && base_start.is_none()
+            && marker_of_size(line, '|', size).is_some()
+        {
+            base_start = Some(end);
+        }
         end += 1;
-    }
-    if end >= lines.len() {
-        return None;
-    }
-    let theirs_label = marker_label(lines[end], '>')?;
+    };
+    let separator = separator?;
     let ours = join_lines(&lines[start + 1..base_start.unwrap_or(separator)]);
     let (base, base_label) = match base_start {
         Some(b) => (
             Some(join_lines(&lines[b + 1..separator])),
-            Some(label_or(marker_label(lines[b], '|')?, "base")),
+            Some(label_or(marker_of_size(lines[b], '|', size)?, "base")),
         ),
         None => (None, None),
     };
@@ -435,13 +465,60 @@ mod tests {
 
     #[test]
     fn f_07_2_detecta_marcadores_sueltos_incluso_sin_bloques() {
-        let file = ConflictFile::parse("a\n=======\nb\n");
+        let file = ConflictFile::parse("a\n=======\nb\n>>>>>>> rama\n");
         assert!(file.blocks().is_empty());
         assert!(file.has_markers());
         assert_eq!(
             file.remaining_markers(),
-            vec![ConflictMarkerKind::Separator]
+            vec![ConflictMarkerKind::Separator, ConflictMarkerKind::Theirs]
         );
+    }
+
+    #[test]
+    fn f_07_2_un_subrayado_dentro_del_bloque_no_es_el_separador() {
+        let raw = "Intro\n<<<<<<< HEAD\nTitulo A\n==========\ntexto nuestro\n=======\n\
+                   Titulo B\n==========\ntexto suyo\n>>>>>>> feat\nfin\n";
+        let file = ConflictFile::parse(raw);
+        let render = |choice| file.render(&[BlockResolution::new(0, choice)]);
+        assert_eq!(
+            render(ConflictChoice::Ours),
+            "Intro\nTitulo A\n==========\ntexto nuestro\nfin\n"
+        );
+        assert_eq!(
+            render(ConflictChoice::Theirs),
+            "Intro\nTitulo B\n==========\ntexto suyo\nfin\n"
+        );
+    }
+
+    #[test]
+    fn f_07_5_un_titulo_subrayado_no_impide_marcar_el_archivo_resuelto() {
+        for raw in [
+            "Titulo\n========\ntexto\n",
+            "Install\n=======\ntexto\n",
+            "Cita\n>>>>>>>>texto\n",
+        ] {
+            assert!(!ConflictFile::parse(raw).has_markers(), "{raw}");
+        }
+    }
+
+    #[test]
+    fn f_07_2_dos_separadores_posibles_no_se_adivinan() {
+        // «Install» subrayado con siete `=`: no se sabe cuál separa; elegir mal borraría texto.
+        let raw = "<<<<<<< HEAD\nInstall\n=======\nnuestro\n=======\nsuyo\n>>>>>>> x\n";
+        let file = ConflictFile::parse(raw);
+        assert_eq!(file.block_count(), 0);
+        assert!(file.has_markers());
+        assert_eq!(file.render(&[]), raw);
+    }
+
+    #[test]
+    fn f_07_2_respeta_el_tamano_de_marcador_del_repositorio() {
+        // `conflict-marker-size=10` en `.gitattributes`.
+        let raw = "<<<<<<<<<< HEAD\nInstall\n=======\nnuestro\n==========\nsuyo\n>>>>>>>>>> x\n";
+        let file = ConflictFile::parse(raw);
+        assert_eq!(file.block_count(), 1);
+        assert_eq!(file.blocks()[0].ours(), "Install\n=======\nnuestro\n");
+        assert_eq!(file.blocks()[0].theirs(), "suyo\n");
     }
 
     #[test]
