@@ -21,7 +21,7 @@ use std::fs;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -457,6 +457,28 @@ struct Inner {
     state: Mutex<State>,
     /// F-44.2: puente opcional a `engram mcp`.
     engram: Mutex<Option<Arc<EngramMcpBridge>>>,
+    /// Conexiones que se están atendiendo.
+    connections: Arc<AtomicUsize>,
+}
+
+/// Conexiones simultáneas como máximo. Cada una ocupa un hilo desde antes de comprobar el token, y
+/// cualquier proceso local puede abrirlas.
+const MAX_CONNECTIONS: usize = 32;
+
+/// Plaza de una conexión; se libera al terminar.
+struct ConnectionSlot(Arc<AtomicUsize>);
+
+impl ConnectionSlot {
+    fn take(count: &Arc<AtomicUsize>) -> Option<Self> {
+        let slot = Self(Arc::clone(count));
+        (count.fetch_add(1, Ordering::SeqCst) < MAX_CONNECTIONS).then_some(slot)
+    }
+}
+
+impl Drop for ConnectionSlot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 impl Inner {
@@ -475,6 +497,7 @@ impl Inner {
             running: AtomicBool::new(false),
             state: Mutex::new(State::new()),
             engram: Mutex::new(None),
+            connections: Arc::default(),
         }
     }
 
@@ -717,10 +740,17 @@ impl Inner {
                     if !inner.running.load(Ordering::SeqCst) {
                         break;
                     }
+                    // Sin plaza se cierra sin más: el cliente legítimo reintenta.
+                    let Some(slot) = ConnectionSlot::take(&inner.connections) else {
+                        continue;
+                    };
                     let inner = Arc::clone(&inner);
                     let _ = thread::Builder::new()
                         .name("arka-mcp-conn".to_string())
-                        .spawn(move || inner.handle_connection(stream));
+                        .spawn(move || {
+                            let _slot = slot;
+                            inner.handle_connection(stream);
+                        });
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                     thread::sleep(Duration::from_millis(15));
@@ -2491,6 +2521,30 @@ mod tests {
             .find(|client| client.id == "codex")
             .expect("codex");
         assert!(!codex.authorized);
+    }
+
+    #[test]
+    fn f_21_6_las_conexiones_simultaneas_tienen_tope_y_se_liberan() {
+        let fixture = fixture();
+        let port = start(&fixture);
+        let mut idle: Vec<TcpStream> = (0..MAX_CONNECTIONS + 5)
+            .map(|_| TcpStream::connect((HOST, port)).expect("conectar"))
+            .collect();
+        // Las que sobran se cierran enseguida; las demás siguen esperando su petición.
+        let mut last = idle.pop().unwrap();
+        last.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        assert!(
+            matches!(last.read(&mut [0; 1]), Ok(0)),
+            "la conexión de más se cierra"
+        );
+        drop(idle);
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while fixture.server.inner.connections.load(Ordering::SeqCst) > 0 {
+            assert!(std::time::Instant::now() < deadline, "no se liberan");
+            thread::sleep(Duration::from_millis(20));
+        }
+        let health = format!("GET /health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n");
+        assert_eq!(raw(port, &health).0, 200);
     }
 
     #[test]

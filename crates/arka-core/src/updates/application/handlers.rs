@@ -127,7 +127,7 @@ impl Handler<InstallUpdate> for InstallUpdateHandler {
     }
 }
 
-/// F-34.3: reiniciar para aplicar la actualización instalada.
+/// F-34.3: reiniciar para aplicar la actualización, si no hay nada en curso que se interrumpa.
 pub struct RestartAppHandler {
     updater: Arc<dyn UpdaterGateway>,
 }
@@ -141,6 +141,17 @@ impl RestartAppHandler {
 #[async_trait]
 impl Handler<RestartApp> for RestartAppHandler {
     async fn handle(&self, _msg: RestartApp, _ctx: &Ctx) -> AppResult<()> {
+        // Tauri no deja cancelar un reinicio: se comprueba antes de pedirlo.
+        let running = self.updater.operations_running();
+        if running > 0 {
+            return fail(
+                "updates.busy",
+                format!(
+                    "Operaciones en curso: {running}. Espera a que terminen o cancélalas y vuelve a \
+                     pulsar «Reiniciar»"
+                ),
+            );
+        }
         self.updater.restart()
     }
 }
@@ -315,5 +326,16 @@ mod tests {
         let fake = Arc::new(ready());
         run(&RestartAppHandler::new(fake.clone()), RestartApp).unwrap();
         assert_eq!(*fake.restarts.lock().unwrap(), 1);
+    }
+
+    #[test]
+    fn f_34_3_no_reinicia_con_operaciones_en_curso() {
+        let mut fake = ready();
+        fake.operations_running = 2;
+        let fake = Arc::new(fake);
+        let e = run(&RestartAppHandler::new(fake.clone()), RestartApp).unwrap_err();
+        assert_eq!(e.code, "updates.busy");
+        assert!(e.message.contains('2'), "{}", e.message);
+        assert_eq!(*fake.restarts.lock().unwrap(), 0);
     }
 }

@@ -75,7 +75,7 @@ use crate::sidebar_search;
 use crate::store::{RepoCommand, RepoView, Store, ToastKind, ViewContext, fallback_view};
 use crate::sync_rules::{SyncDecision, SyncRequest, SyncState, decide_sync};
 use crate::tab_status::tab_dot;
-use crate::util::{spawn, use_async};
+use crate::util::{spawn, use_async, use_async_keyed};
 use crate::worktree_labels::{branch_label, dirty_badge, dirty_title};
 
 #[component]
@@ -2167,10 +2167,12 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             store.refresh(&worktree);
         }
     });
-    let status = use_async(move || {
+    // F-16: ligado a la ruta. Al cambiar de worktree no se puede seguir enseñando (ni usar para
+    // descartar o preparar) la lista de archivos del anterior.
+    let status = use_async_keyed(current, move |repo| {
         state.tick.track();
         state.status_tick.track();
-        call(VcStatus { repo: current() })
+        call(VcStatus { repo })
     });
     // F-07.6: al aparecer conflictos (merge, rebase, cherry-pick, pull o stash pop fallidos)
     // se abre el Conflict Wizard; abrir un repo que ya estaba en conflicto no lo abre.
@@ -2180,7 +2182,8 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
         let Some(st) = status.data.get() else {
             return;
         };
-        let here = current();
+        // Sin seguir la ruta: el estado ya llega ligado a ella (y vacío al cambiarla).
+        let here = active_repo.get_untracked();
         let count = st.conflicted.len();
         let previous = last_conflicts.get_value();
         if crate::conflict_wizard::should_auto_open(
@@ -2263,7 +2266,12 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
     let remote_op = move |op: RemoteOp| {
         let tab = base.get_value();
         if !store.begin_network(&tab) {
-            // Un fetch automático acaba de empezar: los botones ya se ven deshabilitados.
+            // Los botones ya se ven deshabilitados; atajos y paleta necesitan una explicación.
+            store.toast(
+                ToastKind::Info,
+                t("repo.network_busy"),
+                Some(t("repo.network_busy_hint")),
+            );
             return;
         }
         busy.set(Some(op));
@@ -2503,6 +2511,10 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             }
             RepoCommand::Optimize => optimize_open.set(true),
             RepoCommand::Undo => undo_open.set(true),
+            RepoCommand::ForcePush => {
+                force_push_remote.set(None);
+                force_push_open.set(true);
+            }
             RepoCommand::IgnoreRules => rules_open.set(true),
         }
     });
@@ -2560,7 +2572,9 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
             .with(|s| s.as_ref().is_none_or(|v| v.is_empty()))
     };
     // F-08.1: un fetch automático en curso bloquea también fetch/pull/push manuales.
-    let net_busy = move || busy.get().is_some() || fetch_state.with(|s| s.running);
+    let network_busy = store.network_busy_signal(&base.get_value());
+    let net_busy =
+        move || network_busy.get() || busy.get().is_some() || fetch_state.with(|s| s.running);
     let spinner_or = move |ops: &'static [RemoteOp], icon: &'static str, tone: Tone| {
         move || {
             let auto = ops.contains(&RemoteOp::Fetch) && fetch_state.with(|s| s.running);

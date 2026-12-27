@@ -13,9 +13,12 @@ use leptos::prelude::*;
 use super::submodules::change_label;
 use super::wizards::ignore::{IgnoreChoice, IgnoreWizard};
 use super::wizards::rules_editor::RulesEditor;
+use crate::a11y;
 use crate::binary_diff::working_sides;
+use crate::commit_review::{ReviewKey, ReviewTab, pending_selection};
 use crate::components::blob_viewer::BlobSides;
 use crate::components::commit_form::CommitForm;
+use crate::components::commit_review_modal::{ReviewButton, ReviewHead, use_review_keys};
 use crate::components::conflict_editor::ConflictEditor;
 use crate::components::diff_selection::{SelectableDiff, line_class, line_prefix};
 use crate::components::external_tool::ExternalToolButton;
@@ -23,11 +26,13 @@ use crate::components::file_history::BlamePanel;
 use crate::components::model_switcher::ModelSwitcher;
 use crate::components::ui::{Avatar, Callout, CommandPreview, Dialog, Empty, StatusIcon};
 use crate::entity_status::{IdentityChip, identity_chip};
+use crate::file_list::{FILE_PAGE, next_row, shown_files};
 use crate::format::{IdentityWarning, identity_warning};
 use crate::format::{file_extension, has_folder};
 use crate::i18n::{t, tf, tp};
 use crate::icons::Icon;
 use crate::ipc::call;
+use crate::load_gate::LoadGate;
 use crate::shown_file::ShownFile;
 use crate::store::{Active, FileHistoryTarget, RepoView, Store};
 use crate::util::{spawn, use_async};
@@ -104,11 +109,11 @@ pub fn file_state_str(s: FileState) -> &'static str {
     }
 }
 
-fn confidence_text(c: ConflictConfidenceDto) -> &'static str {
+fn confidence_text(c: ConflictConfidenceDto) -> String {
     match c {
-        ConflictConfidenceDto::High => "Confianza alta",
-        ConflictConfidenceDto::Medium => "Confianza media",
-        ConflictConfidenceDto::Low => "Confianza baja",
+        ConflictConfidenceDto::High => t("conflict.confidence_high"),
+        ConflictConfidenceDto::Medium => t("conflict.confidence_medium"),
+        ConflictConfidenceDto::Low => t("conflict.confidence_low"),
     }
 }
 
@@ -128,6 +133,8 @@ fn FileList(
     sel: RwSignal<Sel>,
     #[prop(into)] on_action: Callback<Vec<String>>,
     #[prop(into)] action_label: Signal<String>,
+    /// Clave i18n de la acción sobre un solo archivo (con `{file}`).
+    row_action: &'static str,
     #[prop(optional, into)] on_discard: Option<Callback<Vec<String>>>,
     /// F-26.1: entradas que son submódulos, para mostrarlas como tales.
     #[prop(into)]
@@ -143,6 +150,41 @@ fn FileList(
     lfs_paths: Signal<HashSet<String>>,
 ) -> impl IntoView {
     let all = move || files.with(|f| f.iter().map(|f| f.path.clone()).collect::<Vec<_>>());
+    // Con miles de archivos solo se pinta un tramo; las acciones «todo» siguen afectando a todos.
+    let limit = RwSignal::new(FILE_PAGE);
+    let shown = Memo::new(move |_| {
+        files.with(|f| {
+            let selected = sel.with(|s| {
+                s.as_ref()
+                    .filter(|(_, side)| *side == staged)
+                    .and_then(|(path, _)| f.iter().position(|f| f.path == *path))
+            });
+            shown_files(f.len(), limit.get(), selected)
+        })
+    });
+    let list_ref = NodeRef::<leptos::html::Div>::new();
+    // NFR-5: las flechas, Inicio y Fin pasan de un archivo a otro (y lo eligen, como un clic).
+    let on_row_key = move |e: web_sys::KeyboardEvent| {
+        use wasm_bindgen::JsCast;
+        let Some(list) = list_ref.get_untracked() else {
+            return;
+        };
+        let Ok(nodes) = list.query_selector_all(".file-open") else {
+            return;
+        };
+        let rows: Vec<web_sys::HtmlElement> = (0..nodes.length())
+            .filter_map(|i| nodes.item(i)?.dyn_into().ok())
+            .collect();
+        let focused = crate::a11y::active_element();
+        let Some(current) = rows.iter().position(|row| Some(row) == focused.as_ref()) else {
+            return;
+        };
+        if let Some(target) = next_row(&e.key(), current, rows.len()) {
+            e.prevent_default();
+            let _ = rows[target].focus();
+            rows[target].click();
+        }
+    };
     view! {
         <div class="list-header">
             <span>{move || title.get()} " " <span class="badge">{move || files.with(Vec::len)}</span></span>
@@ -169,14 +211,17 @@ fn FileList(
                 </span>
             </Show>
         </div>
-        <div class="list">
+        <div class="list file-list" node_ref=list_ref>
             <Show when=move || files.with(Vec::is_empty)>
                 <div class="muted text-sm" style="padding: 10px">
                     {if staged { t("changes.nothing_staged") } else { t("changes.no_unstaged") }}
                 </div>
             </Show>
             <For
-                each=move || files.get()
+                each=move || {
+                    let (count, _) = shown.get();
+                    files.with(|f| f.iter().take(count).cloned().collect::<Vec<_>>())
+                }
                 key=|f| (f.path.clone(), file_state_str(f.index), file_state_str(f.worktree))
                 children=move |f| {
                     let st = file_state_str(if staged { f.index } else { f.worktree });
@@ -186,6 +231,10 @@ fn FileList(
                         .with_untracked(|s| s.iter().find(|c| c.path == f.path).cloned());
                     let is_submodule = submodule.is_some();
                     let lfs_path = f.path.clone();
+                    let p_current = f.path.clone();
+                    let (p_action, p_discard) = (f.path.clone(), f.path.clone());
+                    let action = move || tf(row_action, &[("file", p_action.clone())]);
+                    let action_title = action.clone();
                     view! {
                         <div
                             class=move || {
@@ -206,9 +255,20 @@ fn FileList(
                             }
                         >
                             <StatusIcon status=st />
-                            <span class="grow ellipsis mono text-sm" title=f.path.clone()>
+                            // Botón de verdad: se alcanza con Tab y se elige con Intro o Espacio (el clic
+                            // sube hasta la fila).
+                            <button
+                                type="button"
+                                class="file-open grow ellipsis mono text-sm"
+                                title=f.path.clone()
+                                aria-current=move || {
+                                    sel.with(|s| s.as_ref().is_some_and(|(p, s)| *p == p_current && *s == staged))
+                                        .then_some("true")
+                                }
+                                on:keydown=on_row_key
+                            >
                                 {f.path.clone()}
-                            </span>
+                            </button>
                             {move || lfs_paths.with(|l| l.contains(&lfs_path)).then(|| view! {
                                 <span class="badge lfs-badge" title=move || t("lfs.badge_hint")>{move || t("lfs.badge")}</span>
                             })}
@@ -266,7 +326,9 @@ fn FileList(
                                         <button
                                             class="btn ghost sm"
                                             title=move || t("changes.discard_file")
-                                            aria-label=move || t("changes.discard_file")
+                                            aria-label=move || {
+                                                tf("changes.discard_file_aria", &[("file", p_discard.clone())])
+                                            }
                                             on:click=move |e| {
                                                 e.stop_propagation();
                                                 d.run(vec![p3.clone()]);
@@ -280,7 +342,8 @@ fn FileList(
                                 })}
                             <button
                                 class="btn ghost sm"
-                                title=action_label
+                                title=action_title
+                                aria-label=action
                                 on:click=move |e| {
                                     e.stop_propagation();
                                     on_action.run(vec![p4.clone()]);
@@ -292,6 +355,21 @@ fn FileList(
                     }
                 }
             />
+            {move || {
+                let (_, hidden) = shown.get();
+                (hidden > 0)
+                    .then(|| {
+                        view! {
+                            <button
+                                type="button"
+                                class="btn ghost sm file-list-more"
+                                on:click=move |_| limit.update(|n| *n += FILE_PAGE)
+                            >
+                                {tf("changes.show_more", &[("n", hidden.to_string())])}
+                            </button>
+                        }
+                    })
+            }}
         </div>
     }
 }
@@ -305,12 +383,11 @@ pub(crate) fn IdentityChip(repo: String) -> impl IntoView {
     let tick = store.identity_tick(&repo);
     let repo = StoredValue::new(repo);
     let load = move || {
+        let Some(repo) = repo.try_get_value() else {
+            return;
+        };
         spawn(async move {
-            if let Ok(c) = call(CurrentIdentity {
-                repo: repo.get_value(),
-            })
-            .await
-            {
+            if let Ok(c) = call(CurrentIdentity { repo }).await {
                 current.try_set(Some(c));
             }
             if let Ok(p) = call(ListProfiles).await {
@@ -553,10 +630,48 @@ pub fn ChangesView(
     request_repo: String,
     #[prop(into)] status: Signal<Option<StatusDto>>,
     #[prop(into)] on_changed: Callback<()>,
+    /// Dentro del modal de revisión: lo cierra al saltar a otra vista.
+    #[prop(optional, into)]
+    on_leave: Option<Callback<()>>,
 ) -> impl IntoView {
     let store = Store::get();
     let path = StoredValue::new(repo.clone());
     let sel = RwSignal::new(None::<(String, bool)>);
+    // F-04: revisión a pantalla completa. Se amplía este mismo DOM: no se pierde el mensaje a
+    // medio escribir ni la selección de líneas.
+    let expanded = RwSignal::new(false);
+    let leave = move || {
+        expanded.set(false);
+        if let Some(on_leave) = on_leave {
+            on_leave.run(());
+        }
+    };
+    let review_ref = NodeRef::<leptos::html::Div>::new();
+    let review_title = a11y::unique_id("changes-review-title");
+    use_review_keys(
+        review_ref,
+        expanded.into(),
+        Signal::derive(|| ReviewTab::Pending),
+        Callback::new(move |key| {
+            if key == ReviewKey::Close {
+                expanded.set(false);
+            }
+        }),
+    );
+    // En la revisión siempre hay un archivo abierto mientras quede alguno pendiente.
+    Effect::new(move |_| {
+        if on_leave.is_none() && !expanded.get() {
+            return;
+        }
+        let current = sel.get();
+        let next = status.with(|s| match s {
+            Some(s) => pending_selection(s, current.as_ref()),
+            None => current.clone(),
+        });
+        if next != current {
+            sel.set(next);
+        }
+    });
     // #94: la fila WIP del Historial puede pedir abrir un archivo concreto aquí.
     let changes_focus = store.changes_focus(&repo);
     Effect::new(move |_| {
@@ -658,7 +773,9 @@ pub fn ChangesView(
     // F-07: al seleccionar un archivo en conflicto se carga su editor de bloques.
     // A8 (#412): las resoluciones sin guardar se conservan mientras el archivo y su huella no
     // cambien (el `ConflictFileDto` no se vuelve a escribir y el editor no se recrea).
+    let conflict_gate = StoredValue::new(LoadGate::<String>::default());
     let clear_conflict = move || {
+        conflict_gate.update_value(LoadGate::cancel);
         conflict_file.set(None);
         conflict_error.set(None);
     };
@@ -680,14 +797,21 @@ pub fn ChangesView(
         if !ShownFile::is_target(shown.as_ref(), &p, false) {
             clear_conflict();
         }
+        let Some(ticket) = conflict_gate.try_update_value(|g| g.begin(p.clone())) else {
+            return;
+        };
         let repo = path.get_value();
         spawn(async move {
-            match call(VcConflictFile {
+            let result = call(VcConflictFile {
                 repo,
                 path: p.clone(),
             })
-            .await
-            {
+            .await;
+            // Se eligió otro archivo mientras tanto: su editor no puede mostrar este.
+            if conflict_gate.try_with_value(|g| g.accepts(ticket.id)) != Some(true) {
+                return;
+            }
+            match result {
                 Ok(file) => {
                     let reloaded = ShownFile::new(p, false, file.fingerprint.clone());
                     let Some(current) = conflict_file.try_with_untracked(|f| {
@@ -932,7 +1056,11 @@ pub fn ChangesView(
                 .unwrap_or_default()
         })
     });
-    let conflict_selected = move || sel.with(|s| s.as_ref().is_some_and(|(p, _)| is_conflicted(p)));
+    // F-07.2: `Memo`, no cierres. El editor de conflictos guarda dentro las resoluciones sin
+    // guardar; si el panel dependiera del estado entero, cada refresco lo recrearía vacío.
+    let conflict_selected =
+        Memo::new(move |_| sel.with(|s| s.as_ref().is_some_and(|(p, _)| is_conflicted(p))));
+    let conflict_loaded = Memo::new(move |_| conflict_file.with(Option::is_some));
     let selected_path =
         move || sel.with(|s| s.as_ref().map(|(p, _)| p.clone()).unwrap_or_default());
     let open_conflict = move |p: Vec<String>| {
@@ -943,6 +1071,7 @@ pub fn ChangesView(
     // F-11: abre el commit existente del grafo con su detalle ya montado.
     let open_commit = Callback::new(move |hash: String| {
         let repo = path.get_value();
+        leave();
         store.select_commit(&repo, Some(hash));
         store.set_view(&base_tab.get_value(), RepoView::Graph);
     });
@@ -951,6 +1080,7 @@ pub fn ChangesView(
         let Some((file, _)) = sel.get_untracked() else {
             return;
         };
+        leave();
         store.open_file_history(
             &base_tab.get_value(),
             FileHistoryTarget {
@@ -963,6 +1093,30 @@ pub fn ChangesView(
 
     view! {
         <Show when=has_status fallback=|| view! { <Empty title=move || t("changes.loading") /> }>
+            <div class=move || if expanded.get() { "commit-review-overlay" } else { "changes-inline" }>
+            <div
+                class=move || if expanded.get() { "commit-review-modal" } else { "changes-inline" }
+                role=move || expanded.get().then_some("dialog")
+                aria-modal=move || expanded.get().then_some("true")
+                aria-labelledby={
+                    let id = review_title.clone();
+                    move || expanded.get().then(|| id.clone())
+                }
+                tabindex="-1"
+                node_ref=review_ref
+            >
+            {
+                let id = review_title.clone();
+                move || {
+                    expanded.get().then(|| view! {
+                        <ReviewHead
+                            title=Signal::derive(|| t("commit_review.title_pending"))
+                            id=id.clone()
+                            on_close=move |()| expanded.set(false)
+                        />
+                    })
+                }
+            }
             <div class="changes">
                 <div class="lists">
                     {move || {
@@ -1005,6 +1159,7 @@ pub fn ChangesView(
                             sel=sel
                             on_action=open_conflict
                             action_label=move || t("changes.open_all")
+                            row_action="changes.open_file"
                             submodules=submodules
                     />
                     </Show>
@@ -1026,6 +1181,7 @@ pub fn ChangesView(
                         sel=sel
                         on_action=move |p| act(true, p)
                         action_label=move || t("changes.stage_all")
+                        row_action="changes.stage_file"
                         on_discard=move |p| discard.set(Some(p))
                         on_context=move |m| ignore_menu.set(Some(m))
                         submodules=submodules
@@ -1039,6 +1195,7 @@ pub fn ChangesView(
                         sel=sel
                         on_action=move |p| act(false, p)
                         action_label=move || t("changes.unstage_all")
+                        row_action="changes.unstage_file"
                         submodules=submodules
                         on_submodule=open_submodules
                         lfs_paths=lfs_paths
@@ -1064,6 +1221,10 @@ pub fn ChangesView(
                                     <div class="list-header">
                                         <span class="mono ellipsis">{p}</span>
                                         <span class="row" style="gap: 4px">
+                                            {move || {
+                                                (on_leave.is_none() && !expanded.get())
+                                                    .then(|| view! { <ReviewButton on_open=move |()| expanded.set(true) /> })
+                                            }}
                                             <ExternalToolButton
                                                 repo=path.get_value()
                                                 path=tool_path
@@ -1118,7 +1279,7 @@ pub fn ChangesView(
                             })
                     }}
                     {move || {
-                        (file_panel.get() == FilePanel::Diff && !conflict_selected())
+                        (file_panel.get() == FilePanel::Diff && !conflict_selected.get())
                             .then(|| {
                                 view! {
                                     <div class="diff-actions" role="toolbar" aria-label=move || t("changes.diff_actions")>
@@ -1215,7 +1376,7 @@ pub fn ChangesView(
                             }
                                 .into_any();
                         }
-                        if conflict_selected() {
+                        if conflict_selected.get() {
                             if let Some(error) = conflict_error.get() {
                                 return view! {
                                     <div class="callout danger diff-error" role="alert">
@@ -1233,7 +1394,7 @@ pub fn ChangesView(
                                 }
                                     .into_any();
                             }
-                            if conflict_file.with(Option::is_none) {
+                            if !conflict_loaded.get() {
                                 return view! { <Empty title=move || t("changes.loading_conflict") /> }.into_any();
                             }
                             return view! {
@@ -1320,7 +1481,7 @@ pub fn ChangesView(
                                                 None => {
                                                     let c = confidence.unwrap_or(ConflictConfidenceDto::Low);
                                                     view! {
-                                                        <span class=confidence_css(c)>{confidence_text(c)}</span>
+                                                        <span class=confidence_css(c)>{move || confidence_text(c)}</span>
                                                     }
                                                         .into_any()
                                                 }
@@ -1537,6 +1698,8 @@ pub fn ChangesView(
                         on_changed=move |()| on_changed.run(())
                     />
                 </Show>
+            </div>
+            </div>
             </div>
         </Show>
     }

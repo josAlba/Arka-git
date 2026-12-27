@@ -127,10 +127,13 @@ impl Handler<ListProfiles> for ListProfilesHandler {
                 .email
                 .as_deref()
                 .and_then(|email| list.iter().find(|p| p.email.eq_ignore_ascii_case(email)));
-            let by_name = g
-                .user_name
-                .as_deref()
-                .and_then(|name| list.iter().find(|p| p.user_name.eq_ignore_ascii_case(name)));
+            // Mismo criterio que al sincronizar: el nombre solo identifica al perfil activo.
+            let by_name = g.user_name.as_deref().and_then(|name| {
+                list.iter().find(|p| {
+                    active_profile_id.as_deref() == Some(p.id.as_str())
+                        && p.user_name.eq_ignore_ascii_case(name)
+                })
+            });
             by_email.or(by_name).map(|p| p.id.clone())
         });
         let global_differs = match &global {
@@ -526,12 +529,17 @@ impl Handler<SyncGlobalIdentity> for SyncGlobalIdentityHandler {
         };
         mutate(self.store.as_ref(), |profiles| {
             let list = profiles.list();
+            // Con otro email, el mismo nombre solo identifica al perfil que ya era el global: los
+            // demás son de la misma persona con otra cuenta y su email no se toca.
+            let active = profiles.active_profile_id();
             let existing = list
                 .iter()
                 .find(|p| p.email.eq_ignore_ascii_case(&email))
                 .or_else(|| {
-                    list.iter()
-                        .find(|p| p.user_name.eq_ignore_ascii_case(&user_name))
+                    list.iter().find(|p| {
+                        active == Some(p.id.as_str())
+                            && p.user_name.eq_ignore_ascii_case(&user_name)
+                    })
                 });
             let (id, label, color, created, updated) = match existing {
                 Some(p) => {
@@ -1134,9 +1142,34 @@ mod tests {
     }
 
     #[test]
-    fn f_20_1_sincronizar_actualiza_por_nombre_si_cambia_el_email() {
+    fn f_20_1_sincronizar_no_cambia_el_email_de_otro_perfil_con_el_mismo_nombre() {
+        let (s, ids) = (store(), Arc::new(SeqIds::default()));
+        let work = save(&s, &ids, dto()).unwrap();
+        let git = FakeGitIdentity::new();
+        git.config.lock().unwrap().global = identity_ports::GitIdentity {
+            user_name: Some("Ana G.".into()),
+            email: Some("ana@personal.com".into()),
+            ..Default::default()
+        };
+        let git = Arc::new(git);
+        assert_eq!(list_with(&s, &git).global_profile_id, None);
+        let result = sync_global(&s, &ids, &git).unwrap();
+        assert!(result.created);
+        assert_ne!(result.profile.id, work.id);
+        let profiles = list(&s).profiles;
+        assert_eq!(profiles.len(), 2);
+        assert!(
+            profiles
+                .iter()
+                .any(|p| p.id == work.id && p.email == dto().email)
+        );
+    }
+
+    #[test]
+    fn f_20_1_sincronizar_actualiza_por_nombre_el_perfil_activo_si_cambia_el_email() {
         let (s, ids) = (store(), Arc::new(SeqIds::default()));
         let id = save(&s, &ids, dto()).unwrap().id;
+        set_global(&s, &Arc::new(FakeGitIdentity::new()), &id).unwrap();
         let git = FakeGitIdentity::new();
         git.config.lock().unwrap().global = identity_ports::GitIdentity {
             user_name: Some("Ana G.".into()),

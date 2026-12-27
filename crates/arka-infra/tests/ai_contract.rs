@@ -148,6 +148,8 @@ enum Mode {
     Status(u16),
     Empty,
     Truncated,
+    /// Texto a medias y límite de tokens.
+    Cut,
     Refusal,
     Hang,
 }
@@ -236,6 +238,7 @@ impl Dialect {
             ),
             Mode::Empty => ok("text/event-stream", self.text_stream(&[], stop)),
             Mode::Truncated => ok("text/event-stream", self.text_stream(&[], limit)),
+            Mode::Cut => ok("text/event-stream", self.text_stream(&["Hola"], limit)),
             Mode::Refusal => ok(
                 "text/event-stream",
                 self.text_stream(&["Lo siento"], refusal),
@@ -345,6 +348,19 @@ async fn ai_completion_contract(name: &str, kind: AiProviderKind, dialect: Diale
     assert_eq!(
         (done.text.as_str(), done.model.as_deref()),
         ("Hola mundo", Some(SERVED_MODEL)),
+        "{name}"
+    );
+    assert!(!done.truncated, "{name}");
+
+    // una respuesta a medias se entrega marcada como cortada
+    let srv = server(dialect, Mode::Cut).await;
+    let done = make(&srv.base)
+        .complete_reporting(request("m", 100), "key", &Ctx::default())
+        .await
+        .expect(name);
+    assert_eq!(
+        (done.text.as_str(), done.truncated),
+        ("Hola", true),
         "{name}"
     );
 
