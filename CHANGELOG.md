@@ -4,6 +4,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-27
+
 ### Añadido
 
 - **Buscador en el selector de worktrees** (F-16.1): filtra por rama o carpeta, resalta la coincidencia y se maneja
