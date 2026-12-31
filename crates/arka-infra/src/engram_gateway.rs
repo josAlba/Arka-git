@@ -119,6 +119,15 @@ fn parse_observations(body: &str) -> AppResult<Vec<EngramObservationDto>> {
         .collect())
 }
 
+/// Error de [`EngramHttp::get`] cuando Engram no tiene nada guardado del proyecto.
+const UNKNOWN_PROJECT: &str = "engram.unknown-project";
+
+/// ¿El cuerpo de un 404 dice que el proyecto no existe (y no que falta la ruta)?
+fn is_unknown_project(body: &str) -> bool {
+    serde_json::from_str::<Value>(body)
+        .is_ok_and(|v| v.get("code").and_then(Value::as_str) == Some("unknown_project"))
+}
+
 /// Adaptador HTTP del puerto [`EngramGateway`].
 #[derive(Clone)]
 pub struct EngramHttp {
@@ -279,12 +288,31 @@ impl EngramHttp {
             .await
             .map_err(|e| DomainError::new("engram.http", e.to_string()))?;
         if !status.is_success() {
+            let code = if status == reqwest::StatusCode::NOT_FOUND && is_unknown_project(&body) {
+                UNKNOWN_PROJECT
+            } else {
+                "engram.http"
+            };
             return Err(DomainError::new(
-                "engram.http",
+                code,
                 format!("Engram respondió {status}: {}", body.trim()),
             ));
         }
         Ok(body)
+    }
+
+    /// Observaciones de `path`. Engram responde 404 si nadie ha guardado nada en el proyecto:
+    /// para la vista es una memoria vacía, no un fallo.
+    async fn observations(
+        &self,
+        path: &str,
+        query: &[(&str, String)],
+    ) -> AppResult<Vec<EngramObservationDto>> {
+        match self.get(path, query).await {
+            Ok(body) => parse_observations(&body),
+            Err(e) if e.code == UNKNOWN_PROJECT => Ok(Vec::new()),
+            Err(e) => Err(e),
+        }
     }
 
     fn scope(project: Option<&str>) -> (&'static str, String) {
@@ -379,13 +407,11 @@ impl EngramGateway for EngramHttp {
         project: Option<&str>,
         limit: u32,
     ) -> AppResult<Vec<EngramObservationDto>> {
-        let body = self
-            .get(
-                "/observations/recent",
-                &[Self::scope(project), ("limit", limit.to_string())],
-            )
-            .await?;
-        parse_observations(&body)
+        self.observations(
+            "/observations/recent",
+            &[Self::scope(project), ("limit", limit.to_string())],
+        )
+        .await
     }
 
     async fn search(
@@ -394,17 +420,15 @@ impl EngramGateway for EngramHttp {
         project: Option<&str>,
         limit: u32,
     ) -> AppResult<Vec<EngramObservationDto>> {
-        let body = self
-            .get(
-                "/search",
-                &[
-                    ("q", query.to_string()),
-                    Self::scope(project),
-                    ("limit", limit.to_string()),
-                ],
-            )
-            .await?;
-        parse_observations(&body)
+        self.observations(
+            "/search",
+            &[
+                ("q", query.to_string()),
+                Self::scope(project),
+                ("limit", limit.to_string()),
+            ],
+        )
+        .await
     }
 
     async fn start(&self) -> AppResult<()> {
@@ -730,6 +754,55 @@ mod tests {
         assert_eq!(health.as_deref(), Some("1.2.3"));
     }
 
+    /// Engram falso que responde siempre lo mismo.
+    async fn engram_replying(status: &'static str, body: &'static str) -> EngramHttp {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let _ = socket.read(&mut [0; 2048]).await;
+                let response = format!(
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(response.as_bytes()).await;
+            }
+        });
+        EngramHttp::new(base)
+    }
+
+    #[tokio::test]
+    async fn f_44_un_proyecto_sin_memoria_es_una_lista_vacia() {
+        let gateway = engram_replying(
+            "404 Not Found",
+            r#"{"available_projects":["otro"],"code":"unknown_project","error":"project \"arka\" not found"}"#,
+        )
+        .await;
+        assert!(gateway.recent(Some("arka"), 5).await.unwrap().is_empty());
+        assert!(
+            gateway
+                .search("x", Some("arka"), 5)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn f_44_otros_fallos_de_engram_siguen_siendo_errores() {
+        for (status, body) in [
+            ("404 Not Found", "404 page not found"),
+            ("404 Not Found", r#"{"error":"not found"}"#),
+            ("500 Internal Server Error", r#"{"code":"unknown_project"}"#),
+        ] {
+            let gateway = engram_replying(status, body).await;
+            let err = gateway.recent(Some("arka"), 5).await.unwrap_err();
+            assert_eq!(err.code, "engram.http", "{status} {body}");
+            assert!(err.message.contains(body), "{}", err.message);
+        }
+    }
+
     /// Repite en otro proceso las pruebas contra un Engram local, con un proxy que no existe.
     #[tokio::test]
     async fn f_44_engram_no_pasa_por_el_proxy_del_entorno() {
@@ -821,6 +894,14 @@ mod tests {
         assert_eq!(recent[0].kind, "discovery");
         let found = gateway.search("puente", None, 10).await.unwrap();
         assert_eq!(found.len(), 1);
+        // Un proyecto en el que nadie ha guardado nada no es un fallo.
+        assert!(
+            gateway
+                .recent(Some("sin-memoria"), 10)
+                .await
+                .unwrap()
+                .is_empty()
+        );
         let _ = server.kill().await;
     }
 }
