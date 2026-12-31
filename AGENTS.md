@@ -1,5 +1,14 @@
 # Arka Git — Agentes y Workflow de Desarrollo
 
+## Frontend de Arka Git
+
+Antes de modificar el frontend, **lee y aplica [arka-git-theme](.agents/skills/arka-git-theme/SKILL.md)**. Se aplica también a cambios puntuales en Leptos, CSS, iconos, gráficos, animaciones, accesibilidad y apariencia de las ventanas.
+
+Al terminar, revisa el diff visual y deja en el resumen una decisión justificada sobre la skill.
+
+- **Actualízala en el mismo cambio** si introduces o modificas una regla reutilizable, un componente compartido, una variante, un estado, un token, el comportamiento visual o una referencia que quede obsoleta. Sincroniza también la especificación y las pruebas afectadas.
+- **Consérvala** si solo aplicas un patrón existente, corriges una desviación local o ajustas contenido sin cambiar las pautas. Si el arreglo revela una regla que falta y sirve a más vistas, documéntala.
+
 ## Propósito
 Documentar el flujo de trabajo con agentes (subagentes) para implementar issues del proyecto Arka Git.
 
