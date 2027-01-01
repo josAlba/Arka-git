@@ -3596,6 +3596,9 @@ bugs, descubrimientos…). Arka la integra en dos sitios, sin exigirla: sin Engr
 - Arka habla con el servicio HTTP local de Engram (`127.0.0.1:7437`, `ENGRAM_PORT` o `ENGRAM_HTTP_URL`); nunca abre su
   SQLite. Si Engram está instalado pero el servicio no responde, la vista ofrece «Iniciar Engram» (`engram run -d`).
 - Sin Engram instalado, la vista explica qué es y enlaza a Ajustes → Software de terceros.
+- Un proyecto en el que aún no se ha guardado nada (Engram responde 404 `unknown_project`) se muestra como una lista
+  vacía, no como un error. Cualquier otro fallo sí es un error: la causa es legible y la respuesta original de Engram
+  queda en «Detalle técnico».
 - La vista es de solo lectura: quien escribe en la memoria son los agentes (F-44.2).
 
 ### F-44.2 MCP de Arka con la memoria de Engram incluida

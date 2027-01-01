@@ -177,7 +177,7 @@ pub fn explain_git_error(code: &str, stderr: &str) -> ErrorExplanation {
             let cause = if code == "git.failed" || message.is_empty() {
                 t("errors.unknown_cause")
             } else {
-                message.to_string()
+                readable_message(message)
             };
             (t("errors.unknown_title"), cause, t("errors.unknown_action"))
         }
@@ -186,6 +186,27 @@ pub fn explain_git_error(code: &str, stderr: &str) -> ErrorExplanation {
         title,
         cause,
         action,
+    }
+}
+
+/// Mensaje sin el JSON con el que respondió un servicio: deja lo que lo precede y el texto de
+/// `error`, `error.message` o `message`. El original completo sigue en [`technical_detail`].
+fn readable_message(message: &str) -> String {
+    let Some((prefix, json)) = message.find('{').and_then(|start| {
+        let json = serde_json::from_str::<serde_json::Value>(&message[start..]).ok()?;
+        Some((message[..start].trim().trim_end_matches(':'), json))
+    }) else {
+        return message.to_string();
+    };
+    let text = ["/error", "/error/message", "/message"]
+        .iter()
+        .find_map(|path| json.pointer(path)?.as_str())
+        .map_or("", str::trim);
+    match (prefix.is_empty(), text.is_empty()) {
+        (false, false) => format!("{prefix}: {text}"),
+        (false, true) => prefix.to_string(),
+        (true, false) => text.to_string(),
+        (true, true) => message.to_string(),
     }
 }
 
@@ -338,6 +359,30 @@ mod tests {
 
         let app = explain_git_error("ssh.connection-not-found", "La conexión SSH ya no existe");
         assert_eq!(app.cause, "La conexión SSH ya no existe");
+    }
+
+    #[test]
+    fn f_44_a_json_reply_is_summarised_in_the_cause_and_kept_in_the_detail() {
+        let raw = r#"Engram respondió 400 Bad Request: {"code":"bad","error":"limit \"x\" is not valid"}"#;
+        assert_eq!(
+            explain_git_error("engram.http", raw).cause,
+            r#"Engram respondió 400 Bad Request: limit "x" is not valid"#
+        );
+        assert!(technical_detail("engram.http", raw).contains(r#""code":"bad""#));
+
+        let cause = |message: &str| explain_git_error("x.http", message).cause;
+        assert_eq!(
+            cause(r#"Falló: {"error":{"message":"sin saldo"}}"#),
+            "Falló: sin saldo"
+        );
+        assert_eq!(cause(r#"{"message":"sin saldo"}"#), "sin saldo");
+        assert_eq!(cause(r#"Falló (500): {"code":7}"#), "Falló (500)");
+        // Sin nada legible o sin JSON válido, el mensaje no se toca.
+        assert_eq!(cause(r#"{"code":7}"#), r#"{"code":7}"#);
+        assert_eq!(
+            cause("Usa stash@{0} para volver"),
+            "Usa stash@{0} para volver"
+        );
     }
 
     #[test]
