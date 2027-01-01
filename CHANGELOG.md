@@ -4,6 +4,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+## [0.24.1] - 2027-01-01
+
 ### Corregido
 
 - **Engram** (F-44.1): un proyecto sin memoria guardada se muestra como una lista vacía en vez de un error 404.
