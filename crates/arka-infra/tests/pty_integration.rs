@@ -293,9 +293,19 @@ fn f_18_2_cerrar_termina_los_trabajos_aunque_el_shell_no_los_avise() {
 
 #[test]
 fn f_18_2_un_trabajo_lanzado_con_nohup_sobrevive_al_cierre() {
-    let (session, job) =
-        session_with_background_job("/bin/sh", &[], "nohup sleep 60 >/dev/null 2>&1");
+    // El shell da el PID antes de que `nohup` llegue a ignorar `SIGHUP`. El marcador lo crea la
+    // orden que `nohup` ejecuta, así que cuando existe el trabajo ya está protegido.
+    let dir = tempfile::tempdir().unwrap();
+    let marker = dir.path().join("protegido");
+    let job = format!(
+        "nohup sh -c ': >\"$0\"; exec sleep 60' '{}' >/dev/null 2>&1",
+        marker.display()
+    );
+    let (session, job) = session_with_background_job("/bin/sh", &[], &job);
     let shell = session.pid().unwrap();
+    wait_until("`nohup` protege al trabajo", Duration::from_secs(5), || {
+        marker.exists()
+    });
 
     session.close();
 
