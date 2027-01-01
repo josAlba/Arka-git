@@ -268,3 +268,18 @@ fn file_stage_position_stays_on_one_line() {
     assert!(has_decl(&rules, "flex: none"));
     assert!(has_decl(&rules, "white-space: nowrap"));
 }
+
+#[test]
+fn a_long_error_message_wraps_inside_its_card() {
+    let css = css();
+    assert!(has_decl(
+        &rule_bodies(&css, ".error-state"),
+        "grid-template-columns: minmax(0, 1fr)"
+    ));
+    for selector in [".error-state-cause", ".error-state-action"] {
+        assert!(
+            has_decl(&rule_bodies(&css, selector), "overflow-wrap: anywhere"),
+            "{selector} debe partir las cadenas largas"
+        );
+    }
+}
