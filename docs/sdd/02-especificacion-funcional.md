@@ -3440,6 +3440,8 @@ Issue #258. Relacionado con F-08.1 (fetch automático), F-18 (terminal), F-19.5,
 ### F-42.2 Bandeja del sistema
 - Icono (el de la app) con «Abrir Arka», una línea de estado «N tareas en curso» (streams activos) y «Salir». Clic
   izquierdo o «Abrir Arka» muestran y enfocan la ventana.
+- macOS: el icono es la silueta del logo como imagen plantilla (`icons/tray-template.png`), sin colores; el sistema la
+  pinta en blanco o negro según la barra de menús.
 - Linux: hay bandeja si está la librería de AppIndicator (`libayatana-appindicator3` / `libappindicator3`) y un host
   StatusNotifier en el bus de sesión. Sin ella, «segundo plano» cae a «salir»; la UI avisa una vez (toast) y el ajuste
   lo explica. `ARKA_NO_TRAY=1` fuerza ese modo.
