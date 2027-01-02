@@ -4,6 +4,11 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+### Cambiado
+
+- **Barra de menús de macOS** (F-42.2): el icono de Arka es monocromo, como el resto, y se adapta a la barra clara u
+  oscura.
+
 ## [0.24.1] - 2027-01-01
 
 ### Corregido

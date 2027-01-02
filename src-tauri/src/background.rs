@@ -17,6 +17,7 @@ use arka_core::settings::domain::{
 };
 use arka_core::shared::Ctx;
 use serde::Serialize;
+use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State, WindowEvent, Wry};
@@ -295,6 +296,15 @@ pub fn should_prevent_exit<R: Runtime>(app: &AppHandle<R>) -> bool {
     false
 }
 
+/// Icono de la bandeja y si es una plantilla. En macOS es la silueta del logo: el sistema solo usa
+/// su transparencia y la pinta en blanco o negro según la barra de menús, como el resto.
+fn tray_icon(macos: bool, app_icon: Option<&Image<'_>>) -> Option<(Image<'static>, bool)> {
+    if macos {
+        return Some((tauri::include_image!("icons/tray-template.png"), true));
+    }
+    app_icon.map(|icon| (icon.clone().to_owned(), false))
+}
+
 /// Crea el icono de la bandeja si el sistema tiene una. Devuelve si quedó disponible.
 pub fn setup_tray(app: &AppHandle<Wry>) -> bool {
     let language = settings(app).language;
@@ -338,8 +348,10 @@ pub fn setup_tray(app: &AppHandle<Wry>) -> bool {
                     show_main(tray.app_handle());
                 }
             });
-        if let Some(icon) = app.default_window_icon() {
-            builder = builder.icon(icon.clone());
+        if let Some((icon, template)) =
+            tray_icon(cfg!(target_os = "macos"), app.default_window_icon())
+        {
+            builder = builder.icon(icon).icon_as_template(template);
         }
         builder.build(app)?;
         Ok(TrayItems { open, status, quit })
@@ -634,6 +646,25 @@ mod tests {
         assert!(appindicator_present(&dirs, |p| {
             p == Path::new("/usr/lib/libappindicator3.so.1")
         }));
+    }
+
+    #[test]
+    fn f_42_2_el_icono_de_la_barra_de_menus_de_macos_es_una_plantilla_monocroma() {
+        let (icon, template) = tray_icon(true, None).expect("icono de macOS");
+        assert!(template);
+        let pixels = icon.rgba().as_chunks::<4>().0;
+        assert!(pixels.iter().all(|p| p[..3] == [0, 0, 0]), "sin colores");
+        assert!(pixels.iter().any(|p| p[3] == 255), "hay dibujo");
+        assert_eq!(pixels[0][3], 0, "fondo transparente");
+    }
+
+    #[test]
+    fn f_42_2_fuera_de_macos_la_bandeja_usa_el_icono_de_la_app() {
+        let app_icon = Image::new_owned(vec![1, 2, 3, 255], 1, 1);
+        let (icon, template) = tray_icon(false, Some(&app_icon)).expect("icono de la app");
+        assert!(!template);
+        assert_eq!(icon.rgba(), app_icon.rgba());
+        assert!(tray_icon(false, None).is_none());
     }
 
     #[test]
