@@ -41,10 +41,18 @@ enum HookAction {
 }
 
 #[component]
-pub fn RepoHooksView(repo: String) -> impl IntoView {
+pub fn RepoHooksView(
+    repo: String,
+    /// Repositorio de la pestaña (lleva los avisos de cambio; `repo` puede ser un worktree).
+    request_repo: String,
+) -> impl IntoView {
     let store = Store::get();
     let path = StoredValue::new(repo);
+    let state = store.repo(&request_repo);
     let hooks = use_async(move || {
+        // Un checkout, un pull o un cambio hecho fuera de Arka puede traer o quitar hooks.
+        state.tick.track();
+        state.status_tick.track();
         call(VcHooks {
             repo: path.get_value(),
         })
@@ -90,6 +98,8 @@ pub fn RepoHooksView(repo: String) -> impl IntoView {
 
     let rows = move || {
         hooks.data.with(|h: &Option<HooksDto>| match h {
+            // El error ya se explica encima de la lista.
+            None if hooks.error.with(Option::is_some) => ().into_any(),
             None => view! { <Empty title=move || t("hooks.loading") /> }.into_any(),
             Some(h) if h.hooks.is_empty() => view! {
                 <li class="hooks-empty">
@@ -97,6 +107,9 @@ pub fn RepoHooksView(repo: String) -> impl IntoView {
                         <Icon name="terminal" /><Icon name="webhook" /><Icon name="commit" />
                     </div>
                     <h3>{move || t("hooks.empty")}</h3>
+                    {h.dir_missing.then(|| h.hooks_path.clone()).flatten().map(|p| view! {
+                        <p class="hooks-dir-missing">{move || tf("hooks.dir_missing", &[("path", p.clone())])}</p>
+                    })}
                     <p>{move || t("hooks.example_description")}</p>
                     <code class="hooks-example"><Icon name="check" />{move || t("hooks.example_message")}</code>
                     {install()}
@@ -212,6 +225,9 @@ pub fn RepoHooksView(repo: String) -> impl IntoView {
         hooks.data.with(|h: &Option<HooksDto>| {
             h.clone().map(|h| {
                 let old_git = !h.git_hook_run;
+                let shadowed = h.shadowed.join(", ");
+                // Con hooks a la vista, un README o un script auxiliar al lado es lo normal.
+                let unrecognized = if h.hooks.is_empty() { h.unrecognized.join(", ") } else { String::new() };
                 view! {
                     <div class="hooks-meta">
                         <Icon name="folder" />
@@ -230,6 +246,12 @@ pub fn RepoHooksView(repo: String) -> impl IntoView {
                             .map(|m| view! { <span class="badge hook-manager">{manager_label(*m)}</span> })
                             .collect_view()}
                     </div>
+                    {(!shadowed.is_empty()).then(|| view! {
+                        <Callout kind="warn">{move || tf("hooks.shadowed", &[("names", shadowed.clone())])}</Callout>
+                    })}
+                    {(!unrecognized.is_empty()).then(|| view! {
+                        <Callout kind="info">{move || tf("hooks.unrecognized", &[("names", unrecognized.clone())])}</Callout>
+                    })}
                     {old_git.then(|| view! { <Callout kind="info">{move || t("hooks.no_git_hook_run")}</Callout> })}
                 }
             })

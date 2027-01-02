@@ -284,6 +284,34 @@ impl GitHooks {
         (dir, hooks_path)
     }
 
+    /// Archivos de la carpeta por defecto (`<común>/hooks`), que git ignora si `core.hooksPath`
+    /// apunta a otra (`dir`). `--git-path hooks` no sirve: ya aplica `core.hooksPath`.
+    async fn default_files(&self, repo: &str, dir: &Path) -> Vec<String> {
+        let Some(common) = self
+            .git
+            .try_exec(repo, &git_args!["rev-parse", "--git-common-dir"])
+            .await
+        else {
+            return Vec::new();
+        };
+        let default = Path::new(repo).join(common.trim()).join("hooks");
+        let same = match (default.canonicalize(), dir.canonicalize()) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => false,
+        };
+        if same {
+            return Vec::new();
+        }
+        // Informativo: si no se puede leer, no hay nada que avisar.
+        let mut names: Vec<String> = list_files(&default)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(name, ..)| name)
+            .collect();
+        names.sort();
+        names
+    }
+
     /// Ruta de un archivo dentro de la carpeta de hooks (sin separadores ni `..`).
     async fn file(&self, repo: &str, file_name: &str) -> AppResult<PathBuf> {
         if file_name.is_empty()
@@ -319,31 +347,58 @@ fn read_head(path: &Path, limit: usize) -> std::io::Result<(String, bool)> {
     Ok((String::from_utf8_lossy(&buf).into_owned(), truncated))
 }
 
+/// Archivos (no carpetas) de `dir`: nombre, ruta y metadatos.
+fn list_files(dir: &Path) -> std::io::Result<Vec<(String, PathBuf, std::fs::Metadata)>> {
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        // `metadata` sigue enlaces simbólicos (husky y otros enlazan sus scripts).
+        let Ok(meta) = std::fs::metadata(&path) else {
+            continue;
+        };
+        if meta.is_file() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            files.push((name, path, meta));
+        }
+    }
+    Ok(files)
+}
+
 #[async_trait]
 impl HookGateway for GitHooks {
     async fn snapshot(&self, repo: &str) -> AppResult<HookSnapshot> {
         let (dir, hooks_path) = self.dir(repo).await;
         let mut files = Vec::new();
-        if let Ok(entries) = std::fs::read_dir(&dir) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                // `metadata` sigue enlaces simbólicos (husky y otros enlazan sus scripts).
-                let Ok(meta) = std::fs::metadata(&path) else {
-                    continue;
-                };
-                if !meta.is_file() {
-                    continue;
-                }
-                files.push(HookFile {
-                    file_name: entry.file_name().to_string_lossy().into_owned(),
-                    path: path.to_string_lossy().into_owned(),
-                    executable: is_executable(&meta),
-                    head: read_head(&path, HEAD_BYTES)
-                        .map(|(h, _)| h)
-                        .unwrap_or_default(),
-                });
+        // Solo «no existe» equivale a «sin hooks»; cualquier otro fallo (permisos, privacidad de
+        // macOS…) se cuenta para no afirmar que el repositorio no tiene hooks.
+        let (entries, dir_missing) = match list_files(&dir) {
+            Ok(entries) => (entries, false),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Vec::new(), true),
+            Err(e) => {
+                return Err(DomainError::new(
+                    "hook.io",
+                    format!(
+                        "No se puede leer la carpeta de hooks {}: {e}",
+                        dir.to_string_lossy()
+                    ),
+                ));
             }
+        };
+        for (file_name, path, meta) in entries {
+            files.push(HookFile {
+                file_name,
+                executable: is_executable(&meta),
+                head: read_head(&path, HEAD_BYTES)
+                    .map(|(h, _)| h)
+                    .unwrap_or_default(),
+                path: path.to_string_lossy().into_owned(),
+            });
         }
+        let default_files = match &hooks_path {
+            Some(_) => self.default_files(repo, &dir).await,
+            None => Vec::new(),
+        };
         files.sort_by(|a, b| a.file_name.cmp(&b.file_name));
         let root = self.toplevel(repo).await;
         let markers = MARKERS
@@ -359,7 +414,9 @@ impl HookGateway for GitHooks {
         Ok(HookSnapshot {
             dir: dir.to_string_lossy().into_owned(),
             hooks_path,
+            dir_missing,
             files,
+            default_files,
             markers,
             git_version,
             last_runs: self.log.runs(repo),

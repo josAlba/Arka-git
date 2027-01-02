@@ -4,6 +4,12 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
 
 ## [Unreleased]
 
+### Corregido
+
+- **Hooks** (F-29.1): la vista ya no dice «Aún no hay hooks» cuando no puede leer la carpeta. Explica si
+  `core.hooksPath` apunta a una carpeta que no existe, si los archivos no tienen nombre de hook o si git ignora los de
+  `.git/hooks`, y se recarga al cambiar de rama o volver a la ventana.
+
 ## [0.24.1] - 2027-01-01
 
 ### Corregido

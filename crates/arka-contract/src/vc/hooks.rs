@@ -63,6 +63,15 @@ pub struct HooksDto {
     #[serde(default)]
     pub managers: Vec<HookManagerDto>,
     pub hooks: Vec<HookDto>,
+    /// La carpeta efectiva no existe (p. ej. `core.hooksPath` apunta a una que no está en esta rama).
+    #[serde(default)]
+    pub dir_missing: bool,
+    /// Archivos de la carpeta cuyo nombre no reconoce git (`pre-commit.sh`…): no se ejecutan.
+    #[serde(default)]
+    pub unrecognized: Vec<String>,
+    /// Hooks activos de `.git/hooks` que git ignora porque `core.hooksPath` apunta a otra carpeta.
+    #[serde(default)]
+    pub shadowed: Vec<String>,
     /// git ≥ 2.36: «Ejecutar ahora» usa `git hook run`.
     #[serde(default)]
     pub git_hook_run: bool,

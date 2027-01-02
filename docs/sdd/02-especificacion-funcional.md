@@ -2192,6 +2192,11 @@ hook se ejecutó, su salida y su código, y lo gestiona sin abrir la terminal. R
   `git rev-parse --git-path hooks` (compartida por los worktrees). Se muestran la carpeta y `core.hooksPath`.
 - Solo cuentan los nombres que reconoce git (`man githooks`); los `.sample` se ignoran. `<hook>.disabled` es un hook
   desactivado por Arka. Si conviven ambos, manda el activo.
+- La vista no confunde «sin hooks» con otros casos: si la carpeta no se puede leer, muestra el error (`hook.io`); si
+  `core.hooksPath` apunta a una carpeta que no existe, lo dice (`dirMissing`); si no hay hooks pero sí archivos con
+  nombres que git no reconoce (`pre-commit.sh`), los enumera (`unrecognized`, sin los `.sample`); y avisa de los hooks
+  activos de `.git/hooks` que git ignora por `core.hooksPath` (`shadowed`).
+- Se recarga con el repositorio (checkout, pull, commit…) y al recuperar el foco, además de con «Recargar».
 - Gestores detectados por contenido del script, `core.hooksPath` y archivos de la raíz: **husky** (`.husky`),
   **lefthook** (`lefthook.yml` y variantes), **pre-commit** (`.pre-commit-config.yaml`) y **Arka** (hook de ejemplo).
 - La última salida conocida vive en memoria durante la sesión: la de «Ejecutar ahora» y la de cada operación que

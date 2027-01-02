@@ -344,6 +344,54 @@ async fn f_29_respeta_core_hooks_path_y_detecta_gestores() {
 }
 
 #[tokio::test]
+async fn f_29_githooks_versionado_lista_sus_hooks() {
+    let sb = Sandbox::new().await;
+    sb.hook("pre-push", "exit 0", true);
+    sb.write(".githooks/pre-commit", "#!/bin/sh\nexit 0\n");
+    sb.sh(&["config", "core.hooksPath", ".githooks"]).await;
+    let hooks = sb.hooks().await;
+    assert_eq!(hooks.hooks.len(), 1);
+    assert_eq!(hooks.hooks[0].name, "pre-commit");
+    assert!(!hooks.dir_missing);
+    assert_eq!(hooks.shadowed, vec!["pre-push"]);
+}
+
+#[tokio::test]
+async fn f_29_avisa_si_la_carpeta_de_hooks_path_no_existe_y_hay_hooks_en_git_hooks() {
+    let sb = Sandbox::new().await;
+    sb.hook("pre-commit", "exit 1", true);
+    sb.sh(&["config", "core.hooksPath", ".githooks"]).await;
+    let hooks = sb.hooks().await;
+    assert!(hooks.hooks.is_empty());
+    assert!(hooks.dir_missing);
+    assert_eq!(hooks.shadowed, vec!["pre-commit"]);
+    // Es lo que hace git: el pre-commit de .git/hooks no se ejecuta.
+    sb.stage("a.txt").await;
+    sb.commit("feat: a").await.expect("git ignora .git/hooks");
+}
+
+#[tokio::test]
+async fn f_29_hooks_path_que_apunta_a_git_hooks_no_anula_nada() {
+    let sb = Sandbox::new().await;
+    sb.hook("pre-commit", "exit 0", true);
+    sb.sh(&["config", "core.hooksPath", ".git/hooks"]).await;
+    let hooks = sb.hooks().await;
+    assert_eq!(hooks.hooks.len(), 1);
+    assert!(hooks.shadowed.is_empty());
+}
+
+#[tokio::test]
+async fn f_29_una_carpeta_que_no_se_puede_leer_es_un_error_no_una_lista_vacia() {
+    let sb = Sandbox::new().await;
+    // Un archivo en lugar de la carpeta falla al listar también como root.
+    sb.write(".githooks", "no soy una carpeta");
+    sb.sh(&["config", "core.hooksPath", ".githooks"]).await;
+    let e = sb.gw().snapshot(&sb.repo).await.unwrap_err();
+    assert_eq!(e.code, "hook.io");
+    assert!(e.message.contains(".githooks"), "{}", e.message);
+}
+
+#[tokio::test]
 async fn f_29_push_y_checkout_que_fallan_por_un_hook_lo_identifican() {
     let sb = Sandbox::new().await;
     let remote = sb.base.join("remote.git");
