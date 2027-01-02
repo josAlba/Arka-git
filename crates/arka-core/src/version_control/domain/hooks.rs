@@ -43,6 +43,9 @@ pub const KNOWN_HOOKS: [&str; 28] = [
 /// Sufijo con el que Arka desactiva un hook de forma reversible.
 pub const DISABLED_SUFFIX: &str = ".disabled";
 
+/// Sufijo de las plantillas que `git init` copia en `.git/hooks`.
+const SAMPLE_SUFFIX: &str = ".sample";
+
 /// Hooks que reciben la ruta de un archivo con el mensaje de commit.
 const MESSAGE_HOOKS: [&str; 3] = ["commit-msg", "prepare-commit-msg", "applypatch-msg"];
 
@@ -92,7 +95,11 @@ pub struct HookSnapshot {
     pub dir: String,
     /// `core.hooksPath` si está configurado.
     pub hooks_path: Option<String>,
+    /// La carpeta efectiva no existe.
+    pub dir_missing: bool,
     pub files: Vec<HookFile>,
+    /// Nombres de los archivos de `.git/hooks` cuando `core.hooksPath` apunta a otra carpeta.
+    pub default_files: Vec<String>,
     /// Archivos o carpetas presentes en la raíz del repositorio (`.husky`, `lefthook.yml`…).
     pub markers: Vec<String>,
     /// `git version` (p. ej. `git version 2.43.0`).
@@ -232,7 +239,25 @@ pub fn build_hooks(snapshot: &HookSnapshot) -> HooksDto {
         }
     }
 
+    let unrecognized = snapshot
+        .files
+        .iter()
+        .map(|f| f.file_name.as_str())
+        .filter(|n| classify_hook_file(n).is_none() && !n.ends_with(SAMPLE_SUFFIX))
+        .map(str::to_string)
+        .collect();
+    let shadowed = snapshot
+        .default_files
+        .iter()
+        .filter_map(|n| classify_hook_file(n))
+        .filter(|(_, active)| *active)
+        .map(|(name, _)| name.to_string())
+        .collect();
+
     HooksDto {
+        dir_missing: snapshot.dir_missing,
+        unrecognized,
+        shadowed,
         dir: snapshot.dir.clone(),
         hooks_path: snapshot.hooks_path.clone(),
         managers,
@@ -348,6 +373,7 @@ mod tests {
                 via_git: true,
                 at: "2026-12-08T10:00:00Z".into(),
             }],
+            ..Default::default()
         };
         let dto = build_hooks(&snapshot);
         let names: Vec<_> = dto.hooks.iter().map(|h| h.name.as_str()).collect();
@@ -393,6 +419,26 @@ mod tests {
         });
         assert_eq!(dto.managers, vec![HookManagerDto::Husky]);
         assert_eq!(dto.hooks_path.as_deref(), Some(".husky/_"));
+    }
+
+    #[test]
+    fn f_29_informa_de_los_archivos_que_git_no_reconoce_y_de_los_hooks_anulados() {
+        let dto = build_hooks(&HookSnapshot {
+            files: vec![
+                file("pre-commit.sh", true, ""),
+                file("pre-push.sample", true, ""),
+                file("pre-push", true, ""),
+            ],
+            default_files: vec![
+                "commit-msg".into(),
+                "pre-commit.sample".into(),
+                "pre-push.disabled".into(),
+            ],
+            dir_missing: false,
+            ..Default::default()
+        });
+        assert_eq!(dto.unrecognized, vec!["pre-commit.sh"]);
+        assert_eq!(dto.shadowed, vec!["commit-msg"]);
     }
 
     #[test]

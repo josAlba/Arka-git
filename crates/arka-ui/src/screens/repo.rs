@@ -3100,7 +3100,7 @@ pub fn RepoScreen(repo: String) -> impl IntoView {
                             view! { <RepoSubmodulesView repo=current() on_changed=reload /> }
                                 .into_any()
                         }
-                        RepoView::Hooks => view! { <RepoHooksView repo=current() /> }.into_any(),
+                        RepoView::Hooks => view! { <RepoHooksView repo=current() request_repo=base.get_value() /> }.into_any(),
                         RepoView::Compare => {
                             view! {
                                 <CompareView

@@ -10662,6 +10662,21 @@ pub const DICT: &[Entry] = &[
         "No hooks in this repository yet"
     ),
     entry!(
+        "hooks.dir_missing",
+        "core.hooksPath apunta a «{path}», pero esa carpeta no existe en la rama o worktree actual.",
+        "core.hooksPath points to \"{path}\", but that folder does not exist in the current branch or worktree."
+    ),
+    entry!(
+        "hooks.shadowed",
+        "Hay hooks en .git/hooks que git no ejecuta porque core.hooksPath apunta a otra carpeta: {names}.",
+        "There are hooks in .git/hooks that git does not run because core.hooksPath points to another folder: {names}."
+    ),
+    entry!(
+        "hooks.unrecognized",
+        "La carpeta tiene archivos, pero git no los ejecuta porque su nombre no es el de un hook: {names}. El nombre debe ser exacto y sin extensión, p. ej. pre-commit.",
+        "The folder has files, but git does not run them because they are not named after a hook: {names}. The name must be exact and have no extension, e.g. pre-commit."
+    ),
+    entry!(
         "hooks.example_description",
         "El ejemplo commit-msg comprueba que cada mensaje siga el formato de Conventional Commits.",
         "The commit-msg example checks that each message follows the Conventional Commits format."
